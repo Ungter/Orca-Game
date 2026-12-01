@@ -98,16 +98,12 @@ public class AlchemistEncounterTests
     }
 
     [Test]
-    public void WithOrcaAlongIguanaGreetsHimFirst()
+    public void OrcaGreetsIguanaFirstAndSheAsksForHerPotions()
     {
-        StoryDirector.SetFollowing(true);
-        try
-        {
-            encounter.Begin();
-            Assert.AreEqual("Orca! Long time no see.", encounter.CurrentLine);
-            CollectionAssert.AreEqual(new[] { Speaker.Orca, Speaker.Player }, encounter.Runner.RightSide);
-        }
-        finally { StoryDirector.SetFollowing(false); }
+        encounter.Begin();
+        Assert.AreEqual("Iguana! My friend, it's good to see you.", encounter.CurrentLine);
+        CollectionAssert.AreEqual(new[] { Speaker.Orca, Speaker.Player }, encounter.Runner.RightSide);
+        Assert.IsTrue(System.Array.Exists(StoryScript.IguanaMeeting, line => line.Text.Contains("potions")));
     }
 
     [Test]

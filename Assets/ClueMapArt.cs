@@ -3,7 +3,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // Pixel art for the clue letter's potion hunt: the island map drawn on the letter from the
-// ClueMap survey, the potions, the crayon trail and its marks, the glow round the alchemist's
+// ClueMap survey, the potions, the crayon trail and its marks, the player's arrowhead marker
+// (turned to their facing, on the plain or turned map), the glow round the alchemist's
 // house, and the meshes of the light walls and potion beams standing on the island.
 public static class ClueMapArt
 {
@@ -371,26 +372,75 @@ public static class ClueMapArt
         return texture;
     }
 
-    // "You are here": a crayon ring round a dot.
+    // "You are here": a crayon arrowhead, an isosceles triangle MarkerHeight / MarkerBase times as
+    // long as it is wide, its apex at the top of the texture (pointing up the letter before it is
+    // turned to the player's facing). Inked round, with a rim of pale paper outside the ink so it
+    // reads on dark woods and sea alike. Its centroid sits at the texture's middle, so turning the
+    // marker about its middle turns it about the player's spot.
+    public const int MarkerWidth = 15;
+    public const int MarkerHeight = 25;
+    public const float MarkerBase = 10f;
+    public const float MarkerLength = 16f;
+    private static readonly Color32 MarkerRim = new Color32(246, 238, 216, 255);
+    private static readonly Color32 MarkerShine = new Color32(226, 92, 82, 255);
+
     public static Texture2D MarkerTexture()
     {
-        const int size = 11;
-        var texels = new Color32[size * size];
-        for (int y = 0; y < size; y++)
+        var texels = new Color32[MarkerWidth * MarkerHeight];
+        Vector2 centre = new Vector2(MarkerWidth, MarkerHeight) * 0.5f;
+        // Texture rows run bottom-up: the apex is at the larger y.
+        float baseY = centre.y - MarkerLength / 3f;
+        Vector2 apex = new Vector2(centre.x, baseY + MarkerLength);
+        Vector2 left = new Vector2(centre.x - MarkerBase * 0.5f, baseY);
+        Vector2 right = new Vector2(centre.x + MarkerBase * 0.5f, baseY);
+        for (int y = 0; y < MarkerHeight; y++)
         {
-            for (int x = 0; x < size; x++)
+            for (int x = 0; x < MarkerWidth; x++)
             {
-                float dx = x - 5f, dy = y - 5f;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                bool ring = Mathf.Abs(d - 4.2f) < 0.75f;
-                bool dot = d < 1.6f;
-                if (ring || dot) texels[y * size + x] = dot ? Ink : Crayon;
+                var p = new Vector2(x + 0.5f, y + 0.5f);
+                // Distance outside the triangle (negative inside), as the farthest of its edges.
+                float d = Mathf.Max(EdgeDistance(p, apex, left), Mathf.Max(EdgeDistance(p, left, right), EdgeDistance(p, right, apex)));
+                Color32 texel;
+                if (d > 1.5f) continue;
+                if (d > 0.35f) texel = MarkerRim;
+                else if (d > -1.15f) texel = Ink;
+                // A lighter streak of crayon down the left flank, as if pressed harder there.
+                else texel = EdgeDistance(p, apex, left) > -2.3f && y > baseY + 2f ? MarkerShine : Crayon;
+                texels[y * MarkerWidth + x] = texel;
             }
         }
-        Texture2D texture = NewTexture("Clue marker", size, size);
+        Texture2D texture = NewTexture("Clue marker", MarkerWidth, MarkerHeight);
         texture.SetPixels32(texels);
         texture.Apply();
         return texture;
+    }
+
+    // Signed distance from p to the line a-b, positive on its right going from a to b (outside a
+    // triangle wound anticlockwise, as the marker's apex, left, right is with y up).
+    private static float EdgeDistance(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 along = (b - a).normalized;
+        Vector2 outward = new Vector2(along.y, -along.x);
+        return Vector2.Dot(p - a, outward);
+    }
+
+    // A flat world direction as a unit direction on the letter (pixels, y down), in the given
+    // frame: the plain map or the lighthouse's turned one. Zero for no direction.
+    public static Vector2 FacingOnLetter(Frame frame, Vector3 worldDirection)
+    {
+        worldDirection.y = 0f;
+        Vector2 on = frame.ToLetter(worldDirection) - frame.ToLetter(Vector3.zero);
+        return on.sqrMagnitude > 1e-8f ? on.normalized : Vector2.zero;
+    }
+
+    // The marker's turn (degrees anticlockwise on screen, as a RectTransform's z rotation) that
+    // points its apex along a flat world direction on the map drawn in the given frame.
+    public static float MarkerAngle(Frame frame, Vector3 worldDirection)
+    {
+        Vector2 on = FacingOnLetter(frame, worldDirection);
+        if (on == Vector2.zero) return 0f;
+        // Letter y runs down and the screen's up: the apex starts pointing up, (0, 1) on screen.
+        return Mathf.Atan2(-on.x, -on.y) * Mathf.Rad2Deg;
     }
 
     // Plain parchment, for when the letter has no artwork of its own.

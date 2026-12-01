@@ -1,12 +1,13 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Al Cachud. He keeps to his house (pasted__building2) until the player knocks on its door
-// (pasted__pCube54, E): the camera pans to the door, it swings open, he walks out
-// (CachudDoorway) and the conversation starts (StoryScript: his friend the Antelope, last seen at
-// the fountain) - and once the dice from the fountain are back, a game of twenty-one. Afterwards
-// he stays outside the door and E talks to him again. Without the door in the scene he simply
-// talks where he stands. The lines play in the shared dialogue box (DialogueRunner).
+// Antelope's spirit, the guardian who keeps the game of twenty-one (the class keeps its old name:
+// the house was Al Cachud's). He keeps to the house (pasted__building2) until the player knocks
+// on its door (pasted__pCube54, E): the camera pans to the door, it swings open, he walks out
+// (CachudDoorway) and the conversation starts (StoryScript.AntelopeMeeting: he'll only talk to a
+// player who beats him, with his dice, lost by the fountain) - and once the dice are back, a game
+// of twenty-one. Afterwards he stays outside the door and E talks to him again. Without the door in
+// the scene he simply talks where he stands. The lines play in the shared dialogue box (DialogueRunner).
 [DefaultExecutionOrder(200)]
 [DisallowMultipleComponent]
 [RequireComponent(typeof(SpriteRenderer))]
@@ -15,7 +16,7 @@ public class CachudCallout : MonoBehaviour, IInteractable
     public enum Phase { Idle, Panning, Emerging, Typing, Waiting, Returning, Complete }
 
     public const string DiceItemName = "Dice";
-    public const string BusyLine = "AL CACHUD: You look busy. Come back when you are done.";
+    public const string BusyLine = StoryScript.BusyLine;
     public const float PanDuration = 1.25f;
     public const float ReturnDuration = 1.2f;
     private const float FadeDuration = 0.25f;
@@ -326,18 +327,16 @@ public class CachudCallout : MonoBehaviour, IInteractable
         shotBlend = 0f;
     }
 
-    // The first meeting tells of the Antelope and the fountain; then he waits for the dice; with
-    // them back (or already back) the game of 21 follows the conversation.
+    // The first meeting: he'll speak only to a player who beats him, with the dice lost by the
+    // fountain; then he waits for them; with them back (or already back) the game of 21 follows.
     private void StartDialogue()
     {
-        if (HasDice) Play(StoryScript.CachudRematch, RequestGame);
-        else if (inventory != null && inventory.Contains(DiceItemName)) Play(StoryScript.CachudDiceReturned, TakeDice);
-        else if (HasRequestedDice) Play(StoryScript.CachudWaiting, BeginReturn);
+        if (HasDice) Play(StoryScript.AntelopeRematch, RequestGame);
+        else if (inventory != null && inventory.Contains(DiceItemName)) Play(StoryScript.AntelopeDiceReturned, TakeDice);
+        else if (HasRequestedDice) Play(StoryScript.AntelopeWaiting, BeginReturn);
         else
         {
-            var meeting = new System.Collections.Generic.List<DialogueLine>(StoryScript.CachudMeeting);
-            meeting.AddRange(StoryScript.CachudStory);
-            Play(meeting.ToArray(), () =>
+            Play(StoryScript.AntelopeMeeting, () =>
             {
                 HasRequestedDice = true;
                 BeginReturn();
@@ -347,7 +346,7 @@ public class CachudCallout : MonoBehaviour, IInteractable
 
     private void Play(DialogueLine[] lines, System.Action then)
     {
-        runner.Play(Speaker.AlCachud, lines, then);
+        runner.Play(Speaker.Antelope, lines, then);
         SyncDialoguePhase();
     }
 

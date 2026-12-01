@@ -2,17 +2,24 @@ using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// The story around the minigames: Orca waits by the dock while the boat comes in, greets the
-// player once they are ashore (StoryScript.Arrival), asks their name and whether he may help.
-// Accepted, he leads the player to whoever the story needs next (the player follows him) and
-// joins every conversation; declined, he leaves, and comes
-// back to wait at the Orca statue once the player holds all three clue words. It also plays the
-// conversations that belong to no one character (the statue, the killer's name).
+// The story around the minigames (StoryScript, from the Game Script 2nd Draft): Orca waits by the
+// dock while the boat comes in, greets the player once they are ashore (StoryScript.Arrival), asks
+// their name and whether he may show them around. Either way he comes along and joins every
+// conversation: accepted, he leads the player to whoever the story needs next; declined, he follows
+// them (and the doors' beacons light the way instead). It also plays the conversations that belong
+// to no one character: "Anything?" once every guardian's clue is found, the riddle the Orca statue's
+// anagram spells (A SAILOR'S NIGHT GUIDE: the lighthouse, back to the dock for the boat, see
+// DockGuide), and the stranger waiting on the lighthouse island (OnFerryLanded).
 [DefaultExecutionOrder(-60)]
 public class StoryDirector : MonoBehaviour
 {
     public const string DefaultName = "Alethi";
-    public static readonly string[] ClueWords = { "FELL", "JERK", "THIEF" };
+    public static readonly string[] ClueWords = { "LOSS", "AIR", "THING", StoryScript.PantherWord };
+    // How long the stranger takes to fade away once the confrontation is over.
+    public const float VillainFade = 1.2f;
+    // His height on the lighthouse island, and how far inland from the landing he stands.
+    public const float VillainHeight = 2f;
+    public const float VillainDistance = 5f;
 
     private static string playerName = DefaultName;
     private static bool following;
@@ -28,6 +35,14 @@ public class StoryDirector : MonoBehaviour
     public bool HasArrived { get; private set; }
     public bool OrcaWaitsAtStatue { get; private set; }
     public bool HasMetAtStatue { get; private set; }
+    // Orca has asked "Anything?" once every clue was in the bag.
+    public bool HasSaidAllHints { get; private set; }
+    // The statue's riddle has been read; from then on the way leads back to the dock.
+    public bool HasReadRiddle { get; private set; }
+    public bool SolvedRiddleAlone { get; private set; }
+    // The stranger on the lighthouse island has had his say.
+    public bool HasConfronted { get; private set; }
+    public GameObject Villain => villain;
     public OrcaSpirit Orca => orca;
     public DialogueRunner Runner => runner;
 
@@ -36,7 +51,6 @@ public class StoryDirector : MonoBehaviour
     private Transform player;
     private bool sawTitle;
     private float nextGuide;
-    private bool reachedDock;
     private CachudCallout cachud;
     private AlchemistEncounter alchemist;
     private MagicianEncounter magician;
@@ -44,6 +58,8 @@ public class StoryDirector : MonoBehaviour
     private DigSite dig;
     private DolphinWordPuzzle statue;
     private LighthouseFerry ferry;
+    private GameObject villain;
+    private float villainFade = -1f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -116,6 +132,7 @@ public class StoryDirector : MonoBehaviour
     private void Awake()
     {
         Current = this;
+        if (GetComponent<DockGuide>() == null) gameObject.AddComponent<DockGuide>();
         playerName = DefaultName;
         following = false;
         ExploringAlone = false;
@@ -150,8 +167,115 @@ public class StoryDirector : MonoBehaviour
             return;
         }
 
+        FadeVillain();
         if (!HasArrived && sawTitle && player != null && !Interactables.Busy) BeginArrival();
+        else if (HasArrived && !HasSaidAllHints && following && !Interactables.Busy && HoldsEveryClue()) SayAllHints();
         else if (HasArrived && !following && !OrcaWaitsAtStatue && HoldsEveryClue()) WaitAtStatue();
+    }
+
+    // Every guardian heard from: Orca asks, and the player heads for the statue.
+    private void SayAllHints()
+    {
+        HasSaidAllHints = true;
+        runner.Escapable = true;
+        runner.Play(Speaker.Orca, StoryScript.AllHints);
+    }
+
+    // The solved anagram spells A SAILOR'S NIGHT GUIDE: the player either has it or Orca helps
+    // (StoryScript.RiddleChoices); either way the lighthouse is next, by the boat at the dock.
+    public static bool BeginRiddle()
+    {
+        StoryDirector story = Current;
+        if (story == null) return false;
+        story.runner.Escapable = false;
+        story.runner.Play(Speaker.Orca, StoryScript.RiddleRead, null, StoryScript.RiddleChoices, choice =>
+        {
+            story.SolvedRiddleAlone = choice == 0;
+            story.HasReadRiddle = true;
+            story.runner.Play(Speaker.Orca, StoryScript.Concat(choice == 0 ? StoryScript.RiddleSolved : StoryScript.RiddleHelped,
+                StoryScript.BackToTheDock), () => story.runner.Escapable = true);
+        });
+        return true;
+    }
+
+    // The ferry has put the player ashore (inland: the way into the island from the landing).
+    // Orca crosses with them; the first time on the lighthouse island, once the statue's riddle is
+    // read, the stranger is waiting there.
+    public static void OnFerryLanded(Vector3 landing, Vector3 inland, bool atLighthouse)
+    {
+        StoryDirector story = Current;
+        if (story == null) return;
+        inland.y = 0f;
+        inland = inland.sqrMagnitude > 0.01f ? inland.normalized : Vector3.forward;
+        Vector3 side = Vector3.Cross(Vector3.up, inland);
+        if (following) story.BringOrca(landing + inland * 2f + side * 1.2f);
+        if (atLighthouse && story.HasReadRiddle && !story.HasConfronted) story.Confront(landing, inland);
+    }
+
+    private void BringOrca(Vector3 at)
+    {
+        if (player == null) player = Interactables.FindPlayer();
+        if (orca != null)
+        {
+            if (Application.isPlaying) Destroy(orca.gameObject);
+            else DestroyImmediate(orca.gameObject);
+        }
+        orca = OrcaSpirit.Create(gameObject.scene, at, player);
+        orca.Follow();
+    }
+
+    private void Confront(Vector3 landing, Vector3 inland)
+    {
+        HasConfronted = true;
+        ShowVillain(landing + inland * VillainDistance);
+        runner.Escapable = false;
+        runner.Play(Speaker.Villain, StoryScript.LighthouseConfrontation, () =>
+        {
+            runner.Escapable = true;
+            villainFade = 0f;
+        });
+    }
+
+    // The stranger (Al Cachud's sprite) standing on the island, turned to the camera.
+    private void ShowVillain(Vector3 at)
+    {
+        DialoguePortraitSet set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
+        DialoguePortraitSet.Entry entry = set != null ? set.Find(Speaker.Villain) : null;
+        if (entry == null || entry.sprite == null) return;
+        if (Physics.Raycast(at + Vector3.up * 20f, Vector3.down, out RaycastHit ground, 40f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            at = ground.point;
+        villain = new GameObject("Stranger");
+        SceneManager.MoveGameObjectToScene(villain, gameObject.scene);
+        var figure = villain.AddComponent<SpriteRenderer>();
+        figure.sprite = entry.sprite;
+        Bounds size = entry.sprite.bounds;
+        float scale = VillainHeight / Mathf.Max(size.size.y, 0.01f);
+        villain.transform.localScale = Vector3.one * scale;
+        villain.transform.position = at + Vector3.up * (-size.min.y * scale);
+        villainFade = -1f;
+        FaceCamera();
+    }
+
+    private void FadeVillain()
+    {
+        if (villain == null) return;
+        FaceCamera();
+        if (villainFade < 0f) return;
+        villainFade += Time.unscaledDeltaTime;
+        SpriteRenderer figure = villain.GetComponent<SpriteRenderer>();
+        figure.color = new Color(1f, 1f, 1f, 1f - Mathf.Clamp01(villainFade / VillainFade));
+        if (villainFade < VillainFade) return;
+        Destroy(villain);
+        villain = null;
+    }
+
+    private void FaceCamera()
+    {
+        Camera view = Camera.main;
+        if (view == null || villain == null) return;
+        Vector3 facing = villain.transform.position - view.transform.position;
+        facing.y = 0f;
+        if (facing.sqrMagnitude > 0.01f) villain.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
     }
 
     private void SpawnAtDock(OpeningVoyage voyage)
@@ -183,25 +307,25 @@ public class StoryDirector : MonoBehaviour
         runner.Play(Speaker.Orca, accepted ? StoryScript.HelpAccepted : StoryScript.HelpDeclined, () =>
         {
             runner.Escapable = true;
-            if (accepted) SetFollowing(true);
-            else if (orca != null) orca.Vanish();
+            SetFollowing(true);
         });
     }
 
     // While Orca travels along, he leads the way to the story's next stop; with nowhere to lead
-    // (the potion hunt, the lighthouse) he follows the player instead.
+    // (the potion hunt, the lighthouse island), or for a player who wanted to explore on their
+    // own, he follows the player instead.
     private void Guide()
     {
         if (!following || orca == null || orca.CurrentMode == OrcaSpirit.Mode.Vanishing) return;
         if (Time.unscaledTime < nextGuide) return;
         nextGuide = Time.unscaledTime + 0.5f;
-        if (TryGetDestination(out Vector3 goal)) orca.Lead(goal);
+        if (!ExploringAlone && TryGetDestination(out Vector3 goal)) orca.Lead(goal);
         else if (orca.CurrentMode != OrcaSpirit.Mode.Following) orca.Follow();
     }
 
-    // The next stop in story-script.md's order: Al Cachud (and the fountain for his dice, then the
-    // game of 21), Iguana (and back with the potions), the Magician, Panther's grave, the dig site,
-    // the Magician again, the Orca statue and finally the boat to the lighthouse.
+    // The next stop: Antelope (and the fountain for his dice, then the game of 21), Iguana (and
+    // back with the potions), Panther (his grave, the dig site for his wand, then his trick), the
+    // Orca statue and finally the boat at the dock, for the lighthouse.
     public bool TryGetDestination(out Vector3 goal)
     {
         goal = default;
@@ -242,15 +366,10 @@ public class StoryDirector : MonoBehaviour
             if (!magician.HasRevealedSecret) return At(magician.transform.position, out goal);
         }
 
-        if (statue != null && !statue.HasNamedKiller) return At(statue.transform.position, out goal);
+        if (statue != null && !statue.HasReadRiddle) return At(statue.transform.position, out goal);
 
-        if (ferry != null && !reachedDock && player != null)
-        {
-            Vector3 toBoat = ferry.transform.position - player.position;
-            toBoat.y = 0f;
-            if (toBoat.magnitude < 6f) reachedDock = true;
-            else return At(ferry.transform.position, out goal);
-        }
+        if (ferry != null && ferry.IsReady && !ferry.AtLighthouse && !LighthouseFerry.IsSailing)
+            return At(ferry.MainLanding, out goal);
         return false;
     }
 

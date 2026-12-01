@@ -18,7 +18,8 @@ using Object = UnityEngine.Object;
 // - The houses stay where they are: the hexes they cover are the board's walls.
 //
 // A struck hex shakes, then drops into the sea taking all of that with it. Fences the villain
-// runs through fall flat (each run of fence falls as one, about its foot, away from him).
+// runs through fall flat (each run of fence falls as one, about its foot, away from him). For a
+// retry (Raise) every sunk hex comes back up into place and every fallen fence stands again.
 public sealed class MouseTrapIsland : IDisposable
 {
     public const string GroundName = "IslandDemo:pCube1";
@@ -1016,6 +1017,49 @@ public sealed class MouseTrapIsland : IDisposable
     }
 
     public bool IsSinking(Hex hex) => pieces.TryGetValue(hex, out Piece piece) && piece.SinkTime >= 0f && !piece.Gone;
+
+    // For another go: every sunk (or sinking) hex rises back into its settled place with all it
+    // carries, and every fence knocked flat stands back up.
+    public void Raise()
+    {
+        var changed = new HashSet<Hex>();
+        foreach (Piece piece in pieces.Values)
+        {
+            if (piece.SinkTime < 0f) continue;
+            piece.SinkTime = -1f;
+            piece.Gone = false;
+            piece.Offset = piece.Settle;
+            piece.Jitter = Vector2.zero;
+            piece.Tilt = Quaternion.identity;
+            piece.TiltTarget = Quaternion.identity;
+            moving.Remove(piece);
+            foreach (Renderer r in piece.Renderers) if (r != null) r.enabled = true;
+            if (piece.Transform != null)
+            {
+                piece.Transform.localPosition = piece.Centre + new Vector3(0f, piece.Offset, 0f);
+                piece.Transform.localRotation = Quaternion.identity;
+            }
+            changed.Add(piece.Hex);
+        }
+        var stood = new HashSet<Panel>();
+        foreach (Panel panel in panels)
+        {
+            if (!panel.Knocked && panel.Time < 0f && panel.Angle == 0f) continue;
+            panel.Knocked = false;
+            panel.Time = -1f;
+            panel.Angle = 0f;
+            stood.Add(panel);
+        }
+        foreach (Unit unit in units)
+        {
+            bool touched = unit.Panel != null && stood.Contains(unit.Panel);
+            foreach (Hex cell in unit.Covers)
+                if (changed.Contains(cell)) { touched = true; break; }
+            if (!touched || unit.Transform == null) continue;
+            if (unit.WasActive && !unit.Transform.gameObject.activeSelf) unit.Transform.gameObject.SetActive(true);
+            Pose(unit);
+        }
+    }
 
     // How far the hex has dropped (0 to 1): 1 once it is under the sea.
     public float Sunk(Hex hex)

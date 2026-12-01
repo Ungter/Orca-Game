@@ -3,7 +3,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // The twenty-one game: the table in the world (TwentyOneTable) and, over it, the title and
-// count, the cycling die, the order question and the result dialogue.
+// count, the cycling die, the order question and the result dialogue. While Al Cachud talks or
+// Orca gives a hint (the shared dialogue box), only the table shows under it.
 public sealed class TwentyOneView : System.IDisposable
 {
     private static readonly string[] NumberNames = { "TWENTY", "TWENTY-ONE", "TWENTY-TWO", "TWENTY-THREE",
@@ -84,7 +85,7 @@ public sealed class TwentyOneView : System.IDisposable
         {
             choices[i] = Picture(i == 0 ? "Yes" : "No", orderPanel.transform, null,
                 new Vector2(i == 0 ? -177f : 177f, -30f), new Vector2(322f, 68f));
-            Label("Answer", choices[i].transform, i == 0 ? "YES\nAL CACHUD GOES SECOND" : "NO\nI GO SECOND",
+            Label("Answer", choices[i].transform, i == 0 ? "YES\nANTELOPE GOES SECOND" : "NO\nI GO SECOND",
                 14f, Vector2.zero, new Vector2(310f, 60f)).color = Well;
         }
         resultPanel = Rect("Result dialogue", hud, new Vector2(0f, -205f), new Vector2(1020f, 190f)).gameObject;
@@ -127,8 +128,8 @@ public sealed class TwentyOneView : System.IDisposable
     {
         bool choosing = game.CurrentPhase == TwentyOneGame.Phase.ChoosingOrder;
         bool lost = game.CurrentPhase == TwentyOneGame.Phase.Lost;
-        // After a win he talks in the shared dialogue box, over the table.
-        bool talking = game.CurrentPhase == TwentyOneGame.Phase.Talking;
+        // After a win he talks, and Orca whispers his hints, in the shared dialogue box over the table.
+        bool talking = game.CurrentPhase == TwentyOneGame.Phase.Talking || game.CurrentPhase == TwentyOneGame.Phase.Hint;
         orderPanel.SetActive(choosing);
         resultPanel.SetActive(lost);
         bool boardGame = !choosing && !lost && !talking;
@@ -150,13 +151,13 @@ public sealed class TwentyOneView : System.IDisposable
         die.rectTransform.localRotation = Quaternion.Euler(0f, 0f, game.IsRolling ? Mathf.Sin(game.PhaseTime * 25f) * 5f : 0f);
         face.text = game.Face.ToString();
         turn.text = game.CurrentPhase == TwentyOneGame.Phase.Rules ?
-            (game.OpponentGoesSecond ? "YOU GO FIRST" : "AL CACHUD GOES FIRST") :
-            game.CurrentPhase == TwentyOneGame.Phase.Throwing ? (playerThrew ? "YOU THROW" : "AL CACHUD THROWS") :
-            game.CurrentPhase == TwentyOneGame.Phase.TakingTiles ? (playerThrew ? "YOU ROLLED " : "AL CACHUD ROLLED ") + game.Match.LastRoll :
-            playerTurn ? "YOUR TURN" : "AL CACHUD'S TURN";
+            (game.OpponentGoesSecond ? "YOU GO FIRST" : "ANTELOPE GOES FIRST") :
+            game.CurrentPhase == TwentyOneGame.Phase.Throwing ? (playerThrew ? "YOU THROW" : "ANTELOPE THROWS") :
+            game.CurrentPhase == TwentyOneGame.Phase.TakingTiles ? (playerThrew ? "YOU ROLLED " : "ANTELOPE ROLLED ") + game.Match.LastRoll :
+            playerTurn ? "YOUR TURN" : "ANTELOPE'S TURN";
         message.text = game.Match.TurnCount == 0 ? "STOP THE DIE ON 1, 2 OR 3." :
             game.CurrentPhase == TwentyOneGame.Phase.Throwing ? "THE DIE IS ROLLING..." :
-            (playerThrew ? "YOU" : "AL CACHUD") +
+            (playerThrew ? "YOU" : "ANTELOPE") +
             " TOOK " + game.Match.LastRoll + (game.Match.LastRoll == 1 ? " TILE." : " TILES.");
         controls.text = choosing ? "[1] YES   [2] NO   [LEFT/RIGHT] SELECT   [ENTER] CHOOSE   [ESC] LEAVE" :
             lost ? "[ENTER] TRY AGAIN    [ESC] LEAVE" :
@@ -164,7 +165,7 @@ public sealed class TwentyOneView : System.IDisposable
             game.CurrentPhase == TwentyOneGame.Phase.PlayerRolling ? "[SPACE] STOP DICE    [ESC] LEAVE" :
             "WATCH THE DIE AND TILES    [ESC] LEAVE";
         for (int i = 0; i < choices.Length; i++) choices[i].color = i == game.SelectedOrder ? Gold : Muted;
-        orderQuestion.text = "AL CACHUD: " + TwentyOneGame.OrderQuestion;
+        orderQuestion.text = "ANTELOPE: " + TwentyOneGame.OrderQuestion;
         normalSpeech.text = lost ? "YOU TOOK TILE " + limit + ". YOU LOSE!" : "";
         reward.text = lost ? "Another round?" : "";
     }

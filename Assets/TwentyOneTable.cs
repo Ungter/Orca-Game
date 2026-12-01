@@ -4,9 +4,12 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 // Where the twenty-one game is played, Buckshot Roulette style: a dark room under one hanging
-// lamp, Al Cachud seated across the table and the tiles laid out on the felt in front of the
+// lamp, Antelope seated across the table and the tiles laid out on the felt in front of the
 // player. Each roll throws a die across the table, then a dolphin statue hops along the tiles
 // it takes. The room floats above the game and only the seated camera sees it.
+// Once the player has lost twice (TwentyOneGame.GlowsOrcaTiles) the orca tiles still ahead of
+// the counter, the board's safe stops, glow: their art turns self-lit and a gold halo pulses
+// round them every GlowPeriod seconds.
 public sealed class TwentyOneTable : System.IDisposable
 {
     // An unnamed layer nothing else uses; while seated, the camera renders only this.
@@ -26,6 +29,13 @@ public sealed class TwentyOneTable : System.IDisposable
     private const float BoardWidth = 2f;
     private const float MaxPitch = 0.26f;
     private const float HopHeight = 0.08f;
+    // The orca tiles' glow: one pulse every GlowPeriod seconds, between dim and bright.
+    public const float GlowPeriod = 1.6f;
+    private const float HaloScale = 1.2f;
+    private const float HaloDim = 0.6f;
+    private const float HaloBright = 2.4f;
+    private static readonly Color GlowArtDim = new Color(1.05f, 1f, 0.9f);
+    private static readonly Color GlowArtBright = new Color(1.7f, 1.55f, 1.15f);
     public static readonly Vector3 SeatOffset = new Vector3(0f, 1.62f, -1.75f);
     public static readonly Vector3 OpponentOffset = new Vector3(0f, 0f, 1.35f);
     private static readonly Vector3 LookOffset = new Vector3(0f, 0.95f, 0.2f);
@@ -54,7 +64,11 @@ public sealed class TwentyOneTable : System.IDisposable
     private readonly MeshRenderer[] numbers = new MeshRenderer[TwentyOneMatch.MaxLimit];
     private readonly Color[] frameColors = new Color[TwentyOneMatch.MaxLimit];
     private readonly int[] tileAnimals = new int[TwentyOneMatch.MaxLimit];
+    private readonly MeshRenderer[] halos = new MeshRenderer[TwentyOneMatch.MaxLimit];
+    private readonly bool[] tileGlows = new bool[TwentyOneMatch.MaxLimit];
     private readonly Material[] animals;
+    // Self-lit (unlit) orca art for the glowing tiles; the lamp-lit animals stay untouched.
+    private readonly Material orcaGlow;
     private readonly Transform[] dieFaces = new Transform[6];
     private readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
     private readonly Transform token;
@@ -88,6 +102,12 @@ public sealed class TwentyOneTable : System.IDisposable
     public Color FrameColor(int index) => frameColors[index];
     // Orcas mark every fixed optimal stop, including after that tile has been taken.
     public int TileAnimal(int index) => tileAnimals[index];
+    // Whether this tile's orca is glowing to show the way (see TwentyOneGame.GlowsOrcaTiles).
+    public bool TileGlows(int index) => tileGlows[index];
+    public Renderer TileHalo(int index) => halos[index];
+    public Material GlowingOrcaArt => orcaGlow;
+    // 0..1, one gentle swell every GlowPeriod seconds.
+    public static float GlowPulse(float time) => 0.5f + 0.5f * Mathf.Sin(time * 2f * Mathf.PI / GlowPeriod);
     public float TileSize => pitch * 0.82f;
 
     public int ShownTiles
@@ -163,7 +183,7 @@ public sealed class TwentyOneTable : System.IDisposable
         urp.renderingLayers = 1u << LightLayer;
         urp.customShadowLayers = false;
 
-        opponent = new GameObject("Al Cachud", typeof(SpriteRenderer)) { layer = Layer }.GetComponent<SpriteRenderer>();
+        opponent = new GameObject("Antelope", typeof(SpriteRenderer)) { layer = Layer }.GetComponent<SpriteRenderer>();
         opponent.transform.SetParent(room, false);
         opponent.transform.localPosition = OpponentOffset;
         opponent.sprite = npc;
@@ -183,11 +203,20 @@ public sealed class TwentyOneTable : System.IDisposable
             animals[i].mainTextureScale = rect.size / size;
             animals[i].mainTextureOffset = rect.min / size;
         }
+        orcaGlow = Unlit(Color.white);
+        orcaGlow.name = "Glowing orca tile";
+        orcaGlow.mainTexture = animals[0].mainTexture;
+        orcaGlow.mainTextureScale = animals[0].mainTextureScale;
+        orcaGlow.mainTextureOffset = animals[0].mainTextureOffset;
+        Material halo = Unlit(Gold);
+        halo.name = "Orca tile halo";
         Material frame = Lit(Color.white, 0.1f);
         for (int i = 0; i < tiles.Length; i++)
         {
             tiles[i] = new GameObject("Tile " + (i + 1)) { layer = Layer }.transform;
             tiles[i].SetParent(room, false);
+            halos[i] = Part("Glow", PrimitiveType.Quad, tiles[i], Vector3.up * 0.001f, flat, Vector3.one, halo, false);
+            halos[i].gameObject.SetActive(false);
             frames[i] = Part("Frame", PrimitiveType.Quad, tiles[i], Vector3.up * 0.002f, flat, Vector3.one, frame, false);
             art[i] = Part("Animal", PrimitiveType.Quad, tiles[i], Vector3.up * 0.004f, flat, Vector3.one,
                 animals[i % animals.Length], false);
@@ -292,14 +321,22 @@ public sealed class TwentyOneTable : System.IDisposable
         ArrangeAnimals(game.Match);
         int visible = game.VisibleTotal;
         bool choosing = game.CurrentPhase == TwentyOneGame.Phase.ChoosingOrder;
-        for (int i = 0; i < limit; i++)
+        float pulse = GlowPulse(Time.realtimeSinceStartup);
+        for (int i = 0; i < tiles.Length; i++)
         {
             bool last = i == limit - 1;
             bool taken = i < visible;
+            bool glows = game.GlowsOrcaTiles && i < limit && !last && !taken && tileAnimals[i] == 0;
+            tileGlows[i] = glows;
+            halos[i].gameObject.SetActive(glows);
+            art[i].sharedMaterial = glows ? orcaGlow : animals[tileAnimals[i]];
+            if (i >= limit) continue;
             bool preview = game.IsRolling && i >= visible && i < visible + game.Face;
-            frameColors[i] = last ? Red : preview ? Gold : taken ? TakenFrame : Muted;
-            Tint(frames[i], frameColors[i]);
-            Tint(art[i], taken ? new Color(0.3f, 0.3f, 0.3f) : choosing ? new Color(0.6f, 0.6f, 0.6f) : Color.white);
+            frameColors[i] = last ? Red : preview ? Gold : glows ? Gold : taken ? TakenFrame : Muted;
+            Tint(frames[i], glows && !preview ? Gold * Mathf.Lerp(1f, 1.8f, pulse) : frameColors[i]);
+            if (glows) Tint(halos[i], Gold * Mathf.Lerp(HaloDim, HaloBright, pulse));
+            Tint(art[i], glows ? Color.Lerp(GlowArtDim, GlowArtBright, pulse) :
+                taken ? new Color(0.3f, 0.3f, 0.3f) : choosing ? new Color(0.6f, 0.6f, 0.6f) : Color.white);
             Tint(numbers[i], last ? Red : taken ? Muted : Color.white);
             Vector3 centre = TileCentre(i);
             tiles[i].localPosition = centre + Vector3.up * (preview ? 0.012f : 0f);
@@ -403,6 +440,7 @@ public sealed class TwentyOneTable : System.IDisposable
             tiles[i].gameObject.SetActive(i < limit);
             tiles[i].localPosition = TileCentre(i);
             frames[i].transform.localScale = new Vector3(pitch * 0.92f, pitch * 0.92f, 1f);
+            halos[i].transform.localScale = new Vector3(pitch * HaloScale, pitch * HaloScale, 1f);
             art[i].transform.localScale = new Vector3(size, size, 1f);
             Texture number = plates[i].GetComponent<Renderer>().sharedMaterial.mainTexture;
             float plateWidth = plateHeight * number.width / number.height;

@@ -4,10 +4,10 @@ using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
-// The lighthouse's final game is watched from the lantern, and the villain is small and far off.
-// When something on the island (a house, a tree, a lamp) stands between the eye and him, a cone
-// of view opens from the eye to him: inside it whatever is in the way is cleared, so he and the
-// ground round him show through.
+// The lighthouse's final game is watched from high above the lighthouse's side of the island (the
+// eagle's view), and the villain is small and far off. When something on the island (a house, a
+// tree, a lamp) still stands between the eye and him, a cone of view opens from the eye to him:
+// inside it whatever is in the way is cleared, so he and the ground round him show through.
 //
 // A second camera, posed like the player's, draws only the screen square round him, with the
 // things in the cone moved for that frame to a layer it doesn't draw (the GPU Resident Drawer

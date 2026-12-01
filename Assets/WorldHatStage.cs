@@ -4,17 +4,22 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // Real world sprites in front of the doorway, with only instructions and the reward on the HUD.
-// The player walks up to a hat and presses E to choose it.
+// The player walks up to a hat and presses E to choose it. In the two-panther rounds a big pixel
+// "1" / "2" (HatPose.order) is projected onto each lifted hat above its panther during the reveal.
 public class WorldHatStage : MonoBehaviour
 {
     private const float ArtScale = 0.014f;
     // Ground distance from the player to a hat's centre that still counts as standing at it.
     public const float ReachRadius = 2.2f;
     private const float HatHalfHeight = 145f * ArtScale * 0.5f;
+    // The find-order numbers: HUD cap height and how far above a hat's centre (in art units) they sit.
+    private const float OrderFontSize = 44f;
+    private const float OrderLift = 10f;
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
     private readonly SpriteRenderer[] hats = new SpriteRenderer[ShellMinigame.MaxHatCount];
     private readonly SpriteRenderer[] panthers = new SpriteRenderer[ShellMinigame.MaxHatCount];
     private readonly SpriteRenderer[] markers = new SpriteRenderer[ShellMinigame.MaxHatCount];
+    private readonly PixelText[] orders = new PixelText[ShellMinigame.MaxHatCount];
     private readonly Sprite[] pantherSprites = new Sprite[ShellMinigame.MaxHatCount];
     private readonly List<Sprite> ownedSprites = new List<Sprite>();
     private ShellMinigame game;
@@ -173,6 +178,7 @@ public class WorldHatStage : MonoBehaviour
             ShellMinigame.HatPose pose = game.GetHatPose(i);
             panthers[i].gameObject.SetActive(active && pose.showPanther);
             markers[i].gameObject.SetActive(active && (pose.revealed || pose.hovered));
+            PlaceOrder(i, pose, active);
             if (!active) continue;
             hats[i].color = pose.color;
             Draw(hats[i], WorldPoint(pose.x, pose.y + pose.lift * 110f + (pose.hovered ? 8f : 0f)),
@@ -186,6 +192,23 @@ public class WorldHatStage : MonoBehaviour
             markers[i].color = pose.revealed ? pose.panther >= 0 ? new Color32(65, 190, 112, 255) :
                 new Color32(210, 65, 55, 255) : Gold;
         }
+    }
+
+    // Projects the hat's find-order number onto the HUD, on the lifted hat above its panther.
+    private void PlaceOrder(int index, ShellMinigame.HatPose pose, bool active)
+    {
+        PixelText label = orders[index];
+        Vector2 local = default;
+        bool show = active && pose.order > 0 && view != null;
+        if (show)
+        {
+            Vector3 screen = view.WorldToScreenPoint(WorldPoint(pose.x, pose.y + pose.lift * 110f + OrderLift));
+            show = screen.z > 0f && RectTransformUtility.ScreenPointToLocalPointInRectangle(Hud, screen, null, out local);
+        }
+        label.gameObject.SetActive(show);
+        if (!show) return;
+        label.text = pose.order.ToString();
+        label.rectTransform.anchoredPosition = local;
     }
 
     public void SetRewardVisible(bool visible)
@@ -229,11 +252,16 @@ public class WorldHatStage : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1280f, 720f);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-        Label("Title", Hud, 20f, new Vector2(0.5f, 0.96f), new Vector2(1200f, 32f)).text = "THE MAGICIAN'S HATS";
+        Label("Title", Hud, 20f, new Vector2(0.5f, 0.96f), new Vector2(1200f, 32f)).text = "PANTHER'S HATS";
         round = Label("Round", Hud, 14f, new Vector2(0.5f, 0.91f), new Vector2(1200f, 30f));
         message = Label("Message", Hud, 20f, new Vector2(0.5f, 0.23f), new Vector2(1200f, 36f));
         instructions = Label("Instructions", Hud, 13f, new Vector2(0.5f, 0.18f), new Vector2(1200f, 32f));
         controls = Label("Controls", Hud, 12f, new Vector2(0.5f, 0.04f), new Vector2(1200f, 28f));
+        for (int i = 0; i < orders.Length; i++)
+        {
+            orders[i] = Label("Panther order " + (i + 1), Hud, OrderFontSize, new Vector2(0.5f, 0.5f), new Vector2(100f, 100f));
+            orders[i].gameObject.SetActive(false);
+        }
         controls.highlightBrackets = true;
         action = new GameObject("Round action", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         action.transform.SetParent(Hud, false);

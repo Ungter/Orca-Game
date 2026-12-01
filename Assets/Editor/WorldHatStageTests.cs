@@ -234,7 +234,7 @@ public class WorldHatStageTests
         WorldHatStage stage = root.GetComponent<WorldHatStage>();
         Assert.AreEqual(4, game.HatCount);
         Assert.AreEqual(2, game.PantherCount);
-        StringAssert.Contains("BLUE PANTHER first, then YELLOW PANTHER", game.Instructions);
+        StringAssert.Contains("1: BLUE PANTHER  2: YELLOW PANTHER", game.Instructions);
         Assert.AreEqual(game.Instructions, stage.Hud.Find("Instructions").GetComponent<PixelText>().text);
         Assert.IsFalse(root.transform.Find("Entrance hat stage/Hat 5").gameObject.activeSelf);
         for (int i = 0; i < 2000 && !game.AcceptsGuess; i++) Call("Tick", 0.05f);
@@ -254,6 +254,58 @@ public class WorldHatStageTests
         game.ContinueRound();
         Assert.AreEqual("ROUND 4", game.RoundTitle);
         Assert.AreEqual(5, game.HatCount);
+    }
+
+    [Test]
+    public void TwoPantherRevealProjectsBigOrderNumbersOntoTheLiftedHatsUntilTheShuffle()
+    {
+        CreatePlayer();
+        game.PlayInWorld(null, Vector3.zero);
+        game.StartWorldPlayback();
+        WorldHatStage stage = root.GetComponent<WorldHatStage>();
+        // The test runner's scene may bring its own main camera; aim whichever one the stage uses.
+        Transform view = Camera.main.transform;
+        Vector3 position = view.position;
+        Quaternion rotation = view.rotation;
+        try
+        {
+            view.position = stage.ViewingPoint + Vector3.up * 1.6f;
+            view.LookAt(stage.Centre);
+            CheckOrderNumbers(stage);
+        }
+        finally
+        {
+            view.SetPositionAndRotation(position, rotation);
+        }
+    }
+
+    private void CheckOrderNumbers(WorldHatStage stage)
+    {
+        Call("BeginRound", 3);
+        Call("Tick", 0.4f);
+        stage.Frame();
+        StringAssert.Contains("1: BLUE PANTHER  2: YELLOW PANTHER",
+            stage.Hud.Find("Instructions").GetComponent<PixelText>().text);
+        int numbered = 0;
+        for (int i = 0; i < game.HatCount; i++)
+        {
+            ShellMinigame.HatPose pose = game.GetHatPose(i);
+            PixelText number = stage.Hud.Find("Panther order " + (i + 1)).GetComponent<PixelText>();
+            Assert.AreEqual(pose.panther + 1, pose.order);
+            Assert.AreEqual(pose.order > 0, number.gameObject.activeSelf);
+            if (pose.order == 0) continue;
+            numbered++;
+            Assert.AreEqual(pose.order.ToString(), number.text);
+        }
+        Assert.AreEqual(2, numbered);
+        for (int i = 0; i < 2000 && PhaseName == "Reveal"; i++) Call("Tick", 0.05f);
+        Assert.AreEqual("Shuffle", PhaseName);
+        stage.Refresh();
+        for (int i = 0; i < game.HatCount; i++)
+        {
+            Assert.AreEqual(0, game.GetHatPose(i).order);
+            Assert.IsFalse(stage.Hud.Find("Panther order " + (i + 1)).gameObject.activeSelf);
+        }
     }
 
     [Test]
@@ -302,6 +354,8 @@ public class WorldHatStageTests
         position.y = 0f;
         return position;
     }
+
+    private string PhaseName => typeof(ShellMinigame).GetField("phase", Private).GetValue(game).ToString();
 
     private void Call(string name, params object[] arguments) =>
         typeof(ShellMinigame).GetMethod(name, Private).Invoke(game, arguments);

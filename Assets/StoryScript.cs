@@ -1,199 +1,415 @@
-// Every spoken line of the story (story-script.md), in one place. {NAME} becomes the name the
-// player typed. Lines that Orca says while he travels with the player have a version without him
-// for players who chose to investigate alone (StoryDirector.OrcaFollowing).
+using System;
+using System.Collections.Generic;
+
+// Every spoken line of the story (Game Script 2nd Draft), in one place. {NAME} becomes the name
+// the player typed. Orca travels with the player the whole way (leading or following), so he
+// speaks up in every conversation. The three guardians (Antelope, Iguana, Panther) can be met in
+// any order: what each says depends on how many of the others the player has already heard from
+// (each guardian's clue word is in the bag once their conversation is over), so those
+// conversations are built when they start. Some stop on a choice (Branch).
 public static class StoryScript
 {
+    public enum Guardian { Antelope, Iguana, Panther }
+
+    // A conversation that may stop on a choice: Lead, then (with Options) the picked Answer, then Tail.
+    public sealed class Branch
+    {
+        public DialogueLine[] Lead = new DialogueLine[0];
+        public string[] Options;
+        public DialogueLine[][] Answers;
+        public DialogueLine[] Tail = new DialogueLine[0];
+
+        public bool HasChoice => Options != null && Options.Length > 0;
+
+        // Everything after the choice (or after Lead when there is none).
+        public DialogueLine[] After(int choice)
+        {
+            DialogueLine[] answer = HasChoice && Answers != null && choice >= 0 && choice < Answers.Length
+                ? Answers[choice] : new DialogueLine[0];
+            return Concat(answer, Tail);
+        }
+
+        // Every line, as if the first option was picked.
+        public DialogueLine[] AllLines => HasChoice ? Concat(Lead, After(0)) : Concat(Lead, Tail);
+
+        // Plays it in runner as npc's conversation; afterChoice runs once the second half has
+        // started (callers sync their phases there), done once it is over.
+        public void Play(DialogueRunner runner, Speaker npc, Action done, Action afterChoice = null)
+        {
+            if (!HasChoice)
+            {
+                runner.Play(npc, Concat(Lead, Tail), done);
+                return;
+            }
+            runner.Play(npc, Lead, null, Options, choice =>
+            {
+                runner.Play(npc, After(choice), done);
+                afterChoice?.Invoke();
+            });
+        }
+    }
+
+    public const string AntelopeWords = "LOSS, AIR";
+    public const string IguanaWord = "THING";
+    // Panther's spell, as written in the air, and as it goes in the bag (letters only).
+    public const string PantherSpell = "A DE GUI";
+    public const string PantherWord = "ADEGUI";
+    // The Orca statue's anagram of all four clues, and the riddle it spells.
+    public const string Riddle = "A SAILORS NIGHT GUIDE";
+
     private static DialogueLine Player(string text) => DialogueLine.Say(Speaker.Player, text);
     private static DialogueLine Orca(string text) => DialogueLine.Say(Speaker.Orca, text);
-    private static DialogueLine Cachud(string text) => DialogueLine.Say(Speaker.AlCachud, text);
+    private static DialogueLine Antelope(string text) => DialogueLine.Say(Speaker.Antelope, text);
     private static DialogueLine Iguana(string text) => DialogueLine.Say(Speaker.Iguana, text);
-    private static DialogueLine Magician(string text) => DialogueLine.Say(Speaker.Magician, text);
     private static DialogueLine Panther(string text) => DialogueLine.Say(Speaker.Panther, text);
+    private static DialogueLine Villain(string text) => DialogueLine.Say(Speaker.Villain, text);
 
-    private static bool WithOrca => StoryDirector.OrcaFollowing;
+    public static DialogueLine[] Concat(DialogueLine[] a, DialogueLine[] b)
+    {
+        var all = new List<DialogueLine>(a ?? new DialogueLine[0]);
+        if (b != null) all.AddRange(b);
+        return all.ToArray();
+    }
 
-    // 1. Arrival at the dock. The last line ends in AcceptHelp's choice.
+    public static string Name(Guardian guardian) => guardian.ToString();
+
+    // The word in the bag that shows the player has heard this guardian out.
+    public static string ClueOf(Guardian guardian) =>
+        guardian == Guardian.Antelope ? "LOSS" : guardian == Guardian.Iguana ? IguanaWord : PantherWord;
+
+    public static bool HasHeardFrom(Guardian guardian)
+    {
+        InventorySystem inventory = InventorySystem.instance;
+        return inventory != null && inventory.HasRevealedWord(ClueOf(guardian));
+    }
+
+    // The other guardians the player has not heard from yet.
+    public static List<Guardian> Remaining(Guardian current)
+    {
+        var left = new List<Guardian>();
+        foreach (Guardian guardian in (Guardian[])Enum.GetValues(typeof(Guardian)))
+            if (guardian != current && !HasHeardFrom(guardian)) left.Add(guardian);
+        return left;
+    }
+
+    // Whether the player has heard from any guardian but this one.
+    public static bool HasHeardFromAnother(Guardian current) => Remaining(current).Count < 2;
+
+    // "Panther or Antelope (depending on who the player hasn't spoken to yet)".
+    private static string Who(List<Guardian> left) => left.Count == 0 ? "the others" : Name(left[0]);
+    private static DialogueLine CountLeft(List<Guardian> left) =>
+        Player(left.Count == 0 ? "That was the last of them." : "One more left.");
+
+    // 1. Arrival at the dock. Orca's first line asks for the player's name; the last ends in
+    // AcceptHelp's choice. Either way he comes along: YES and he leads, NO and he follows.
     public static readonly DialogueLine[] Arrival =
     {
-        Orca("HALT! Who goes there?!"),
-        Player("The villagers of the archipelago sent me. Something happened to the four guardians who watch over us, and I'm here to find out what."),
-        Orca("Then you're too late, human. I'm one of those guardians. Or I was."),
-        Orca("I watched over this island for a long time. Now I'm nothing more than a spirit."),
-        Player("One of them? What about the other three?"),
-        Orca("Fallen, like me. We're joining what's left of our power back into one guardian, but that will take time."),
-        Orca("I don't remember much from that night. Maybe the others do."),
-        new DialogueLine(Speaker.Orca, "What's your name?", true),
-        Player("{NAME}."),
-        Orca("Well, {NAME}, would you like my help with this?"),
+        new DialogueLine(Speaker.Orca, "HALT! Who are you, and why have you arrived at Moore Isle, home of the protectors of this archipelago?", true),
+        Player("{NAME}. I was sent to investigate the deaths of the four guardians."),
+        Orca("Very well. I apologize, human. It seems that we were not strong enough to prevent this catastrophe from happening."),
+        Orca("Unfortunately there is much to do, and little time to do it with. Would you like me to show you around?"),
     };
-    public static readonly string[] AcceptHelp = { "YES", "NO, I'd like to investigate on my own" };
-    public static readonly DialogueLine[] HelpAccepted = { Orca("Very well! Follow me.") };
-    public static readonly DialogueLine[] HelpDeclined = { Orca("Very well. Good luck, {NAME}.") };
+    public static readonly string[] AcceptHelp = { "YES", "NO" };
+    public static readonly DialogueLine[] HelpAccepted = { Orca("Very well then. Follow me.") };
+    public static readonly DialogueLine[] HelpDeclined = { Orca("Very well then. But I shall follow you.") };
 
-    // 2. Al Cachud, the dice and the game of 21.
-    public static DialogueLine[] CachudMeeting => WithOrca
-        ? new[]
+    // 2. Antelope, his dice from the fountain and the game of twenty-one.
+    public static readonly DialogueLine[] AntelopeMeeting =
+    {
+        Antelope("Who are you?"),
+        Player("I am a detective trying to figure out what happened here."),
+        Antelope("Don't. This isn't an issue you can handle."),
+        Orca("Antelope."),
+        Antelope("Fine, but I don't trust idiots. If you win, I shall speak with you. I hope you know how to count, human."),
+        Orca("His games can be confusing, but I'll be sure to help you. Just trust ME."),
+        Antelope("But we play with my dice, and I lost them by the fountain the night I fell. Bring them back to me and we shall play."),
+    };
+
+    public static readonly DialogueLine[] AntelopeWaiting =
+    {
+        Antelope("No dice, no game. They should still be by the fountain."),
+    };
+
+    public static readonly DialogueLine[] AntelopeDiceReturned =
+    {
+        Antelope("My dice! Then sit, human."),
+        Antelope("If you win, I shall speak with you. I hope you know how to count."),
+    };
+
+    public static readonly DialogueLine[] AntelopeRematch = { Antelope("Back again? Then sit. I hope you know how to count, human.") };
+    public static readonly DialogueLine[] AntelopeBeatenAgain = { Antelope("Again? Very well, you win. You have already heard all I know.") };
+    public const string BusyLine = "ANTELOPE: You look busy. Come back when you are done.";
+
+    // Antelope's last line; once it is out in full, LOSS and AIR go in the bag.
+    public const string AntelopeClueLine = "Yes, but be careful. There is a great sense of LOSS in the AIR tonight.";
+
+    // After the player wins the game of twenty-one.
+    public static Branch AntelopeBeaten()
+    {
+        List<Guardian> left = Remaining(Guardian.Antelope);
+        var lead = new List<DialogueLine>
         {
-            Cachud("Orca! What happened to you?"),
-            Orca("I wish I knew. It seems all four of us have fallen."),
-            Cachud("All four? But how?"),
-            Orca("That's what {NAME} and I are here to find out."),
-            Cachud("A detective? Don't bother. This isn't something you can handle."),
-            Orca("Al Cachud."),
-            Cachud("Fine, fine."),
-        }
-        : new[]
-        {
-            Cachud("Who are you?"),
-            Player("I'm {NAME}. Something happened to the four guardians, and I'm here to find out what."),
-            Cachud("A detective? Don't bother. This isn't something you can handle."),
-            Player("I'll be the judge of that."),
-            Cachud("Fine, fine."),
+            Antelope("What is your name, human?"),
+            Player("{NAME}."),
+            Antelope("Very well. I don't tolerate fools, and you have proven yourself not to be one. What do you wish to know?"),
+            Player("Do you know why this could have happened?"),
+            Antelope("A long time ago this archipelago was full of aberrations. Working together, we four stopped them. Then we decided to keep watch over the archipelago, using this island as our home and focal point."),
+            Antelope("It appears that someone is trying to put us back into those chaotic times."),
         };
-
-    public static readonly DialogueLine[] CachudStory =
-    {
-        Player("Do you remember anything at all?"),
-        Cachud("Not much. I walked the island with my friend, the Antelope, like any other day. When the sun went down he said he was going to the fountain to enjoy the view, so I left him there for the night."),
-        Cachud("And today he's just... gone."),
-        Player("Then I'll check the fountain and see if anything was left behind."),
-        Cachud("If you find anything, bring it straight back. It might jog my memory."),
-    };
-
-    public static readonly DialogueLine[] CachudWaiting =
-    {
-        Cachud("Found anything at the fountain yet? If you do, bring it straight back."),
-    };
-
-    public static readonly DialogueLine[] CachudDiceReturned =
-    {
-        Cachud("Our dice! We used to play whenever nothing was happening on the island."),
-        Cachud("Tell you what: beat me and I'll tell you everything I know. I hope you can count, human."),
-    };
-
-    public static readonly DialogueLine[] CachudRematch = { Cachud("Back for another round? I hope you can count, human.") };
-
-    // After winning the game of 21. JerkLine reveals the clue word.
-    public const string JerkLine = "A deal's a deal... but honestly, no. You're more fun to play with than he was, though. Every time I won, the Antelope called me a real JERK.";
-    public static DialogueLine[] CachudBeaten => new[]
-    {
-        Cachud("Haha! Not bad. Glad they didn't send someone stupid."),
-        Player("So, did you remember anything?"),
-        Cachud(JerkLine),
-        WithOrca ? Orca("That wasn't very helpful. Hopefully Iguana knows more. Follow me!")
-            : Player("That wasn't very helpful. Hopefully someone else on this island knows more."),
-    };
-    public static readonly DialogueLine[] CachudBeatenAgain = { Cachud("Haha! Again? Fine, fine, you win.") };
+        if (left.Count == 2)
+        {
+            lead.Add(Player("Can you explain more?"));
+            lead.Add(Antelope("No. I do not know all the details, but there was an orb involved."));
+            return new Branch
+            {
+                Lead = lead.ToArray(),
+                Options = new[] { "An orb?", "Where is it?" },
+                Answers = new[]
+                {
+                    new[] { Antelope("Panther is the creator. You will have to speak to them to find out more.") },
+                    new[] { Antelope("That's a question for Iguana to answer. They are the one who hid it.") },
+                },
+                Tail = new[]
+                {
+                    Player("Guess we need to go find the others."),
+                    Orca("Indeed. Thank you for your help, Antelope."),
+                    Antelope(AntelopeClueLine),
+                },
+            };
+        }
+        lead.Add(Player("Is there anything else you can tell us?"));
+        lead.Add(Antelope(left.Count == 1
+            ? "No, but if you speak with " + Who(left) + ", they should tell you the rest of what you need to know."
+            : "No. But with what the others have told you, you should know all you need to by now."));
+        lead.Add(CountLeft(left));
+        lead.Add(Orca("Let us be off then. Thank you for your help, Antelope."));
+        lead.Add(Antelope(AntelopeClueLine));
+        return new Branch { Lead = lead.ToArray() };
+    }
 
     // 3. Iguana at the alchemist's house and the potion hunt.
-    public static DialogueLine[] IguanaMeeting => WithOrca
-        ? new[]
-        {
-            Iguana("Orca! Long time no see."),
-            Orca("Good to see you too, Iguana. {NAME} and I are trying to figure out what happened to us. Do you remember anything?"),
-            Iguana("No, I've been searching the island too. I brewed five special potions to give us a clue, but I dropped them all over the island."),
-            Iguana("Could you find them for me? This letter will help."),
-        }
-        : new[]
-        {
-            Iguana("Oh! A visitor? Who are you?"),
-            Player("I'm {NAME}. I'm trying to find out what happened to the guardians. Do you remember anything?"),
-            Iguana("No, I've been searching the island too. I brewed five special potions to give us a clue, but I dropped them all over the island."),
-            Iguana("Could you find them for me? This letter will help."),
-        };
+    private const string PotionsLost = "I set down some potions around the island to let them soak in some moonlight, but I don't remember where I put them.";
 
+    public static DialogueLine[] IguanaMeeting
+    {
+        get
+        {
+            var lines = new List<DialogueLine>
+            {
+                Orca("Iguana! My friend, it's good to see you."),
+                Iguana("You too! It's terrible what happened to us. Who's the human with you?"),
+                Player("I am a detective sent by the people of the archipelago. My name is {NAME}."),
+                Iguana("Nice to meet you, {NAME}. What can I do for you?"),
+            };
+            if (HasHeardFromAnother(Guardian.Iguana))
+            {
+                lines.Add(Player("I was hoping that you could tell us about the orb."));
+                lines.Add(Iguana("So you've spoken to the others. I don't mind helping you out, but I need you to help me first."));
+                lines.Add(Iguana(PotionsLost + " If you can find them and bring them back here for me, I'll tell you more about the orb."));
+                lines.Add(Player("Sounds good. We'll be right back!"));
+            }
+            else
+            {
+                lines.Add(Player("Do you know why this could've happened?"));
+                lines.Add(Iguana("I have a rough idea, but I can't help you out for free. I need you to help me out first."));
+                lines.Add(Iguana(PotionsLost + " If you can find them and bring them back here for me, I'll tell you something useful."));
+            }
+            return lines.ToArray();
+        }
+    }
+
+    // The hunt's instructions, as she hands the letter over.
     public static readonly DialogueLine[] LetterGiven =
     {
-        Player("Interesting. I'll take a closer look."),
-        Iguana("Hold the letter up with its number, then press E to start the hunt."),
+        Iguana("Here, take this letter. Its map of the island will help you find them."),
+        Iguana("Hold the letter up with its number, then press E to start the hunt. Every border you cross costs a step, so plan your route!"),
     };
     public static readonly DialogueLine[] LetterNoRoom = { Iguana("I have a letter for you, but your bag is full! Come back for it.") };
-    public static readonly DialogueLine[] KeepLooking = { Iguana("My five potions are still out there. Keep looking!") };
+    public static readonly DialogueLine[] KeepLooking = { Iguana("My potions are still out there somewhere. Keep looking!") };
 
-    // Before FELL is written on the letter...
-    public static readonly DialogueLine[] PotionsFound =
+    // Her last line; THING is written on the letter after it.
+    public const string IguanaClueLine = "Of course! If you keep looking around, I'm sure you'll find the THING you're after.";
+
+    // Bringing the potions back. The clue is written on the letter afterwards.
+    public static Branch PotionsFound()
     {
-        Player("Here are your potions."),
-        Iguana("Thanks! Now let's see..."),
-    };
-
-    // ...and after.
-    public static DialogueLine[] ClueRead => WithOrca
-        ? new[]
+        List<Guardian> left = Remaining(Guardian.Iguana);
+        if (left.Count == 2)
         {
-            Iguana("Huh, \"fell\"? What does that mean?"),
-            Player("No idea, but I'll keep it in my pocket for now."),
-            Orca("Agreed. Iguana, we're going to see Panther next. Fair warning, {NAME}: Panther can be pretty eccentric."),
-            Iguana("Isn't that the truth! I'll wait here in case my attendant comes back."),
+            return new Branch
+            {
+                Lead = new[]
+                {
+                    Player("Here are your potions."),
+                    Iguana("Thanks! You're a life saver. A long time ago I hid something very important around this island. I checked where I put it after I died, and it's not there anymore."),
+                    Player("Where did you hide it?"),
+                    Iguana("I'm sorry, I can't tell you that because of an oath. But someone took it. Do you want to know more about what it was, or about when I hid it?"),
+                },
+                Options = new[] { "When.", "What." },
+                Answers = new[]
+                {
+                    new[] { Iguana("Then go find Antelope. They remember those times better than the rest of us.") },
+                    new[] { Iguana("Then go find Panther. They're an eccentric one, but a true scholar nonetheless.") },
+                },
+                Tail = new[]
+                {
+                    Player("Guess we need to go find the others."),
+                    Orca("Correct. Thank you for your help, Iguana."),
+                    Iguana(IguanaClueLine),
+                },
+            };
         }
-        : new[]
+        return new Branch
         {
-            Iguana("Huh, \"fell\"? What does that mean?"),
-            Player("No idea, but I'll keep it in my pocket for now."),
-            Iguana("Maybe the Magician knows. Fair warning: Panther, his old friend, can be pretty eccentric."),
-            Iguana("I'll wait here in case my attendant comes back."),
+            Lead = new[]
+            {
+                Player("Here are your potions."),
+                Iguana("Thanks! You're a life saver. A long time ago I hid something very important around this island."),
+                Player("The orb?"),
+                Iguana("Correct! But I can't talk too much about it because of an oath. I checked where I put it after I died, and it's no longer there."),
+                Player("Someone took it."),
+                Iguana(left.Count == 1
+                    ? "Exactly. I have other tasks to do, so I can't help you, but " + Who(left) + " can tell you the rest of what you need to know. Good luck!"
+                    : "Exactly. I have other tasks to do, so I can't help you any further, but with what the others told you, you should have all you need. Good luck!"),
+                CountLeft(left),
+                Orca("Let us be off then. Thank you for your help, Iguana."),
+                Iguana(IguanaClueLine),
+            },
         };
+    }
 
-    public static readonly DialogueLine[] IguanaFarewell = { Iguana("Good luck, {NAME}. I'll wait here in case my attendant comes back.") };
+    // After THING is written on the letter.
+    public static readonly DialogueLine[] ClueRead = { Orca("\"THING\"... Let us keep that word in mind, {NAME}.") };
+    public static readonly DialogueLine[] IguanaFarewell = { Iguana("Good luck, {NAME}! I'm sure you'll find the THING you're after.") };
 
-    // 4. The Magician, Panther's grave and the hat trick.
-    public static DialogueLine[] MagicianMeeting => WithOrca
-        ? new[]
-        {
-            Orca("Magician, I know losing Panther has been hard. But do you know anything about what happened?"),
-            Magician("I might, but I lost my wand when I passed out in the forest that night."),
-            Magician("Panther's spirit might know where it is. His grave is behind my house. I need that wand to find any clues."),
-            Orca("...Okay. {NAME}, let's go see Panther's grave."),
-        }
-        : new[]
-        {
-            Player("Hello? I'm {NAME}. I'm looking into what happened to the guardians. Do you know anything?"),
-            Magician("I might, but I lost my wand when I passed out in the forest that night."),
-            Magician("Panther's spirit might know where it is. His grave is behind my house. I need that wand to find any clues."),
-            Player("...Okay. Then I'll go see Panther's grave."),
-        };
-
-    public static readonly DialogueLine[] MagicianWaiting =
+    // 4. Panther at the magician's house: his lost wand (his grave points the way), the hat trick.
+    public static readonly DialogueLine[] PantherMeeting =
     {
-        Magician("Panther's grave is behind my house. His spirit might know where my wand is."),
+        Panther("Hello, Orca. Human."),
+        Player("I am..."),
+        Panther("Shush! And let me show you the wonders of magic!"),
+        Panther("...Or I would, if I had my wand. I lost it the night I fell."),
+        Panther("My grave lies behind this house. Read what is carved on it; it remembers that night better than I do."),
+        Orca("We'll find it, Panther. Come, {NAME}."),
     };
+    public static readonly DialogueLine[] PantherWaiting =
+    {
+        Panther("No wand, no magic. Read my gravestone behind the house; it will point the way."),
+    };
+    public const string PantherBusyLine = "PANTHER: I can see you are busy. Come back later, when you are done!";
 
     // Each ends in the Ready choice.
     public static readonly DialogueLine[] WandReturned =
     {
-        Magician("My wand! Thank you. Now, every trick needs a trade to reveal a secret. Are you ready?"),
+        Panther("My wand! Now, let me show you the wonders of magic. Every trick needs a trade to reveal a secret. Are you ready?"),
     };
-    public static readonly DialogueLine[] TrickOffer = { Magician("Every trick needs a trade to reveal a secret. Are you ready?") };
+    public static readonly DialogueLine[] TrickOffer = { Panther("Back for more wonders of magic? Are you ready?") };
     public static readonly string[] Ready = { "YES", "NO" };
-    public static readonly DialogueLine[] NotReady = { Magician("Come back whenever you're ready.") };
+    public static readonly DialogueLine[] NotReady = { Panther("Come back whenever you're ready.") };
 
-    public static readonly DialogueLine[] TrickWon = { Magician("The magic is fulfilled. Now let the secret be revealed!") };
+    // His last line; the wand writes the spell in the air after it.
+    public const string PantherClueLine = "A spell before you go: A DE GUI. I'm sure it'll help you really soon.";
 
-    // After the wand writes THIEF and sketches the statue in the air.
-    public static DialogueLine[] SecretRevealed => WithOrca
-        ? new[] { Orca("That's my statue! Let's go check it out. Thank you, Magician.") }
-        : new[] { Player("That's the Orca statue! I should go check it out. Thank you, Magician.") };
-
-    public static DialogueLine[] PantherGrave => new[]
+    // Back in the room after the hat trick is won.
+    public static Branch TrickWon()
     {
-        WithOrca
-            ? Orca("Panther, {NAME} and I are going around the island trying to find out who did this to us. Do you know where the Magician's wand is? It could help us.")
-            : Player("Panther? I'm {NAME}. I'm trying to find out who did this to you. Do you know where the Magician's wand is? It could help."),
-        Panther("Oh, sure! Last I remember, we were behind a tree in the forest next to our house. It's probably still there."),
+        List<Guardian> left = Remaining(Guardian.Panther);
+        var lead = new List<DialogueLine>
+        {
+            Panther("Well done, {NAME}!"),
+            Player("How do you know my name?"),
+            Panther("I just showed you one of the wonders of magic, and this is how you respond? Antelope won't like that. Anywho, what do you wish to know?"),
+        };
+        if (left.Count == 2)
+        {
+            lead.Add(Player("Do you know why this could've happened?"));
+            lead.Add(Panther("This island is full of magic. That's why us guardians are able to remain here as spirits."));
+            lead.Add(Panther("The archipelago used to run rampant with magic, but that changed after I created an orb by condensing scattered mana."));
+            return new Branch
+            {
+                Lead = lead.ToArray(),
+                Options = new[] { "Where's the orb?", "When did you make the orb?" },
+                Answers = new[]
+                {
+                    new[] { Panther("You'll have to talk to Iguana. It was their job to hide it.") },
+                    new[] { Panther("That's a question for Antelope. They remember the past better than anyone else.") },
+                },
+                Tail = new[]
+                {
+                    Player("Guess we need to go find the others."),
+                    Orca("Agreed. Thank you for your help, Panther."),
+                    Panther(PantherClueLine),
+                },
+            };
+        }
+        lead.Add(Panther("This island is full of magic. That's why us guardians are able to remain here as spirits."));
+        lead.Add(Panther("The archipelago used to run rampant with magic, but that changed after I created an orb by condensing scattered mana."));
+        lead.Add(Player("I see."));
+        lead.Add(Panther(left.Count == 1
+            ? "Unfortunately I don't know where it is, nor do I remember anything from that time, but " + Who(left) + " should be able to tell you everything else you need to know."
+            : "Unfortunately I don't know where it is, nor do I remember anything from that time. But it sounds like the others have told you the rest."));
+        lead.Add(CountLeft(left));
+        lead.Add(Orca("Let us be off then. Thank you for your help, Panther."));
+        lead.Add(Panther(PantherClueLine));
+        return new Branch { Lead = lead.ToArray() };
+    }
+
+    // After the wand has written the spell (and sketched the Orca statue) in the air.
+    public static readonly DialogueLine[] SecretRevealed = { Orca("A DE GUI... and my statue beneath it. Let us keep that in mind.") };
+
+    // Panther's gravestone, read aloud.
+    public static readonly DialogueLine[] PantherGrave =
+    {
+        Player("\"Here lies Panther. Magician, scholar, guardian.\""),
+        Player("There's more carved underneath: \"My last trick was played behind a tree, in the forest beside my house.\""),
+        Orca("The forest next to his house! If his wand is anywhere, it's there."),
     };
 
-    // 5. The Orca statue. Players who went alone find Orca waiting there once they hold all
-    // three words.
+    // 5. Every clue found: the Orca statue, its anagram and the riddle it spells.
+    public static readonly DialogueLine[] AllHints =
+    {
+        Orca("Anything?"),
+        Player("Almost. But I need to go to the statue first and think things through."),
+    };
+
+    // Only for a player Orca isn't travelling with when every clue is found.
     public static readonly DialogueLine[] StatueMeeting =
     {
-        Orca("Oh hey {NAME}, did you find out anything?"),
-        Player("I've gathered 3 words, but I have no idea what to do with them..."),
-        Orca("Three words? There's something on the statue that might fit those words! Take a look!"),
+        Orca("There you are, {NAME}. Anything?"),
+        Player("Almost. I need to think things through at the statue."),
     };
 
-    public static readonly DialogueLine[] KillerNamed =
+    // The anagram is solved. Ends in RiddleChoices.
+    public static readonly DialogueLine[] RiddleRead =
     {
-        Orca("Jeff?! That's Al Cachud's real name!"),
-        Orca("Wait, he's trying to escape! Quick, back to the dock. We can spot him from the lighthouse!"),
+        Player("A sailor's night guide....."),
+        Orca("A riddle?"),
+    };
+    public static readonly string[] RiddleChoices = { "I understand. Follow me.", "I don't know." };
+    public static readonly DialogueLine[] RiddleSolved = { };
+    public static readonly DialogueLine[] RiddleHelped =
+    {
+        Orca("A sailor's night guide.....like a lighthouse?"),
+        Player("Of course! Let's go."),
+    };
+    // Both ways end here: the lighthouse is on its own island, so back to the boat at the dock.
+    public static readonly DialogueLine[] BackToTheDock =
+    {
+        Orca("The lighthouse stands on its own island across the water. Back to the dock, {NAME}: the boat is the only way there."),
+    };
+
+    // 6. Landing on the lighthouse island: the stranger behind it all.
+    public static readonly DialogueLine[] LighthouseConfrontation =
+    {
+        Orca("HALT!"),
+        Villain("Unfortunately I can't stay too long. I have things to buy, and you're standing on my next property."),
+        Player("Who are you?"),
+        Villain("The new wind that will blow through this archipelago. There are untapped profits to be made with these islands."),
+        Orca("FOOL! Do you plan to plunge us back into times of chaos?"),
+        Player("Not only that. These are people's homes. My home."),
+        Villain("Oh! That will be changing soon. Make sure you all are gone by the time I return. Soon this archipelago will be mine."),
+        Orca("We must stop this."),
+        Player("That was always the plan."),
+        Orca("He is making for the main island! Up the lighthouse, {NAME}. From the lantern we can cut him off."),
     };
 }

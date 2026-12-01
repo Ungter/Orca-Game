@@ -107,10 +107,10 @@ public class GameplayDebugMenuTests
         Assert.AreEqual(TwentyOneMatch.Side.Player, twentyOne.Match.Winner);
         Assert.IsTrue(dig.IsDug);
         Assert.IsTrue(anagram.IsSolved);
-        Assert.AreEqual("JEFFTHEKILLER", anagram.ArrangedLetters);
+        Assert.AreEqual("ASAILORSNIGHTGUIDE", anagram.ArrangedLetters);
         Assert.IsTrue(inventory.Contains("Keep this item"));
         Assert.AreEqual(1, inventory.ItemCount());
-        CollectionAssert.AreEquivalent(new[] { "FELL", "JERK", "THIEF" }, inventory.RevealedWords);
+        CollectionAssert.AreEquivalent(new[] { "LOSS", "AIR", "THING", "ADEGUI" }, inventory.RevealedWords);
         Assert.IsTrue(GameplayDebugMenu.IsOpen);
         Assert.IsTrue(Cursor.visible);
         menu.SetOpen(false);
@@ -120,7 +120,7 @@ public class GameplayDebugMenuTests
     [Test]
     public void PartialAnagramFinishesAndClosesWithoutErasingOtherClues()
     {
-        inventory.RevealClueWords("Fell, Jerk, Thief");
+        inventory.RevealClueWords("Loss, Air, Thing, Adegui");
         anagram.Begin();
         Assert.IsTrue(anagram.BeginDrag(false, 4));
         Assert.IsTrue(anagram.DropTile(true, 0));
@@ -129,7 +129,7 @@ public class GameplayDebugMenuTests
         Assert.IsTrue(menu.CompleteMinigame(GameplayDebugMenu.Minigame.Anagram));
         Assert.IsTrue(anagram.IsSolved);
         Assert.IsFalse(DolphinWordPuzzle.IsOpen);
-        Assert.AreEqual(3, inventory.RevealedWords.Count);
+        Assert.AreEqual(4, inventory.RevealedWords.Count);
     }
 
     [Test]
@@ -163,7 +163,7 @@ public class GameplayDebugMenuTests
         Assert.IsTrue(menu.CompleteMinigame(GameplayDebugMenu.Minigame.TwentyOne));
         Assert.IsFalse(TwentyOneGame.IsOpen);
         Assert.IsTrue(twentyOne.IsSolved);
-        Assert.IsTrue(inventory.HasRevealedWord("JERK"));
+        Assert.IsTrue(inventory.HasRevealedWord("LOSS"));
         Assert.IsTrue(follow.enabled);
         Assert.AreEqual(new Vector3(4f, 5f, 6f), camera.transform.position);
         Assert.AreEqual(68f, camera.fieldOfView);
@@ -213,7 +213,7 @@ public class GameplayDebugMenuTests
         Assert.IsTrue(menu.CompleteMinigame(GameplayDebugMenu.Minigame.Hats));
         Assert.IsTrue(hats.IsSolved);
         Assert.IsFalse(hats.IsShowing);
-        Assert.IsTrue(inventory.HasRevealedWord("THIEF"), "The hat trick reveals THIEF.");
+        Assert.IsTrue(inventory.HasRevealedWord(StoryScript.PantherWord), "The hat trick reveals Panther's spell.");
     }
 
     [Test]

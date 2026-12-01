@@ -5,8 +5,8 @@ using UnityEngine;
 // (the houses' from the start, like the ones the player sinks), the aimed hex in lantern gold with
 // a darker rim (red for a moment when a strike is refused) and the villain as a red crayon cube
 // where he is, his hex tinted. The letter's map
-// is turned to match the view from the lantern (ClueMapArt.Frame.Turn), so pressing W moves the
-// gold hex up the map.
+// is turned to match the view, which looks from the lighthouse's side (ClueMapArt.Frame.Turn), so
+// pressing W moves the gold hex up the map. It stays up through a lost game and its retries.
 //
 // Which hex each pixel of the map falls in, and which pixels lie on an edge between hexes, is
 // worked out once; each redraw is then a quick pass over the map.

@@ -5,7 +5,8 @@ using UnityEngine.Experimental.Rendering;
 // Hand-drawn pixel art for the inventory HUD. Each map row is one pixel row,
 // top to bottom; each character is a palette entry ('.' is transparent).
 // Edit the maps directly - textures are rebuilt from them at runtime with point
-// filtering, so every art pixel lands on an exact block of screen pixels.
+// filtering, so every art pixel lands on an exact block of screen pixels. The one painted
+// picture, the inventory's backpack, is loaded from Resources and trimmed onto the same grid.
 public static class InventoryPixelArt
 {
     private static readonly Dictionary<char, Color32> Palette = new Dictionary<char, Color32>
@@ -368,6 +369,90 @@ public static class InventoryPixelArt
     public static Texture2D SpeechBubbleTexture => speechBubbleTexture != null ? speechBubbleTexture : speechBubbleTexture = Build(SpeechBubble, "speech_bubble");
     public static Texture2D SpeechTailTexture => speechTailTexture != null ? speechTailTexture : speechTailTexture = Build(SpeechTail, "speech_tail");
     public static Texture2D EnterKeyTexture => enterKeyTexture != null ? enterKeyTexture : enterKeyTexture = Build(EnterKey, "key_enter");
+
+    // The backpack the inventory folds away into: Resources/Inventory/Backpack.png, painted on a
+    // grid of BackpackTexel x BackpackTexel source pixels per art pixel. Drawn trimmed to its
+    // painted cells, one art pixel per cell, so it lands on the same pixel grid as the maps above.
+    public const string BackpackPath = "Inventory/Backpack";
+    public const int BackpackTexel = 4;
+    // Art-pixel size used when the picture is missing or unreadable.
+    private static readonly Vector2Int FallbackBackpackSize = new Vector2Int(30, 38);
+
+    private static Texture2D backpackTexture;
+    private static RectInt backpackSource;
+    private static bool backpackLoaded;
+
+    public static Texture2D BackpackTexture
+    {
+        get
+        {
+            LoadBackpack();
+            return backpackTexture;
+        }
+    }
+
+    // The painted part of the backpack picture, in source pixels (bottom-left origin), snapped to its grid.
+    public static RectInt BackpackSource
+    {
+        get
+        {
+            LoadBackpack();
+            return backpackSource;
+        }
+    }
+
+    // Size of the backpack in art pixels.
+    public static Vector2Int BackpackSize
+    {
+        get
+        {
+            LoadBackpack();
+            return backpackTexture == null ? FallbackBackpackSize
+                : new Vector2Int(Mathf.Max(1, backpackSource.width / BackpackTexel), Mathf.Max(1, backpackSource.height / BackpackTexel));
+        }
+    }
+
+    private static void LoadBackpack()
+    {
+        // Load once; try again only if a loaded picture was unloaded since.
+        if (backpackLoaded && (backpackTexture != null || ReferenceEquals(backpackTexture, null))) return;
+        backpackLoaded = true;
+        backpackTexture = Resources.Load<Texture2D>(BackpackPath);
+        if (backpackTexture == null)
+        {
+            backpackTexture = null;
+            return;
+        }
+        backpackTexture.filterMode = FilterMode.Point;
+        backpackSource = TrimToGrid(backpackTexture, BackpackTexel);
+    }
+
+    // Bounds of a texture's non-transparent pixels, widened to whole grid cells. The whole
+    // texture when it cannot be read or is empty.
+    public static RectInt TrimToGrid(Texture2D texture, int cell)
+    {
+        var whole = new RectInt(0, 0, texture.width, texture.height);
+        if (!texture.isReadable) return whole;
+        Color32[] pixels = texture.GetPixels32();
+        int width = texture.width, height = texture.height;
+        int minX = width, minY = height, maxX = -1, maxY = -1;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                if (pixels[y * width + x].a == 0) continue;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        if (maxX < 0) return whole;
+        cell = Mathf.Max(1, cell);
+        minX = minX / cell * cell;
+        minY = minY / cell * cell;
+        maxX = Mathf.Min(width, (maxX / cell + 1) * cell);
+        maxY = Mathf.Min(height, (maxY / cell + 1) * cell);
+        return new RectInt(minX, minY, maxX - minX, maxY - minY);
+    }
 
     public static Texture2D TorchFlameTexture(int frame)
     {

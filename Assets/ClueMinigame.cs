@@ -8,7 +8,8 @@ using UnityEngine.UI;
 // slot) slides it up into the bottom-right corner and puts it away again. [E] on the held letter
 // starts a hunt from wherever the player stands on the island: five potions, one of each colour,
 // are set out across the map, faint light walls rise from the cell borders round the player, and
-// every border crossed costs a step. A crayon trail follows the player on the map. Out of steps,
+// every border crossed costs a step. A crayon trail follows the player on the map, where they are
+// marked by a crayon arrowhead pointing the way they face (PlayerController.Facing). Out of steps,
 // or stopped with [E] again, the letter burns and rebuilds with the hunt cleared, ready to start
 // again anywhere. E goes to a door, pickup or person in reach before the letter. With all five
 // found the alchemist's house glows on the map, and the alchemist writes the clue word on the
@@ -23,7 +24,9 @@ public class ClueMinigame : MonoBehaviour
     public enum HuntState { Idle, Playing, Found, Delivered }
 
     public const int PotionCount = 5;
-    public const string ClueWord = "Fell";
+    // The word the alchemist gives (revealed in capitals), and how his pen writes it on the letter.
+    public const string ClueWord = "THING";
+    public const string ClueCursive = "Thing";
     public const string GroundName = "IslandDemo:pCube1";
     public const string HouseName = "building3";
 
@@ -41,7 +44,9 @@ public class ClueMinigame : MonoBehaviour
     private const float CollectRadius = 1.3f;
     // Walk speed while a hunt is on.
     private const float HuntSpeedBoost = 1.6f;
-    private const float WallHeight = 3f;
+    // Taller than the player's jump peaks (PlayerController.JumpApexHeight, about 3.3 m), so a
+    // jump never tops the light walls round them.
+    private const float WallHeight = 5f;
     // The light walls: full strength on the player's cell, NearGlow on the rest of the 3 x 3 round
     // it, cross-fading over CellFadeSeconds when the player moves to another cell.
     private const float WallIntensity = 0.23f;
@@ -174,6 +179,10 @@ public class ClueMinigame : MonoBehaviour
     private float glowBlend = 1f;
     private PlayerController mover;
     private bool boosted;
+    // The marker's facing for a player body without a PlayerController: the way it last moved.
+    private Vector3 markerFacing = Vector3.forward;
+    private Vector3 markerLast;
+    private bool hasMarkerLast;
 
     public bool Handles(string itemName)
     {
@@ -903,7 +912,7 @@ public class ClueMinigame : MonoBehaviour
     private void ShowClue(bool animate)
     {
         EnsureView();
-        if (clueWriter == null) clueWriter = new CursiveWriter(ClueWord, 150f, 13f, 4);
+        if (clueWriter == null) clueWriter = new CursiveWriter(ClueCursive, 150f, 13f, 4);
         clueInk.texture = clueWriter.Texture;
         Place(clueInk.rectTransform, ClueCentre, clueWriter.SizeInLetterPixels);
         Place(cluePatch.rectTransform, ClueCentre, clueWriter.SizeInLetterPixels * 1.15f);
@@ -974,16 +983,39 @@ public class ClueMinigame : MonoBehaviour
         promptLabel.text = State == HuntState.Playing && !IsBurning ? "[E] STOP THE HUNT" : "";
     }
 
+    // The arrowhead on the player's spot, its apex turned the way they face on the map as it is
+    // drawn now (turned round while the lighthouse's board is up).
     private void UpdateMarker()
     {
         bool visible = player != null && map != null && !IsBurning;
-        Vector2 at = visible ? frame.ToLetter(player.position) : Vector2.zero;
+        ClueMapArt.Frame onMap = boardShown ? boardFrame : frame;
+        Vector2 at = visible ? onMap.ToLetter(player.position) : Vector2.zero;
         RectInt area = ClueMapArt.MapArea;
         visible &= at.x >= area.xMin && at.x <= area.xMax && at.y >= area.yMin && at.y <= area.yMax;
         markerImage.gameObject.SetActive(visible);
         if (!visible) return;
-        Place(markerImage.rectTransform, at, new Vector2(11f, 11f));
-        markerImage.color = new Color(1f, 1f, 1f, 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 6f));
+        RectTransform rect = markerImage.rectTransform;
+        Place(rect, at, new Vector2(ClueMapArt.MarkerWidth, ClueMapArt.MarkerHeight));
+        rect.localEulerAngles = new Vector3(0f, 0f, ClueMapArt.MarkerAngle(onMap, PlayerFacing()));
+        markerImage.color = new Color(1f, 1f, 1f, 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 6f));
+    }
+
+    // The marker's turn on the letter (degrees, as its z rotation), for tests.
+    public float MarkerTurn => markerImage != null ? markerImage.rectTransform.localEulerAngles.z : 0f;
+
+    // Which way the player faces: PlayerController's facing, or for a body without one the way
+    // it last moved.
+    private Vector3 PlayerFacing()
+    {
+        if (mover == null && player != null) mover = player.GetComponent<PlayerController>();
+        if (mover != null) return mover.Facing;
+        if (player == null) return markerFacing;
+        Vector3 step = player.position - markerLast;
+        step.y = 0f;
+        if (hasMarkerLast && step.sqrMagnitude > 0.0004f) markerFacing = step.normalized;
+        markerLast = player.position;
+        hasMarkerLast = true;
+        return markerFacing;
     }
 
     private void UpdateGlow()

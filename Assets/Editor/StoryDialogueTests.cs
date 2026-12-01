@@ -123,7 +123,7 @@ public class StoryDialogueTests
     {
         Assert.AreEqual(UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/magician.png"), DialoguePortraits.Get(Speaker.Magician).Texture);
         Assert.IsNull(typeof(DialoguePortraits).GetProperty("QuestionMarkTexture"), "The question mark is gone.");
-        foreach (Speaker speaker in new[] { Speaker.Orca, Speaker.Iguana, Speaker.Panther, Speaker.Player, Speaker.AlCachud, Speaker.Magician })
+        foreach (Speaker speaker in new[] { Speaker.Orca, Speaker.Iguana, Speaker.Panther, Speaker.Player, Speaker.AlCachud, Speaker.Magician, Speaker.Antelope, Speaker.Villain })
         {
             Portrait portrait = DialoguePortraits.Get(speaker);
             Assert.IsTrue(portrait.IsValid, speaker + " has art.");
@@ -133,6 +133,8 @@ public class StoryDialogueTests
         var set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
         Assert.IsNotNull(set);
         Assert.IsNotNull(set.Find(Speaker.Orca).ghostHead, "Ghost heads are preferred.");
+        Assert.AreEqual(set.Find(Speaker.AlCachud).sprite, set.Find(Speaker.Villain).sprite, "The stranger wears Al Cachud's suit.");
+        Assert.AreEqual("???", DialoguePortraits.DisplayName(Speaker.Villain));
     }
 
     [Test]
@@ -143,15 +145,15 @@ public class StoryDialogueTests
         Assert.IsTrue(StoryDirector.IsTalking);
         Assert.IsTrue(Interactables.BlocksMovement);
         Assert.AreEqual(Speaker.Orca, director.Runner.Npc);
-        Assert.AreEqual("HALT! Who goes there?!", director.Runner.Text);
+        Assert.AreEqual(StoryScript.Arrival[0].Text, director.Runner.Text);
         Assert.IsNotNull(director.Orca, "Orca waits near the player.");
         ReadUntil(director.Runner, DialogueRunner.State.Naming);
         Assert.IsTrue(director.Runner.SubmitName("Kai"));
-        Assert.AreEqual("Kai.", director.Runner.Text);
+        Assert.AreEqual("Kai. I was sent to investigate the deaths of the four guardians.", director.Runner.Text);
         ReadUntil(director.Runner, DialogueRunner.State.Choosing);
         CollectionAssert.AreEqual(StoryScript.AcceptHelp, director.Runner.Choices);
         director.Runner.Tick(0f, DialogueInput.Continue);
-        Assert.AreEqual("Very well! Follow me.", director.Runner.Text);
+        Assert.AreEqual("Very well then. Follow me.", director.Runner.Text);
         Assert.IsFalse(StoryDirector.OrcaFollowing);
         director.Runner.Tick(10f, DialogueInput.None);
         director.Runner.Tick(0f, DialogueInput.Continue);
@@ -162,7 +164,7 @@ public class StoryDialogueTests
     }
 
     [Test]
-    public void DecliningSendsOrcaAwayUntilEveryClueIsFoundThenHeWaitsAtTheStatue()
+    public void DecliningStillBringsOrcaAlongButHeFollowsAndTheBeaconsLight()
     {
         StoryDirector director = NewDirector();
         director.BeginArrival();
@@ -172,56 +174,115 @@ public class StoryDialogueTests
         var no = DialogueInput.None;
         no.Choose = 1;
         director.Runner.Tick(0f, no);
-        Assert.AreEqual("Very well. Good luck, Alethi.", director.Runner.Text);
+        Assert.AreEqual("Very well then. But I shall follow you.", director.Runner.Text);
         director.Runner.Tick(10f, DialogueInput.None);
         director.Runner.Tick(0f, DialogueInput.Continue);
-        Assert.IsFalse(StoryDirector.OrcaFollowing);
-        Assert.IsTrue(StoryDirector.ExploringAlone, "Alone, the doors' beacons light the way.");
-        Assert.AreEqual(OrcaSpirit.Mode.Vanishing, director.Orca.CurrentMode);
-
-        var statueObject = new GameObject("Orca statue");
-        statueObject.transform.SetParent(root.transform);
-        DolphinWordPuzzle statue = statueObject.AddComponent<DolphinWordPuzzle>();
-        Assert.IsFalse(StoryDirector.HoldsEveryClue());
-        inventory.RevealClueWords("Fell, Jerk");
-        Assert.IsFalse(StoryDirector.HoldsEveryClue());
-        inventory.RevealClueWords("Thief");
-        Assert.IsTrue(StoryDirector.HoldsEveryClue());
-        typeof(StoryDirector).GetMethod("WaitAtStatue", Private).Invoke(director, null);
-        Assert.IsTrue(director.OrcaWaitsAtStatue);
-        Assert.AreEqual(OrcaSpirit.Mode.Waiting, director.Orca.CurrentMode);
-
-        statue.Begin();
-        Assert.IsFalse(DolphinWordPuzzle.IsOpen, "Orca speaks first.");
-        Assert.AreEqual(StoryScript.StatueMeeting[0].Text.Replace("{NAME}", "Alethi"), director.Runner.Text);
-        for (int i = 0; i < 10 && director.Runner.IsActive; i++)
-        {
-            director.Runner.Tick(10f, DialogueInput.None);
-            director.Runner.Tick(0f, DialogueInput.Continue);
-        }
-        Assert.IsTrue(DolphinWordPuzzle.IsOpen, "Then the statue opens.");
-        Assert.IsTrue(StoryDirector.OrcaFollowing);
-        statue.Close();
-        statue.Begin();
-        Assert.IsTrue(DolphinWordPuzzle.IsOpen, "Only the first time.");
-        statue.Close();
+        Assert.IsTrue(StoryDirector.OrcaFollowing, "He comes along either way.");
+        Assert.IsTrue(StoryDirector.ExploringAlone, "The doors' beacons light the way.");
+        Assert.AreEqual(OrcaSpirit.Mode.Following, director.Orca.CurrentMode);
     }
 
     [Test]
-    public void ClosingTheSolvedStatueHasOrcaNameTheKiller()
+    public void EveryGuardiansClueIsNeededAndThenOrcaAsksAnything()
+    {
+        StoryDirector director = NewDirector();
+        Assert.IsFalse(StoryDirector.HoldsEveryClue());
+        inventory.RevealClueWords(StoryScript.AntelopeWords);
+        inventory.RevealClueWords(StoryScript.IguanaWord);
+        Assert.IsFalse(StoryDirector.HoldsEveryClue());
+        inventory.RevealClueWords(StoryScript.PantherWord);
+        Assert.IsTrue(StoryDirector.HoldsEveryClue());
+        typeof(StoryDirector).GetMethod("SayAllHints", Private).Invoke(director, null);
+        Assert.AreEqual("Anything?", director.Runner.Text);
+        Assert.IsTrue(director.HasSaidAllHints);
+    }
+
+    [Test]
+    public void TheGuardiansAnswerDependsOnWhoThePlayerHasAlreadyHeardFrom()
+    {
+        StoryScript.Branch first = StoryScript.AntelopeBeaten();
+        Assert.IsTrue(first.HasChoice, "The first guardian offers a choice.");
+        CollectionAssert.AreEqual(new[] { "An orb?", "Where is it?" }, first.Options);
+        Assert.AreEqual(StoryScript.AntelopeClueLine, first.Tail[first.Tail.Length - 1].Text);
+
+        inventory.RevealClueWords(StoryScript.IguanaWord);
+        StoryScript.Branch second = StoryScript.AntelopeBeaten();
+        Assert.IsFalse(second.HasChoice);
+        CollectionAssert.AreEqual(new[] { StoryScript.Guardian.Panther }, StoryScript.Remaining(StoryScript.Guardian.Antelope));
+        Assert.IsTrue(System.Array.Exists(second.Lead, line => line.Text.Contains("speak with Panther")), "Names the one left.");
+        Assert.IsTrue(System.Array.Exists(second.Lead, line => line.Text == "One more left."));
+        Assert.IsFalse(System.Array.Exists(StoryScript.IguanaMeeting, line => line.Text.Contains("about the orb")),
+            "Only Iguana heard from: she is the first.");
+
+        inventory.RevealClueWords(StoryScript.PantherWord);
+        Assert.IsTrue(System.Array.Exists(StoryScript.IguanaMeeting, line => line.Text.Contains("about the orb")),
+            "Iguana knows the player has met another guardian.");
+        StoryScript.Branch last = StoryScript.AntelopeBeaten();
+        Assert.IsTrue(System.Array.Exists(last.Lead, line => line.Text == "That was the last of them."));
+        Assert.AreEqual(StoryScript.AntelopeClueLine, last.Lead[last.Lead.Length - 1].Text);
+    }
+
+    [Test]
+    public void ABranchPlaysTheChosenAnswerThenItsTail()
+    {
+        var runner = new DialogueRunner();
+        StoryScript.Branch branch = StoryScript.PotionsFound();
+        int done = 0;
+        branch.Play(runner, Speaker.Iguana, () => done++);
+        ReadUntil(runner, DialogueRunner.State.Choosing);
+        CollectionAssert.AreEqual(new[] { "When.", "What." }, runner.Choices);
+        var what = DialogueInput.None;
+        what.Choose = 1;
+        runner.Tick(0f, what);
+        Assert.AreEqual(branch.Answers[1][0].Text, runner.Text);
+        for (int i = 0; i < 20 && runner.IsActive; i++)
+        {
+            runner.Tick(10f, DialogueInput.None);
+            runner.Tick(0f, DialogueInput.Continue);
+        }
+        Assert.AreEqual(1, done);
+    }
+
+    [Test]
+    public void ClosingTheSolvedStatueReadsTheRiddleThenPointsBackToTheDock()
     {
         StoryDirector director = NewDirector();
         var statueObject = new GameObject("Orca statue");
         statueObject.transform.SetParent(root.transform);
         DolphinWordPuzzle statue = statueObject.AddComponent<DolphinWordPuzzle>();
-        inventory.RevealClueWords("Fell, Jerk, Thief");
+        inventory.RevealClueWords("LOSS, AIR, THING, ADEGUI");
         statue.Begin();
         typeof(DolphinWordPuzzle).GetProperty("IsSolved").SetValue(statue, true);
         statue.Close();
-        Assert.IsTrue(statue.HasNamedKiller);
-        Assert.AreEqual("Jeff?! That's Al Cachud's real name!", director.Runner.Text);
-        Assert.AreEqual(Speaker.None, director.Runner.Npc);
-        CollectionAssert.Contains(director.Runner.RightSide, Speaker.Orca);
+        Assert.IsTrue(statue.HasReadRiddle);
+        Assert.AreEqual("A sailor's night guide.....", director.Runner.Text);
+        ReadUntil(director.Runner, DialogueRunner.State.Choosing);
+        CollectionAssert.AreEqual(StoryScript.RiddleChoices, director.Runner.Choices);
+        var dontKnow = DialogueInput.None;
+        dontKnow.Choose = 1;
+        director.Runner.Tick(0f, dontKnow);
+        Assert.AreEqual(StoryScript.RiddleHelped[0].Text, director.Runner.Text);
+        bool toldDock = false;
+        for (int i = 0; i < 20 && director.Runner.IsActive; i++)
+        {
+            toldDock |= director.Runner.Text.Contains("dock");
+            director.Runner.Tick(10f, DialogueInput.None);
+            director.Runner.Tick(0f, DialogueInput.Continue);
+        }
+        Assert.IsTrue(toldDock, "Orca says the way to the lighthouse is the boat at the dock.");
+        Assert.IsTrue(director.HasReadRiddle);
+        Assert.IsFalse(director.SolvedRiddleAlone);
+        statue.Close();
+        Assert.IsFalse(director.Runner.IsActive, "Only once.");
+    }
+
+    [Test]
+    public void TheDockGuideShowsTheWayOnlyOnceTheRiddleIsRead()
+    {
+        StoryDirector director = NewDirector();
+        DockGuide guide = director.GetComponent<DockGuide>();
+        Assert.IsNotNull(guide);
+        Assert.AreEqual(DockGuide.Goal.None, guide.Evaluate(out _));
     }
 
     [Test]
@@ -312,7 +373,7 @@ public class StoryDialogueTests
         typeof(MagicianEncounter).GetProperty("HasRevealedSecret").SetValue(magician, true);
         Assert.IsTrue(director.TryGetDestination(out goal));
         Assert.AreEqual(statue.transform.position, goal, "Then the statue.");
-        typeof(DolphinWordPuzzle).GetProperty("HasNamedKiller").SetValue(statue, true);
+        typeof(DolphinWordPuzzle).GetProperty("HasReadRiddle").SetValue(statue, true);
         Assert.IsFalse(director.TryGetDestination(out _), "Nowhere left to lead: he follows.");
     }
 

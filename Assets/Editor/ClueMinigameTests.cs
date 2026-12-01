@@ -232,9 +232,92 @@ public class ClueMinigameTests
     [Test]
     public void TheClueWordHasEveryCursiveGlyph()
     {
+        Assert.AreEqual("THING", ClueMinigame.ClueWord);
+        Assert.AreEqual(ClueMinigame.ClueWord, ClueMinigame.ClueCursive.ToUpperInvariant(), "The pen writes the word that is revealed.");
         var glyphs = (System.Collections.IDictionary)typeof(CursiveWriter)
             .GetField("Glyphs", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
-        foreach (char c in ClueMinigame.ClueWord) Assert.IsTrue(glyphs.Contains(c), "No cursive glyph for '" + c + "'");
+        foreach (char c in ClueMinigame.ClueCursive) Assert.IsTrue(glyphs.Contains(c), "No cursive glyph for '" + c + "'");
+    }
+
+    [Test]
+    public void TheMarkerIsAnInkedTriangleLongerThanItIsWideWithItsApexUp()
+    {
+        Texture2D marker = ClueMapArt.MarkerTexture();
+        try
+        {
+            Color32[] texels = marker.GetPixels32();
+            int top = -1, bottom = int.MaxValue, widest = 0, widestRow = -1, inked = 0;
+            for (int y = 0; y < marker.height; y++)
+            {
+                int left = int.MaxValue, right = -1;
+                for (int x = 0; x < marker.width; x++)
+                {
+                    Color32 c = texels[y * marker.width + x];
+                    if (c.Equals(ClueMapArt.Ink)) inked++;
+                    // The crayon body and its ink, not the pale rim outside it.
+                    bool body = c.a > 0 && (c.Equals(ClueMapArt.Ink) || c.r > c.g + 60);
+                    if (!body) continue;
+                    left = Mathf.Min(left, x);
+                    right = Mathf.Max(right, x);
+                }
+                if (right < 0) continue;
+                top = Mathf.Max(top, y);
+                bottom = Mathf.Min(bottom, y);
+                if (right - left + 1 > widest)
+                {
+                    widest = right - left + 1;
+                    widestRow = y;
+                }
+            }
+            int height = top - bottom + 1;
+            Assert.Greater(height, widest * 1.4f, "Clearly longer than it is wide.");
+            Assert.Less(widestRow, bottom + 3, "Widest at its base, at the bottom of the texture...");
+            Assert.Greater(inked, 20, "...and inked round so it reads on the map.");
+        }
+        finally
+        {
+            Object.DestroyImmediate(marker);
+        }
+    }
+
+    [Test]
+    public void TheMarkerPointsTheWayThePlayerFacesOnThePlainAndTurnedMaps()
+    {
+        var plain = new ClueMapArt.Frame(ground.bounds, ClueMapArt.MapArea);
+        ClueMapArt.Frame turned = plain.Turn();
+        // Plain map: up is world +x, right world -z. The angle turns the apex anticlockwise.
+        Assert.AreEqual(0f, Mathf.DeltaAngle(0f, ClueMapArt.MarkerAngle(plain, Vector3.right)), 1e-3f);
+        Assert.AreEqual(0f, Mathf.DeltaAngle(-90f, ClueMapArt.MarkerAngle(plain, Vector3.back)), 1e-3f, "Facing -z points right.");
+        Assert.AreEqual(0f, Mathf.DeltaAngle(90f, ClueMapArt.MarkerAngle(plain, Vector3.forward)), 1e-3f, "Facing +z points left.");
+        Assert.AreEqual(0f, Mathf.DeltaAngle(45f, ClueMapArt.MarkerAngle(plain, new Vector3(1f, 0f, 1f))), 1e-3f);
+        // Turned round for the lighthouse: everything points the other way.
+        Assert.AreEqual(0f, Mathf.DeltaAngle(180f, ClueMapArt.MarkerAngle(turned, Vector3.right)), 1e-3f);
+        Assert.AreEqual(0f, Mathf.DeltaAngle(90f, ClueMapArt.MarkerAngle(turned, Vector3.back)), 1e-3f);
+        Assert.AreEqual(0f, ClueMapArt.MarkerAngle(plain, Vector3.up), 1e-3f, "No flat direction, no turn.");
+
+        // On the letter: the marker follows PlayerController's facing.
+        PlayerController walker = player.AddComponent<PlayerController>();
+        game.SurveyNow();
+        typeof(ClueMinigame).GetField("player", Private).SetValue(game, player.transform);
+        typeof(ClueMinigame).GetMethod("EnsureView", Private).Invoke(game, null);
+        MethodInfo updateMarker = typeof(ClueMinigame).GetMethod("UpdateMarker", Private);
+        walker.Face(Vector3.back);
+        updateMarker.Invoke(game, null);
+        Assert.AreEqual(0f, Mathf.DeltaAngle(-90f, game.MarkerTurn), 0.01f);
+        walker.Face(new Vector3(-1f, 0f, 0f));
+        updateMarker.Invoke(game, null);
+        Assert.AreEqual(0f, Mathf.DeltaAngle(180f, game.MarkerTurn), 0.01f, "Facing -x points down the map.");
+    }
+
+    [Test]
+    public void TheJumpGoesMuchHigherButNeverOverTheHuntsLightWalls()
+    {
+        PlayerController jumper = player.AddComponent<PlayerController>();
+        const float plainApex = 6f * 6f / (2f * 9.81f);
+        Assert.AreEqual(plainApex * PlayerController.JumpHeightBoost, jumper.JumpApexHeight, 0.01f);
+        Assert.GreaterOrEqual(PlayerController.JumpHeightBoost, 1.6f);
+        float walls = (float)typeof(ClueMinigame).GetField("WallHeight", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        Assert.Greater(walls, jumper.JumpApexHeight + 1f);
     }
 
     // What one of the held letter's lines says.

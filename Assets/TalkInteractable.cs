@@ -31,7 +31,7 @@ public class TalkInteractable : MonoBehaviour, IInteractable
     private int promptPixelSize = 3;
 
     [Header("Conversation")]
-    // Panther plays his part of the story (StoryScript.PantherGrave); anyone else says line.
+    // Panther's gravestone is read aloud (StoryScript.PantherGrave); anyone else says line.
     [SerializeField]
     private Speaker speaker = Speaker.Panther;
 

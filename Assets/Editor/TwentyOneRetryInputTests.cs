@@ -91,11 +91,12 @@ public class TwentyOneRetryInputTests
             Assert.AreEqual(TwentyOneGame.Phase.Lost, game.CurrentPhase);
             yield return NextFrame();
             Assert.IsFalse(rules.activeSelf, "The rules panel should be gone during play.");
-            keys = new KeyboardState(Key.Enter);
-            yield return NextFrame();
-            keys = new KeyboardState();
-            yield return NextFrame();
+            yield return PressEnter();
+            // The first two retries open with Orca's hints; Enter reads through them.
+            Assert.AreEqual(retry < 2, game.CurrentPhase == TwentyOneGame.Phase.Hint, "Retry " + (retry + 1));
+            for (int i = 0; i < 20 && game.CurrentPhase == TwentyOneGame.Phase.Hint; i++) yield return PressEnter();
             Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase, "Enter did not start a new round.");
+            Assert.AreEqual(retry >= 1, game.GlowsOrcaTiles, "The orca tiles glow from the third try.");
             limits.Add(game.Match.Limit);
             Assert.AreNotEqual(limits[limits.Count - 2], game.Match.Limit, "Try again kept the last tile: " + string.Join(", ", limits));
             Assert.AreEqual(game.Match.Limit, game.View.Table.ShownTiles);
@@ -115,6 +116,14 @@ public class TwentyOneRetryInputTests
             bool stop = game.CurrentPhase == TwentyOneGame.Phase.PlayerRolling && game.Face == 1;
             game.Tick(stop ? 0f : 0.04f, stop);
         }
+    }
+
+    private IEnumerator PressEnter()
+    {
+        keys = new KeyboardState(Key.Enter);
+        yield return NextFrame();
+        keys = new KeyboardState();
+        yield return NextFrame();
     }
 
     // EditMode's yield return null only waits for an editor update; under a frame-rate cap several

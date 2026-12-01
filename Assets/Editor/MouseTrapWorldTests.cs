@@ -38,13 +38,38 @@ public class MouseTrapWorldTests
 
     private void Unlock() => LighthouseTestProgress.Solve(trap.gameObject);
 
-    // Begins and runs the fade, the split and the settling until the player can aim.
-    private void Play()
+    // Begins and runs the fade, the split and the settling until the player can aim. Unless asked
+    // to keep his head start he runs from the first strike, and he never blunders (so each step
+    // is the shortest way).
+    private void Play(bool headStart = false)
     {
         Unlock();
         Assert.IsTrue(trap.Begin(player.transform, view));
         for (int i = 0; i < 80 && trap.CurrentPhase != LighthouseMouseTrap.Phase.Aiming; i++) trap.Tick(0.1f);
         Assert.AreEqual(LighthouseMouseTrap.Phase.Aiming, trap.CurrentPhase);
+        trap.Board.BlunderChance = 0.0;
+        if (!headStart) trap.Board.HeadStart = 0;
+    }
+
+    // Ticks until the strike's missile is down (and the game has seen it land).
+    private void RunUntilImpact()
+    {
+        for (int i = 0; i < 60 && trap.Missiles.Flying; i++) trap.Tick(0.05f);
+        Assert.IsTrue(trap.Missiles.Landed, "The missile is down.");
+        trap.Tick(0.05f);
+    }
+
+    private void AssertBoardInView()
+    {
+        Bounds b = trap.Island.BoardBounds;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = new Vector3(i % 2 == 0 ? b.min.x : b.max.x, (i / 2) % 2 == 0 ? b.min.y : b.max.y, i / 4 == 0 ? b.min.z : b.max.z);
+            Vector3 at = view.WorldToViewportPoint(corner);
+            Assert.Greater(at.z, 0f, "In front of the view.");
+            Assert.That(at.x, Is.InRange(-0.001f, 1.001f), "Corner " + corner + " of the island is in the picture.");
+            Assert.That(at.y, Is.InRange(-0.001f, 1.001f), "Corner " + corner + " of the island is in the picture.");
+        }
     }
 
     private void RunUntil(LighthouseMouseTrap.Phase phase, float limit = 20f)
@@ -114,8 +139,11 @@ public class MouseTrapWorldTests
         Assert.IsNotNull(trap.Island);
 
         Bounds lantern = trap.Lookout.GetComponent<Renderer>().bounds;
-        Assert.IsTrue(lantern.Contains(view.transform.position), "The view is from inside the lantern.");
-        Assert.IsTrue(lantern.Contains(player.transform.position + Vector3.up), "The player is up there too.");
+        Assert.IsTrue(lantern.Contains(player.transform.position + Vector3.up), "The player is carried up into the lantern.");
+        Assert.Greater(view.transform.position.y, trap.Eye.y + 50f, "The eagle's view is far above the lantern.");
+        Vector3 look = view.transform.forward;
+        Assert.Greater(Vector3.Angle(look, Vector3.ProjectOnPlane(look, Vector3.up)), 50f, "Looking steeply down on the island.");
+        AssertBoardInView();
         foreach (Renderer r in player.GetComponentsInChildren<Renderer>(true)) Assert.IsFalse(r.enabled, "First person: the player isn't seen.");
         Assert.IsFalse(beam.gameObject.activeInHierarchy, "The turning beam is out.");
         Assert.Less(RenderSettings.fogDensity, fog, "The fog thins so the island reads from up there.");
@@ -132,6 +160,7 @@ public class MouseTrapWorldTests
         Assert.IsTrue(trap.AimedLight.gameObject.activeInHierarchy);
         Assert.AreEqual(trap.LanternPosition, trap.AimBeam.GetComponent<MeshFilter>().sharedMesh.vertices[0], "From the lantern.");
         AssertLit(trap.Aim, 0.01f);
+        AssertBoardInView();
     }
 
     // The beam lights exactly this hex: its six corners, on whatever it falls on.
@@ -174,7 +203,7 @@ public class MouseTrapWorldTests
             Assert.IsTrue(trap.Board.IsWall(under), "The " + house.Key + "'s house stands on a wall.");
         }
         Assert.IsTrue(trap.Board.IsOpen(trap.Board.Mouse));
-        CollectionAssert.Contains(trap.Board.CentralCells(), trap.Board.Mouse, "He starts towards the middle.");
+        Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse, "He always starts on the same hex.");
         Assert.AreEqual(trap.Island.Surface(trap.Board.Mouse).y + LighthouseMouseTrap.MouseSize * 0.5f, trap.Mouse.position.y, 0.05f,
             "He stands on his hex.");
     }
@@ -199,7 +228,17 @@ public class MouseTrapWorldTests
         Assert.IsTrue(trap.TryStrike());
         Assert.AreEqual(LighthouseMouseTrap.Phase.Striking, trap.CurrentPhase);
         trap.Tick(0.05f);
-        Assert.IsTrue(trap.StrikeLight.enabled, "The strike flashes from the lantern.");
+        Assert.IsTrue(trap.Missiles.Flying, "A missile flies from the lantern onto the hex.");
+        Assert.IsNotNull(trap.Missiles.Missile);
+        Assert.Greater(trap.Missiles.PointOnArc(0.5f).y, Vector3.Lerp(trap.LanternPosition, trap.Island.Top(target), 0.5f).y + 20f, "In a high arc.");
+        Assert.IsFalse(trap.Island.IsSinking(target), "The hex waits for it.");
+        Assert.AreEqual(before, trap.Board.Mouse, "So does he.");
+        RunUntilImpact();
+        Assert.IsNotNull(trap.Missiles.Flash, "It explodes in a flash.");
+        Assert.Greater(trap.Missiles.Shake, 0f, "The view shakes.");
+        Assert.IsTrue(trap.Island.IsSinking(target), "Then the hex goes.");
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Striking, trap.CurrentPhase, "He moves once it has dropped.");
+        Assert.IsTrue(trap.StrikeLight.enabled, "The impact flashes from the lantern.");
         Assert.AreEqual(trap.LanternPosition, trap.StrikeLight.transform.position);
         RunUntil(LighthouseMouseTrap.Phase.Aiming);
         Assert.IsTrue(trap.Board.IsSunk(target));
@@ -362,8 +401,8 @@ public class MouseTrapWorldTests
         trap.Board.PlaceMouse(shore);
         Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
         Assert.IsTrue(trap.TryStrike());
-        RunUntil(LighthouseMouseTrap.Phase.Ending);
-        Assert.IsFalse(letter.ShowingBoard, "Put away for the ending.");
+        RunUntil(LighthouseMouseTrap.Phase.Lost);
+        Assert.IsTrue(letter.ShowingBoard, "Still up when he gets away, ready for another go.");
     }
 
     // After a strike the aim stays on the struck hex, and the beam keeps lighting that hex (now
@@ -496,13 +535,85 @@ public class MouseTrapWorldTests
         for (int i = 0; i < 15; i++) trap.Tick(0.1f);
         Assert.AreEqual(trap.Island.SeaLevel, trap.Mouse.position.y, 1.5f, "Out on the water.");
         Assert.IsFalse(trap.Board.Contains(trap.Island.Grid.At(trap.Mouse.position.x, trap.Mouse.position.z)), "Off the island.");
-        RunUntil(LighthouseMouseTrap.Phase.Ending);
+        RunUntil(LighthouseMouseTrap.Phase.Lost);
         Assert.AreEqual(LighthouseMouseTrap.LoseText, trap.Ending);
-        Assert.AreEqual("You solved the mystery, but the villain got away...", trap.Ending);
-        trap.Tick(1.5f);
-        Assert.Greater(trap.Fade, 0f);
-        Assert.Less(trap.Fade, 1f, "The fade to black is slow.");
-        RunUntil(LighthouseMouseTrap.Phase.Home);
+        Assert.AreEqual("You solved the mystery, but the stranger got away...", trap.Ending);
+        Assert.IsFalse(trap.Retry(), "TRY AGAIN can't be pressed the moment the line shows.");
+        trap.Tick(0.3f);
+        Assert.Greater(trap.Fade, 0f, "The island darkens behind the line...");
+        Assert.Less(trap.Fade, 1f, "...but not to black.");
+        for (int i = 0; i < 20; i++) trap.Tick(0.1f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Lost, trap.CurrentPhase, "It waits for the player: no going back to the title.");
+    }
+
+    [Test]
+    public void TryAgainRaisesTheIslandAndPutsHimBackOnHisHex()
+    {
+        Play();
+        Hex target = OpenAwayFromMouse();
+        Assert.IsTrue(trap.AimAt(target));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
+        Assert.AreEqual(1f, trap.Island.Sunk(target), 1e-3f);
+        float top = trap.Island.Top(target).y;
+
+        Hex shore = default;
+        foreach (Hex cell in trap.Board.Cells)
+            if (trap.Board.IsOpen(cell) && trap.Board.IsShore(cell) && cell != target) { shore = cell; break; }
+        trap.Board.PlaceMouse(shore);
+        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Lost);
+        trap.Tick(1f);
+        // A press of E, Space, Enter or a click reaches Tick as a strike.
+        trap.Tick(0.05f, default, true);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Retrying, trap.CurrentPhase);
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(1, trap.Retries);
+        Assert.IsNull(trap.Ending);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, trap.Board.State);
+        Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse, "Back on his hex.");
+        Assert.IsEmpty(trap.Board.Sunk, "Every hex is back.");
+        Assert.AreEqual(0, trap.Board.Strikes);
+        Assert.AreEqual(0f, trap.Island.Sunk(target), "Raised out of the sea.");
+        Assert.IsFalse(trap.Island.IsSinking(target));
+        Assert.AreEqual(top, trap.Island.Surface(target).y, 0.01f, "Into its place.");
+        Assert.AreEqual(0, trap.Island.FallenPanels, "The fences stand again.");
+        Assert.AreEqual(trap.Island.Surface(trap.Board.Mouse).y + LighthouseMouseTrap.MouseSize * 0.5f, trap.Mouse.position.y, 0.05f,
+            "He stands on his hex again.");
+        Assert.IsFalse(trap.Missiles.Flying);
+        Assert.IsTrue(trap.TryStrike(), "And the game goes on.");
+    }
+
+    // The fixed start is a nook against a house where he waits out his head start: striking his
+    // open sides shuts him in, and a search of every way he could run proves four strikes do it.
+    [Test]
+    public void HeAlwaysStartsInTheSameNookAndFourStrikesShutHimIn()
+    {
+        Play(headStart: true);
+        Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse);
+        Assert.AreEqual(LighthouseMouseTrap.HeadStartTurns, trap.FreeStrikes);
+        Assert.AreEqual(-1, new MouseTrapBoard(trap.Board.Cells, trap.Board.Walls, 1, LighthouseMouseTrap.Spawn).StrikesToTrap(3, 1),
+            "Without the head start a few strikes wouldn't do.");
+        Assert.AreEqual(4, trap.Board.StrikesToTrap(4, 1), "Four strikes are sure to shut him in, however he runs.");
+
+        Hex spawn = trap.Board.Mouse;
+        var open = new List<Hex>();
+        for (int d = 0; d < 6; d++)
+            if (trap.Board.IsOpen(spawn.Neighbour(d))) open.Add(spawn.Neighbour(d));
+        Assert.AreEqual(4, open.Count, "Two of his sides are the house.");
+        trap.Board.BlunderChance = MouseTrapBoard.DefaultBlunderChance;
+        for (int i = 0; i < open.Count; i++)
+        {
+            Assert.IsTrue(trap.AimAt(open[i]));
+            Assert.IsTrue(trap.TryStrike());
+            if (i == open.Count - 1) break;
+            RunUntil(LighthouseMouseTrap.Phase.Aiming);
+            Assert.AreEqual(spawn, trap.Board.Mouse, "He waits out his head start.");
+        }
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, trap.Board.State);
     }
 
     [Test]
@@ -520,8 +631,12 @@ public class MouseTrapWorldTests
         RunUntil(LighthouseMouseTrap.Phase.Caught);
         Assert.AreEqual(mouse, trap.Board.Mouse, "He has nowhere to go.");
         RunUntil(LighthouseMouseTrap.Phase.Ending);
-        Assert.AreEqual("You solved the mystery and captured the villain", trap.Ending);
-        RunUntil(LighthouseMouseTrap.Phase.Home);
+        Assert.AreEqual("You solved the mystery and captured the stranger", trap.Ending);
+        RunUntil(LighthouseMouseTrap.Phase.Credits);
+        Assert.IsTrue(EndCredits.IsShowing, "The credits roll after the winning line.");
+        EndCredits.Finish();
+        Assert.IsFalse(EndCredits.IsShowing);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Home, trap.CurrentPhase, "Then back to the title screen.");
     }
 
     // The ending reloads the scene: whatever the game made has to go with it. Objects marked
@@ -532,7 +647,11 @@ public class MouseTrapWorldTests
     {
         Play();
         trap.Board.PlaceMouse(trap.Board.Mouse);
-        var made = new List<GameObject> { trap.Island.Root.gameObject, trap.Mouse.gameObject, trap.AimBeam.gameObject, trap.AimedLight.gameObject, trap.Sightline.View.gameObject };
+        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
+        Assert.IsTrue(trap.TryStrike());
+        trap.Tick(0.05f);
+        var made = new List<GameObject> { trap.Island.Root.gameObject, trap.Mouse.gameObject, trap.AimBeam.gameObject, trap.AimedLight.gameObject, trap.Sightline.View.gameObject,
+            trap.Missiles.Root.gameObject, trap.Missiles.Missile.gameObject };
         foreach (Transform t in trap.Island.Root.GetComponentsInChildren<Transform>(true)) made.Add(t.gameObject);
         foreach (GameObject o in made)
         {

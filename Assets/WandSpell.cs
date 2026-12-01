@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// The magician's reveal: his wand writes THIEF in the air in glittering particles (a Unity
+// Panther's reveal: his wand writes his spell, A DE GUI, in the air in glittering particles (a Unity
 // ParticleSystem), then sketches the Orca statue under it. A spark leads the stroke like the tip
 // of the wand. The writing goes up in the open beside the player (preferring the camera's right,
 // never inside the house: a clear, visible spot is searched for), the camera pans across to it,
@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 [DisallowMultipleComponent]
 public class WandSpell : MonoBehaviour
 {
-    public const string Word = "THIEF";
+    public const string Word = StoryScript.PantherSpell;
     public const float PanDuration = 0.9f;
     public const float DrawDuration = 3.6f;
     public const float HoldDuration = 2.4f;
@@ -19,7 +19,7 @@ public class WandSpell : MonoBehaviour
     public const float Distance = 7f;
     // The writing's half size (sideways, up, deep), for checking a spot is clear, and how high its
     // middle floats over the ground.
-    private static readonly Vector3 HalfSize = new Vector3(2.1f, 1.7f, 0.6f);
+    private static readonly Vector3 HalfSize = new Vector3(Mathf.Max(2.1f, WordColumns() * LetterCell * 0.5f + 0.3f), 1.7f, 0.6f);
     private const float MiddleHeight = 1.95f;
     // Bearings (degrees right of the camera's heading) and distances from the player tried in turn.
     private static readonly float[] Bearings = { 40f, 55f, 70f, 85f, 25f, 100f, 115f, 10f, -25f, -40f, -55f, -70f };
@@ -235,14 +235,20 @@ public class WandSpell : MonoBehaviour
         return sparkMaterial;
     }
 
-    // THIEF from the pixel font's capitals, the statue sketch under it, each in reading order
+    // The word's width in font pixels (PixelFont glyphs, spaces included).
+    private static int WordColumns()
+    {
+        int columns = 0;
+        foreach (char c in Word) columns += PixelFont.GetRows(c)[0].Length + PixelFont.Spacing;
+        return columns - PixelFont.Spacing;
+    }
+
+    // The spell from the pixel font's capitals, the statue sketch under it, each in reading order
     // (left to right), so the stroke runs the way a hand would write.
     private void BuildPoints()
     {
         points.Clear();
-        int columns = 0;
-        foreach (char c in Word) columns += PixelFont.GetRows(c)[0].Length + PixelFont.Spacing;
-        columns -= PixelFont.Spacing;
+        int columns = WordColumns();
         float left = -columns * LetterCell * 0.5f;
         float top = 1.35f;
         int column = 0;

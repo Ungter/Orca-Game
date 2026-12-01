@@ -5,7 +5,8 @@ using UnityEngine;
 // is cut into a checkerboard of cells, CellsAcross along its longer side, and a finer walk grid
 // of SamplesPerCell spots to a cell side records what each spot is (sea, grass, path, trees, a
 // building...), the height the player stands at there, whether the sky is open above it, and
-// which neighbouring spots the player can walk between. Routes are counted in cells crossed,
+// which neighbouring spots the player can walk between (Neighbour; Line checks a whole straight
+// walk, never cutting a blocked corner, for Orca's string-pulled way). Routes are counted in cells crossed,
 // the same steps the hunt charges, so a step budget built from them is always walkable.
 // Surveying is all physics queries; Advance runs it a slice at a time so no frame stalls.
 public sealed class ClueMap
@@ -193,6 +194,68 @@ public sealed class ClueMap
             case 2: return (edges[s] & 2) != 0 ? s + SamplesX : -1;
             default: return sz > 0 && (edges[s - SamplesX] & 2) != 0 ? s - SamplesX : -1;
         }
+    }
+
+    // Whether a straight walk from one point to another keeps to spots joined by walkable steps:
+    // every four-way step of the grid traversal along the line must be one the player can take
+    // (Neighbour), and where the line runs exactly through a grid corner both ways round it must
+    // be open, so a straight walk never cuts the corner between two blocked spots. crossed, when
+    // given, gets the spots passed over in order, each a four-way step from the last (round a
+    // corner, by its x side). False when either end is off the survey.
+    public bool Line(Vector3 from, Vector3 to, List<int> crossed = null)
+    {
+        crossed?.Clear();
+        float fx = (from.x - Origin.x) / SampleSize, fz = (from.z - Origin.y) / SampleSize;
+        float tx = (to.x - Origin.x) / SampleSize, tz = (to.z - Origin.y) / SampleSize;
+        int x = Mathf.FloorToInt(fx), z = Mathf.FloorToInt(fz);
+        int endX = Mathf.FloorToInt(tx), endZ = Mathf.FloorToInt(tz);
+        int s = Sample(x, z);
+        if (s < 0 || !Walkable[s] || Sample(endX, endZ) < 0) return false;
+        crossed?.Add(s);
+        float dx = tx - fx, dz = tz - fz;
+        int stepX = dx > 0f ? 1 : -1, stepZ = dz > 0f ? 1 : -1;
+        int dirX = stepX > 0 ? 0 : 1, dirZ = stepZ > 0 ? 2 : 3;
+        float deltaX = dx != 0f ? Mathf.Abs(1f / dx) : float.PositiveInfinity;
+        float deltaZ = dz != 0f ? Mathf.Abs(1f / dz) : float.PositiveInfinity;
+        float nextX = dx != 0f ? (stepX > 0 ? x + 1 - fx : fx - x) * deltaX : float.PositiveInfinity;
+        float nextZ = dz != 0f ? (stepZ > 0 ? z + 1 - fz : fz - z) * deltaZ : float.PositiveInfinity;
+        int guard = Mathf.Abs(endX - x) + Mathf.Abs(endZ - z) + 2;
+        while ((x != endX || z != endZ) && guard-- > 0)
+        {
+            if (Mathf.Abs(nextX - nextZ) < 1e-5f)
+            {
+                // Through a corner: both ways round it must be walkable.
+                int viaX = Neighbour(s, dirX), viaZ = Neighbour(s, dirZ);
+                int a = viaX >= 0 ? Neighbour(viaX, dirZ) : -1;
+                int b = viaZ >= 0 ? Neighbour(viaZ, dirX) : -1;
+                if (a < 0 || b < 0) return false;
+                crossed?.Add(viaX);
+                crossed?.Add(a);
+                s = a;
+                x += stepX;
+                z += stepZ;
+                nextX += deltaX;
+                nextZ += deltaZ;
+                continue;
+            }
+            int t;
+            if (nextX < nextZ)
+            {
+                t = Neighbour(s, dirX);
+                x += stepX;
+                nextX += deltaX;
+            }
+            else
+            {
+                t = Neighbour(s, dirZ);
+                z += stepZ;
+                nextZ += deltaZ;
+            }
+            if (t < 0) return false;
+            s = t;
+            crossed?.Add(s);
+        }
+        return x == endX && z == endZ;
     }
 
     // Steps walked from source to every spot, one per sample (Unreachable where it can't be walked

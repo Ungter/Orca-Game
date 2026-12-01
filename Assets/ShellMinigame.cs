@@ -3,6 +3,10 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // Four rounds of identity tracking in the magician's window and legacy clue inspections.
+// Rounds 3 and 4 hide two panthers that must be found in order: while they are shown before the
+// shuffle, a big pixel "1" and "2" sits on each lifted hat right above its panther (HatPose.order)
+// and the prompt reads "1: BLUE PANTHER  2: YELLOW PANTHER"; the numbers go once the hats come down.
+// Winning writes the spell "A de gui" on the reward paper and banks it as one word, ADEGUI.
 [DefaultExecutionOrder(20)]
 public class ShellMinigame : MonoBehaviour
 {
@@ -17,8 +21,14 @@ public class ShellMinigame : MonoBehaviour
     private const float KeywordFadeSeconds = 0.65f;
     private const string ItemName = "Clue Letter 2";
     private const string LossMessage = "OUTPLAYED BY A HAT.";
+    // The big find-order number on a lifted hat: cap height and offset above the hat's centre.
+    private const float OrderFontSize = 48f;
+    private const float OrderLift = 10f;
 
-    [SerializeField] private string victoryKeyword = "Thief";
+    [SerializeField] private string victoryKeyword = "A de gui";
+
+    // The spell goes into the word bank as one word, spaces stripped (StoryScript.PantherWord).
+    private string BankWord => victoryKeyword.Replace(" ", "");
 
     private static readonly Color Ink = new Color32(60, 42, 30, 255);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
@@ -45,6 +55,9 @@ public class ShellMinigame : MonoBehaviour
         public int panther;
         public Color color;
         public bool revealed, showPanther, hovered;
+        // The order this hat's panther must be found in (1, 2); only during a two-panther reveal
+        // while the panther is showing, otherwise 0 for no number.
+        public int order;
     }
 
     private class Hat
@@ -64,6 +77,7 @@ public class ShellMinigame : MonoBehaviour
         public RawImage image;
         public RawImage panther;
         public RawImage marker;
+        public PixelText order;
     }
 
     // The final round uses the most hats.
@@ -125,13 +139,21 @@ public class ShellMinigame : MonoBehaviour
         phase == Phase.Found ? $"{PantherName(targetPanther)} FOUND!" :
         phase == Phase.RoundWon ? "FOUND THEM! Ready for the next round?" :
         phase == Phase.Won ? "ALL FOUR ROUNDS CLEARED!" : LossMessage;
-    public string Instructions => phase == Phase.Reveal ? PantherCount == 1 ? "Follow this hat through every swap." : "Find BLUE PANTHER first, then YELLOW PANTHER." :
+    public string Instructions => phase == Phase.Reveal ? PantherCount == 1 ? "Follow this hat through every swap." : OrderPrompt(PantherCount) :
         phase == Phase.Shuffle ? $"{ShuffleMoves - movesLeft}/{ShuffleMoves} swaps" :
         phase == Phase.Guess ? $"{targetPanther}/{PantherCount} found. " +
             (worldMode ? "Walk up to the requested panther's hat." : "Pick the requested panther's hat with A and D.") :
-        phase == Phase.Found ? "Next, find YELLOW PANTHER." :
+        phase == Phase.Found ? $"Next, find {targetPanther + 2}: {PantherName(targetPanther + 1)}." :
         phase == Phase.RoundWon ? $"Next: {RoundHats[roundIndex + 1]} hats. Faster swaps." : "";
     public string ActionLabel => phase == Phase.RoundWon ? "NEXT ROUND" : "RETRY ROUND";
+
+    // The find order spelled out with the same numbers that sit over the panthers.
+    public static string OrderPrompt(int count)
+    {
+        var prompt = new System.Text.StringBuilder("Find them in order:");
+        for (int i = 0; i < count; i++) prompt.Append($"  {i + 1}: {PantherName(i)}");
+        return prompt.ToString();
+    }
 
     public static string PantherName(int type) => PantherNames[Mathf.Clamp(type, 0, PantherNames.Length - 1)].ToUpperInvariant();
     public static Texture2D PantherTexture(int type) =>
@@ -157,7 +179,7 @@ public class ShellMinigame : MonoBehaviour
             EnsureKeywordWriter();
             keywordWriter.Complete();
         }
-        InventorySystem.instance.RevealClueWords(victoryKeyword);
+        InventorySystem.instance.RevealClueWords(BankWord);
         keywordRecorded = true;
         ShouldClose = true;
         Hide();
@@ -468,7 +490,7 @@ public class ShellMinigame : MonoBehaviour
     {
         if (keywordRecorded || !IsSolved || keywordWriter == null || !keywordWriter.HasStarted ||
             keywordWriter.IsPlaying || InventorySystem.instance == null) return;
-        InventorySystem.instance.RevealClueWords(victoryKeyword);
+        InventorySystem.instance.RevealClueWords(BankWord);
         keywordRecorded = true;
     }
 
@@ -601,6 +623,7 @@ public class ShellMinigame : MonoBehaviour
             {
                 hat.panther.gameObject.SetActive(false);
                 hat.marker.gameObject.SetActive(false);
+                hat.order.gameObject.SetActive(false);
                 continue;
             }
             HatPose pose = GetHatPose(i);
@@ -618,6 +641,12 @@ public class ShellMinigame : MonoBehaviour
             hat.marker.color = pose.revealed ? hat.pantherType >= 0 ? Green : Red : Gold;
             hat.marker.rectTransform.localScale = Vector3.one *
                 (1f + Mathf.Sin(animationElapsed * 6f) * 0.025f);
+            // The find-order number rides on the lifted hat, right above its panther.
+            hat.order.gameObject.SetActive(pose.order > 0);
+            hat.order.text = pose.order > 0 ? pose.order.ToString() : "";
+            hat.order.rectTransform.anchoredPosition =
+                new Vector2(pose.x, pose.y + pose.lift * 100f + entrance + OrderLift);
+            hat.order.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.6f, 1f, pose.lift);
         }
         UpdateVictory();
     }
@@ -638,6 +667,8 @@ public class ShellMinigame : MonoBehaviour
             color = hat.color,
             showPanther = hat.pantherType >= 0 && (phase == Phase.Reveal && lift > 0.1f || hat.revealed),
             hovered = AcceptsGuess && hoveredHat == index && !hat.revealed,
+            order = phase == Phase.Reveal && PantherCount > 1 && hat.pantherType >= 0 && lift > 0.1f ?
+                hat.pantherType + 1 : 0,
         };
     }
 
@@ -685,6 +716,14 @@ public class ShellMinigame : MonoBehaviour
             hats[i].marker = CreateImage("Reveal ring", gameRoot, markerTexture, new Vector2(148f, 153f));
         for (int i = 0; i < hats.Length; i++)
             hats[i].image = CreateImage("Hat", gameRoot, shell, new Vector2(HatWidth, HatHeight));
+        // Find-order numbers draw over the hats so they stay readable on the lifted brims.
+        for (int i = 0; i < hats.Length; i++)
+        {
+            hats[i].order = CreateLabel("Panther order", gameRoot, "", OrderFontSize, Vector2.zero,
+                new Vector2(90f, 90f), Gold);
+            hats[i].order.shadowColor = Ink;
+            hats[i].order.gameObject.SetActive(false);
+        }
         roundAction = CreateButton("Round action", gameRoot, "", new Vector2(0f, -155f), new Vector2(270f, 48f));
         roundActionLabel = roundAction.GetComponentInChildren<PixelText>();
     }

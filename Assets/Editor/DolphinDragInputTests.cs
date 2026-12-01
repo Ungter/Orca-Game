@@ -40,7 +40,7 @@ public class DolphinDragInputTests
         InputSystem.onBeforeUpdate += FeedInput;
         root = new GameObject("Dolphin drag input test");
         InventorySystem inventory = root.AddComponent<InventorySystem>();
-        inventory.RevealClueWords("Fell, Jerk, Thief");
+        inventory.RevealClueWords("Loss, Air, Thing, Adegui");
         puzzle = root.AddComponent<DolphinWordPuzzle>();
         puzzle.Begin();
     }
@@ -64,30 +64,30 @@ public class DolphinDragInputTests
     [UnityTest]
     public IEnumerator MouseDragsTilesBothWaysAndEscapeCancelsWithoutLosingLettersOrPausing()
     {
-        SetMouse(false, 4, true);
+        SetMouse(false, 0, true);
         yield return Frames();
         Assert.IsTrue(puzzle.IsDragging);
         SetMouse(true, 0, true);
         yield return Frames();
-        Assert.AreEqual("_____________", puzzle.ArrangedLetters);
+        Assert.AreEqual("__________________", puzzle.ArrangedLetters);
         SetMouse(true, 0, false);
         yield return Frames();
-        Assert.AreEqual('J', puzzle.ArrangedLetters[0]);
-        Assert.AreEqual('_', puzzle.BankLetters[4]);
+        Assert.AreEqual('L', puzzle.ArrangedLetters[0]);
+        Assert.AreEqual('_', puzzle.BankLetters[0]);
         SetMouse(true, 0, true);
         yield return Frames();
-        SetMouse(false, 4, false);
+        SetMouse(false, 0, false);
         yield return Frames();
-        Assert.AreEqual("FELLJERKTHIEF", puzzle.BankLetters);
-        Assert.AreEqual("_____________", puzzle.ArrangedLetters);
-        SetMouse(false, 4, true);
+        Assert.AreEqual("LOSSAIRTHINGADEGUI", puzzle.BankLetters);
+        Assert.AreEqual("__________________", puzzle.ArrangedLetters);
+        SetMouse(false, 0, true);
         yield return Frames();
         Assert.IsTrue(puzzle.IsDragging);
         keyboardState = new KeyboardState(Key.Escape);
         yield return Frames();
         Assert.IsFalse(DolphinWordPuzzle.IsOpen);
         Assert.IsFalse(puzzle.IsDragging);
-        Assert.AreEqual("FELLJERKTHIEF", puzzle.BankLetters);
+        Assert.AreEqual("LOSSAIRTHINGADEGUI", puzzle.BankLetters);
         Assert.IsFalse(PauseMenu.IsPaused);
     }
 

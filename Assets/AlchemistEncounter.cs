@@ -3,12 +3,13 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// Knocking on the alchemist's door (alchDoor) plays the magician's doorway cinematic: fade
-// into the room, where Iguana's spirit talks in the shared dialogue box (DialogueRunner, Enter to
+// Knocking on the alchemist's door (alchDoor) plays the doorway cinematic: fade into the
+// alchemist's room, where Iguana's spirit talks in the shared dialogue box (DialogueRunner, Enter to
 // continue, Esc to leave), then fade back out. After the introduction Iguana hands over the Clue
 // Letter, whose map leads the potion hunt (ClueMinigame). Until all five potions are found she
-// sends the player back out; once they are, the letter comes up over the room and FELL is written
-// on it, under its map. It sets itself up at the door on every scene load and keeps the letter out
+// sends the player back out; once they are, she tells what she knows (StoryScript.PotionsFound,
+// which depends on which guardians the player has already heard from), then the letter comes up
+// over the room and THING is written on it, under its map. It sets itself up at the door on every scene load and keeps the letter out
 // of the world until then.
 [DefaultExecutionOrder(-50)]
 public class AlchemistEncounter : MonoBehaviour, IInteractable
@@ -160,12 +161,12 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         else if (!HasGivenLetter) OfferLetter();
         else if (clue != null && clue.IsFound)
         {
-            Play(StoryScript.PotionsFound, () =>
+            StoryScript.PotionsFound().Play(runner, Speaker.Iguana, () =>
             {
                 clue.Deliver();
                 if (clue.PresentClue()) SetPhase(Phase.Writing);
                 else ReadClue();
-            });
+            }, SyncDialoguePhase);
         }
         else if (clue == null || clue.IsDelivered) Play(StoryScript.IguanaFarewell, Exit);
         else Play(StoryScript.KeepLooking, Exit);
@@ -346,7 +347,8 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         GUI.depth = depth;
     }
 
-    // The magician's room layout as the backdrop; the conversation itself is the shared dialogue box.
+    // The alchemist's room (Resources/Alchemist/Room) as the backdrop; the conversation itself is the
+    // shared dialogue box.
     private void BuildView()
     {
         var root = new GameObject("Alchemist room", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
@@ -367,7 +369,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         stage = Rect("Cinematic stage", root.transform, Vector2.zero, new Vector2(1280f, 720f));
         Image black = Picture("Black frame", stage, null, Vector2.zero, new Vector2(1280f, 720f));
         black.color = Color.black;
-        room = Picture("Room", stage, Resources.Load<Sprite>("Magician/Room"),
+        room = Picture("Room", stage, Resources.Load<Sprite>("Alchemist/Room"),
             Vector2.zero, new Vector2(1125f, 720f)).rectTransform;
         Image top = Picture("Top letterbox", stage, null, new Vector2(0f, 344f), new Vector2(1280f, 32f));
         top.color = Color.black;

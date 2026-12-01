@@ -5,10 +5,16 @@ using UnityEngine.InputSystem;
 // While in range, a prompt is shown near the object. The prompt is drawn in
 // screen space at the object's projected position, so it always faces the
 // camera - the same visual effect the billboarded grass and tree sprites use.
+// Picked up, it goes in the bag with its inventory sprite (or its world sprite when none is set).
 public class PickupItem : MonoBehaviour, IInteractable
 {
     [SerializeField]
     private string itemName = "Item";
+
+    // Icon the item gets in the bag (slot and inspection view). When unset, the sprite it
+    // shows in the world is used - set it for items whose world sprite animates (the wand).
+    [SerializeField]
+    private Sprite inventorySprite;
 
     [SerializeField]
     private float pickupRadius = 2.5f;
@@ -262,7 +268,7 @@ public class PickupItem : MonoBehaviour, IInteractable
             return false;
         }
         SpriteRenderer spriteRenderer = GetComponent<SpriteRenderer>();
-        Sprite sprite = spriteRenderer != null ? spriteRenderer.sprite : null;
+        Sprite sprite = inventorySprite != null ? inventorySprite : spriteRenderer != null ? spriteRenderer.sprite : null;
         if (InventorySystem.instance == null || !InventorySystem.instance.TryAdd(itemName, sprite))
         {
             return false;

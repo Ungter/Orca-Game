@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -5,10 +6,29 @@ using UnityEngine.InputSystem;
 [DisallowMultipleComponent]
 public class TwentyOneGame : MonoBehaviour
 {
-    // Talking: after a win Al Cachud talks over the table in the shared dialogue box
-    // (StoryScript.CachudBeaten); the line about the Antelope reveals JERK.
-    public enum Phase { Closed, ChoosingOrder, Rules, PlayerRolling, OpponentRolling, Throwing, TakingTiles, Lost, Talking }
-    public const string Keyword = "JERK";
+    // Talking: after a win Antelope talks over the table in the shared dialogue box
+    // (StoryScript.AntelopeBeaten, which may stop on a choice); his last line, about the LOSS in the
+    // AIR, puts LOSS and AIR in the bag.
+    // Hint: losses count up across retries (and visits) in a session. Trying again after the
+    // first loss, Orca whispers the strategy (OrcaHint: multiples of four counted back from the last tile,
+    // the board's safe stops, which the orca tiles mark). From the third try on the orca tiles ahead glow (GlowsOrcaTiles,
+    // drawn by TwentyOneTable) and Orca says GlowLine the first time they do. Both play in the
+    // shared dialogue box before he asks to go second again.
+    public enum Phase { Closed, ChoosingOrder, Rules, PlayerRolling, OpponentRolling, Throwing, TakingTiles, Lost, Talking, Hint }
+    public const int HintAfterLosses = 1;
+    public const int GlowAfterLosses = 2;
+    public static readonly DialogueLine[] OrcaHint =
+    {
+        DialogueLine.Say(Speaker.Orca, "Psst, {NAME}... I've watched him play for years. It's all about multiples of four."),
+        DialogueLine.Say(Speaker.Orca, "Count back from the last tile in fours, and end every turn on one of those tiles. The orca tiles mark them!"),
+    };
+    public static readonly DialogueLine[] GlowLine =
+    {
+        DialogueLine.Say(Speaker.Orca, "I'll light the way: step on the glowing tiles."),
+    };
+    // The first of his clue words (StoryDirector checks for it); Keywords is all of them.
+    public const string Keyword = "LOSS";
+    public const string Keywords = StoryScript.AntelopeWords;
     public const string OrderQuestion = "Can I go second?";
     public const float FaceDuration = 0.6f;
     public const float RulesDuration = 1.2f;
@@ -28,6 +48,11 @@ public class TwentyOneGame : MonoBehaviour
     public bool IsSolved { get; private set; }
     public bool KeywordRecorded { get; private set; }
     public int Wins { get; private set; }
+    public int Losses { get; private set; }
+    public bool HintGiven { get; private set; }
+    public bool GlowAnnounced { get; private set; }
+    // From the third try (two losses) on, the orca tiles light the way.
+    public bool GlowsOrcaTiles => Losses >= GlowAfterLosses;
     public DialogueRunner Runner => runner;
     // Where the counter is along the tiles: it stays put while the die is in the air, then hops
     // one tile per TileDuration.
@@ -107,7 +132,7 @@ public class TwentyOneGame : MonoBehaviour
             view.Refresh(this);
             return;
         }
-        if (CurrentPhase == Phase.Talking)
+        if (CurrentPhase == Phase.Talking || CurrentPhase == Phase.Hint)
         {
             Talk(Time.unscaledDeltaTime, DialogueInput.Read());
             return;
@@ -148,11 +173,15 @@ public class TwentyOneGame : MonoBehaviour
                  PhaseTime >= (Match.Total - beforeRoll + 1) * TileDuration)
         {
             if (!Match.Finished) BeginTurn();
-            else if (Match.Loser == TwentyOneMatch.Side.Player) SetPhase(Phase.Lost);
+            else if (Match.Loser == TwentyOneMatch.Side.Player)
+            {
+                Losses++;
+                SetPhase(Phase.Lost);
+            }
             else Win();
         }
-        else if (CurrentPhase == Phase.Lost && advance) ChooseAgain();
-        else if (CurrentPhase == Phase.Talking)
+        else if (CurrentPhase == Phase.Lost && advance) TryAgain();
+        else if (CurrentPhase == Phase.Talking || CurrentPhase == Phase.Hint)
         {
             Talk(dt, advance ? DialogueInput.Continue : DialogueInput.None);
             return;
@@ -165,15 +194,16 @@ public class TwentyOneGame : MonoBehaviour
         IsSolved = true;
         Wins++;
         SetPhase(Phase.Talking);
-        runner.Play(Speaker.AlCachud, Wins == 1 ? StoryScript.CachudBeaten : StoryScript.CachudBeatenAgain, Close);
+        if (Wins == 1) StoryScript.AntelopeBeaten().Play(runner, Speaker.Antelope, Close);
+        else runner.Play(Speaker.Antelope, StoryScript.AntelopeBeatenAgain, Close);
     }
 
-    // The conversation after a win; JERK is revealed once the Antelope's line is out in full.
+    // The conversation after a win; LOSS and AIR are revealed once his last line is out in full.
     private void Talk(float deltaTime, DialogueInput input)
     {
         PhaseTime += Mathf.Max(0f, deltaTime);
         runner.Tick(deltaTime, input);
-        if (runner.IsWaiting && runner.RawText == StoryScript.JerkLine) RememberKeyword();
+        if (CurrentPhase == Phase.Talking && runner.IsWaiting && runner.RawText == StoryScript.AntelopeClueLine) RememberKeyword();
         if (active == this) view.Refresh(this);
     }
 
@@ -192,6 +222,30 @@ public class TwentyOneGame : MonoBehaviour
     {
         beforeRoll = Match.Total;
         if (Match.Take(Match.Turn, face)) SetPhase(Phase.Throwing);
+    }
+
+    // Try again after a loss: Orca first says whichever of his hints is due (the strategy after
+    // the first loss, the glowing tiles once they light up), then he asks again.
+    private void TryAgain()
+    {
+        var lines = new List<DialogueLine>();
+        if (Losses >= HintAfterLosses && !HintGiven)
+        {
+            lines.AddRange(OrcaHint);
+            HintGiven = true;
+        }
+        if (GlowsOrcaTiles && !GlowAnnounced)
+        {
+            lines.AddRange(GlowLine);
+            GlowAnnounced = true;
+        }
+        if (lines.Count == 0)
+        {
+            ChooseAgain();
+            return;
+        }
+        SetPhase(Phase.Hint);
+        runner.Play(Speaker.Orca, lines, ChooseAgain);
     }
 
     // Every offer, retries included, deals a last tile different from the one before.
@@ -222,7 +276,7 @@ public class TwentyOneGame : MonoBehaviour
     private void RememberKeyword()
     {
         if (Match.Winner != TwentyOneMatch.Side.Player || InventorySystem.instance == null) return;
-        InventorySystem.instance.RevealClueWords(Keyword);
+        InventorySystem.instance.RevealClueWords(Keywords);
         KeywordRecorded = true;
     }
 
@@ -252,7 +306,7 @@ public class TwentyOneGame : MonoBehaviour
 
     private void OnGUI()
     {
-        if (active != this || CurrentPhase != Phase.Talking) return;
+        if (active != this || (CurrentPhase != Phase.Talking && CurrentPhase != Phase.Hint)) return;
         int depth = GUI.depth;
         GUI.depth = -900;
         runner.Draw();

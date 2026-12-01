@@ -7,8 +7,9 @@ using UnityEngine.SceneManagement;
 // parchment "The Magic of Moore Isle" scroll floats over the island, the orca leaps
 // out from behind it and wooden PLAY and EXIT buttons (the pause menu's buttons) wait below.
 // PLAY flies out to the player's boat and rides with it in to the dock (OpeningVoyage); SPACE
-// jumps onto the dock, then the camera eases into gameplay. EXIT quits the game. It opens on
-// every load of a gameplay scene, including the pause menu's HOME.
+// jumps onto the dock, then the camera eases into gameplay and, with control handed back, the
+// CONTROLS panel is armed (ControlsHint). EXIT quits the game. It opens on every load of a
+// gameplay scene, including the pause menu's HOME.
 // Runs after CameraFollow so LateUpdate can blend from the title view into the follow view.
 [DefaultExecutionOrder(100)]
 public class TitleScreen : MonoBehaviour
@@ -502,6 +503,8 @@ public class TitleScreen : MonoBehaviour
         Thaw(cameraRigs);
         Thaw(frozen);
         RestoreAtmosphere();
+        // The player has control on the dock: the controls panel follows once Orca's greeting ends.
+        ControlsHint.Arm();
         enabled = false;
         Destroy(gameObject);
     }

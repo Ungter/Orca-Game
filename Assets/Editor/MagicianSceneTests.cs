@@ -45,8 +45,24 @@ public class MagicianSceneTests
             Assert.IsNotNull(wand.GetComponent<WandMagic>());
             Assert.IsNotNull(wand.GetComponent<GrassBillboard>());
             SpriteRenderer sprite = wand.GetComponent<SpriteRenderer>();
-            Assert.AreEqual(AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/wand.png"), sprite.sprite);
+            // In the world the wand plays the two-frame sparkle; in the bag it is the still Idle Wand.
+            Sprite[] sparkle = { null, null };
+            foreach (Object asset in AssetDatabase.LoadAllAssetsAtPath("Assets/Sprites/AnimatedWand.png"))
+            {
+                if (asset is Sprite frame && frame.name == "AnimatedWand_0") sparkle[0] = frame;
+                if (asset is Sprite frame2 && frame2.name == "AnimatedWand_1") sparkle[1] = frame2;
+            }
+            Assert.IsNotNull(sparkle[0]);
+            Assert.IsNotNull(sparkle[1]);
+            Assert.Greater(sparkle[0].rect.y, sparkle[1].rect.y, "The top frame of the sheet plays first.");
+            Assert.AreEqual(sparkle[0], sprite.sprite);
+            CollectionAssert.AreEqual(sparkle, wand.GetComponent<WandMagic>().Frames);
+            Assert.AreEqual(4f, wand.GetComponent<WandMagic>().FramesPerSecond, 0.5f);
+            Sprite idle = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/IdleWand.png");
+            Assert.IsNotNull(idle);
+            Assert.AreEqual(idle, new SerializedObject(wand).FindProperty("inventorySprite").objectReferenceValue);
             Assert.AreEqual(FilterMode.Point, sprite.sprite.texture.filterMode, "Pixel art stays crisp.");
+            Assert.AreEqual(FilterMode.Point, idle.texture.filterMode, "Pixel art stays crisp.");
             Assert.IsNotNull(sprite.sharedMaterial);
             Assert.AreEqual("Sprites/Default", sprite.sharedMaterial.shader.name);
             Assert.IsTrue(new SerializedObject(wand).FindProperty("glow").boolValue);

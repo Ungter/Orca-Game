@@ -228,8 +228,8 @@ public class CachudCalloutTests
                 if (sceneRoot.TryGetComponent(out CachudCallout found)) actor = found;
             Assert.IsNotNull(actor);
             SpriteRenderer sprite = actor.GetComponent<SpriteRenderer>();
-            Assert.AreEqual("Assets/Sprites/al_cachud.png", AssetDatabase.GetAssetPath(sprite.sprite));
-            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/al_cachud.png");
+            Assert.AreEqual("Assets/Sprites/Gazelle_tile_mono.png", AssetDatabase.GetAssetPath(sprite.sprite), "Antelope's spirit, not Al Cachud.");
+            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/Gazelle_tile_mono.png");
             Assert.AreEqual(FilterMode.Point, importer.filterMode);
             Assert.IsTrue(importer.alphaIsTransparency);
             Call(actor, "Start");
@@ -248,8 +248,8 @@ public class CachudCalloutTests
         callout.GameRequested += () => games++;
         Assert.IsTrue(callout.TryKnock());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudMeeting[0].Text, callout.CurrentLine);
-        Assert.AreEqual(Speaker.AlCachud, callout.Runner.Npc);
+        Assert.AreEqual(StoryScript.AntelopeMeeting[0].Text, callout.CurrentLine);
+        Assert.AreEqual(Speaker.Antelope, callout.Runner.Npc);
         Assert.AreEqual(0, callout.VisibleCharacters);
         bool heardFountain = false;
         while (callout.CurrentPhase == CachudCallout.Phase.Typing || callout.CurrentPhase == CachudCallout.Phase.Waiting)
@@ -267,14 +267,15 @@ public class CachudCalloutTests
     }
 
     [Test]
-    public void WithOrcaAlongOrcaSpeaksUpInTheMeeting()
+    public void OrcaSpeaksUpInTheMeeting()
     {
         StoryDirector.SetFollowing(true);
         Assert.IsTrue(callout.TryKnock());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual("Orca! What happened to you?", callout.CurrentLine);
-        ReadAndAdvance();
+        Assert.AreEqual("Who are you?", callout.CurrentLine);
+        for (int i = 0; i < 3; i++) ReadAndAdvance();
         Assert.AreEqual(Speaker.Orca, callout.Runner.CurrentSpeaker);
+        Assert.AreEqual("Antelope.", callout.CurrentLine);
     }
 
     [Test]
@@ -306,12 +307,12 @@ public class CachudCalloutTests
         player.position = callout.transform.position + Vector3.forward * 2f;
         Assert.IsTrue(callout.TryTalk());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudMeeting[0].Text, callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeMeeting[0].Text, callout.CurrentLine);
         ReadThrough();
         callout.Tick(CachudCallout.ReturnDuration);
         Assert.IsTrue(callout.TryTalk());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudWaiting[0].Text, callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeWaiting[0].Text, callout.CurrentLine);
     }
 
     [Test]
@@ -331,7 +332,7 @@ public class CachudCalloutTests
         player.position = callout.transform.position + Vector3.forward * 2f;
         Assert.IsTrue(callout.TryTalk());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudDiceReturned[0].Text, callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeDiceReturned[0].Text, callout.CurrentLine);
         Assert.IsTrue(inventory.Contains(CachudCallout.DiceItemName));
         ReadAndAdvance();
         StringAssert.Contains("count", callout.CurrentLine);
@@ -364,7 +365,7 @@ public class CachudCalloutTests
         inventory.TryAdd(CachudCallout.DiceItemName);
         Assert.IsTrue(callout.TryKnock());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudDiceReturned[0].Text, callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeDiceReturned[0].Text, callout.CurrentLine);
         ReadThrough();
         Assert.IsTrue(callout.IsReadyForGame);
         Assert.IsFalse(inventory.Contains(CachudCallout.DiceItemName));
@@ -376,7 +377,7 @@ public class CachudCalloutTests
         inventory.TryAdd(CachudCallout.DiceItemName);
         Assert.IsTrue(callout.TryKnock());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudDiceReturned[0].Text, callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeDiceReturned[0].Text, callout.CurrentLine);
         ReadThrough();
         Assert.IsTrue(callout.HasDice);
         Assert.AreEqual(CachudCallout.Phase.Returning, callout.CurrentPhase);
@@ -409,7 +410,7 @@ public class CachudCalloutTests
         player.position = callout.transform.position + Vector3.forward * 2f;
         Assert.IsTrue(callout.TryTalk());
         callout.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudRematch[0].Text, callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeRematch[0].Text, callout.CurrentLine);
         ReadThrough();
         callout.Tick(CachudCallout.ReturnDuration);
         Assert.AreEqual(1, games);

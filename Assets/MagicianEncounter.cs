@@ -2,10 +2,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
-// A doorway conversation followed by a windowed hat trick. The magician's room is the backdrop;
-// he speaks in the shared dialogue box (DialogueRunner) with a pixel question mark for a face. He
-// asks for his lost wand, takes it back, offers the trick (YES/NO), and when it is won, his wand
-// writes THIEF and sketches the Orca statue in the air outside (WandSpell).
+// A doorway conversation followed by a windowed hat trick, with Panther: the guardian is a
+// magician, and the magician's house is his. The magician's room is the backdrop; he speaks in the
+// shared dialogue box (DialogueRunner) with his ghost head for a face. He asks for his lost wand
+// (his gravestone points the way), takes it back, offers the trick (YES/NO), and when it is won
+// tells what he knows (StoryScript.TrickWon, which depends on which guardians the player has
+// already heard from) and his wand writes his spell, A DE GUI, and sketches the Orca statue in the
+// air outside (WandSpell).
 [DefaultExecutionOrder(-50)]
 public class MagicianEncounter : MonoBehaviour, IInteractable
 {
@@ -20,7 +23,7 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
     public const string DoorName = "magDoor";
     private const string ModelDoorName = "pCylinder1";
     public const string WandItemName = "Magic Wand";
-    public const string BusyLine = "MAGICIAN: I can see you are busy. Come back later, when you are done!";
+    public const string BusyLine = StoryScript.PantherBusyLine;
     public const float FadeDuration = 0.35f;
     public const float RoomEnterDuration = 0.6f;
 
@@ -139,7 +142,7 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
         if (HasWand) OfferTrick(StoryScript.TrickOffer);
         else if (!HasRequestedWand)
         {
-            Play(StoryScript.MagicianMeeting, () =>
+            Play(StoryScript.PantherMeeting, () =>
             {
                 HasRequestedWand = true;
                 if (AcceptWand()) OfferTrick(StoryScript.WandReturned);
@@ -151,7 +154,7 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
             handInOnEntry = true;
             OfferTrick(StoryScript.WandReturned);
         }
-        else Play(StoryScript.MagicianWaiting, Exit);
+        else Play(StoryScript.PantherWaiting, Exit);
         SetPhase(Phase.FadingToRoom);
         stage.gameObject.SetActive(false);
         canvas.gameObject.SetActive(true);
@@ -196,7 +199,7 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
                     if (handInOnEntry)
                     {
                         handInOnEntry = false;
-                        if (!AcceptWand()) Play(StoryScript.MagicianWaiting, Exit);
+                        if (!AcceptWand()) Play(StoryScript.PantherWaiting, Exit);
                     }
                     if (runner.IsActive) SyncDialoguePhase();
                     else Exit();
@@ -248,13 +251,13 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
 
     private void Play(DialogueLine[] lines, System.Action then)
     {
-        runner.Play(Speaker.Magician, lines, then);
+        runner.Play(Speaker.Panther, lines, then);
         if (IsDialogue) SyncDialoguePhase();
     }
 
     private void OfferTrick(DialogueLine[] lines)
     {
-        runner.Play(Speaker.Magician, lines, null, StoryScript.Ready, choice =>
+        runner.Play(Speaker.Panther, lines, null, StoryScript.Ready, choice =>
         {
             if (choice == 0) SetPhase(Phase.LeavingForTrick);
             else Play(StoryScript.NotReady, Exit);
@@ -276,11 +279,11 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
         showRoom = true;
         veil.transform.SetAsLastSibling();
         SetPhase(Phase.Typing);
-        Play(StoryScript.TrickWon, () =>
+        StoryScript.TrickWon().Play(runner, Speaker.Panther, () =>
         {
             castAfterLeaving = true;
             Exit();
-        });
+        }, SyncDialoguePhase);
     }
 
     // Outside again, the wand writes the secret in the air; then the reaction to it.
@@ -289,13 +292,13 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
         castAfterLeaving = false;
         canvas.gameObject.SetActive(false);
         SetPhase(Phase.Casting);
-        if (InventorySystem.instance != null) InventorySystem.instance.RevealClueWords(WandSpell.Word);
+        if (InventorySystem.instance != null) InventorySystem.instance.RevealClueWords(StoryScript.PantherWord);
         HasRevealedSecret = true;
         WandSpell.Cast(Camera.main, player, () =>
         {
             if (CurrentPhase != Phase.Casting) return;
             SetPhase(Phase.Aftermath);
-            runner.Play(Speaker.Magician, StoryScript.SecretRevealed, Finish);
+            runner.Play(Speaker.Panther, StoryScript.SecretRevealed, Finish);
         });
     }
 

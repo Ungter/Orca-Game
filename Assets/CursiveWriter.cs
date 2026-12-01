@@ -10,6 +10,7 @@ using UnityEngine.Experimental.Rendering;
 // corner without lifting the pen). Units: baseline y = 0, x-height = 1. Lowercase letters
 // enter at about (0, 0.18) and exit near the baseline on their right, so a word is written
 // in one connected stroke; i-dots are "deferred" and added after the word, as people write.
+// A space is only an advance: it lifts the pen, so the next word starts a fresh stroke.
 //
 // The pen is a calligraphy nib held at NibAngle: every point along a path stamps a thin
 // capsule along the nib direction, so strokes are thick or thin depending on direction,
@@ -518,6 +519,14 @@ public class CursiveWriter
     {
         return new Dictionary<char, Glyph>
         {
+            { 'u', G(1.05f, true, true, S(
+                P(0f, 0.18f, 0.16f, 0.6f, 0.24f, 0.95f),
+                P(0.24f, 0.95f, 0.2f, 0.45f, 0.26f, 0.1f, 0.42f, 0f, 0.6f, 0.12f, 0.72f, 0.5f, 0.76f, 0.95f),
+                P(0.76f, 0.95f, 0.72f, 0.45f, 0.76f, 0.05f, 1f, 0.2f))) },
+            { 'd', G(1f, true, true, S(
+                P(0f, 0.18f, 0.3f, 0.62f, 0.62f, 0.88f),
+                P(0.62f, 0.88f, 0.4f, 0.98f, 0.16f, 0.75f, 0.14f, 0.36f, 0.3f, 0.04f, 0.56f, 0.3f, 0.68f, 1.1f, 0.74f, 1.9f),
+                P(0.74f, 1.9f, 0.7f, 1.1f, 0.66f, 0.3f, 0.72f, 0.02f, 0.95f, 0.2f))) },
             { 'e', G(0.85f, true, true, S(P(0f, 0.18f, 0.4f, 0.5f, 0.62f, 0.76f, 0.52f, 0.98f, 0.3f, 0.88f, 0.18f, 0.52f, 0.24f, 0.14f, 0.48f, 0f, 0.8f, 0.2f))) },
             { 'l', G(0.75f, true, true, S(P(0f, 0.18f, 0.32f, 0.75f, 0.55f, 1.55f, 0.48f, 1.95f, 0.3f, 1.85f, 0.22f, 1.15f, 0.24f, 0.32f, 0.4f, 0.02f, 0.7f, 0.2f))) },
             { 'r', G(0.95f, true, true, S(
@@ -533,12 +542,25 @@ public class CursiveWriter
             { 'i', G(0.6f, true, true,
                 S(P(0f, 0.18f, 0.22f, 0.6f, 0.32f, 0.95f), P(0.32f, 0.95f, 0.26f, 0.45f, 0.3f, 0.05f, 0.55f, 0.2f)),
                 Later(P(0.3f, 1.32f, 0.36f, 1.38f))) },
+            { 'n', G(1.05f, true, true, S(
+                P(0f, 0.18f, 0.16f, 0.6f, 0.24f, 0.95f),
+                P(0.24f, 0.95f, 0.22f, 0.45f, 0.2f, 0f),
+                P(0.2f, 0f, 0.28f, 0.6f, 0.5f, 0.95f, 0.7f, 0.8f, 0.72f, 0.3f, 0.78f, 0.03f, 1f, 0.2f))) },
+            { 'g', G(0.95f, true, true, S(
+                P(0f, 0.18f, 0.3f, 0.62f, 0.62f, 0.88f),
+                P(0.62f, 0.88f, 0.4f, 0.98f, 0.16f, 0.75f, 0.14f, 0.36f, 0.34f, 0.16f, 0.58f, 0.42f, 0.66f, 0.96f),
+                P(0.66f, 0.96f, 0.62f, 0.3f, 0.54f, -0.4f, 0.36f, -0.82f, 0.14f, -0.78f, 0.2f, -0.4f, 0.5f, -0.08f, 0.9f, 0.2f))) },
             { 'f', G(0.8f, true, true, S(P(0f, 0.18f, 0.4f, 0.9f, 0.6f, 1.6f, 0.5f, 1.95f, 0.32f, 1.8f, 0.3f, 1f, 0.28f, 0f, 0.25f, -0.6f, 0.15f, -0.85f, 0.05f, -0.7f, 0.2f, -0.2f, 0.45f, 0.12f, 0.75f, 0.22f))) },
             { ',', G(0.45f, false, false, S(P(0.12f, 0.12f, 0.14f, 0.02f, 0.02f, -0.28f))) },
             { 'F', G(1.45f, false, false,
                 S(P(0.2f, 1.55f, 0.6f, 1.74f, 1.1f, 1.68f, 1.5f, 1.82f)),
                 S(P(0.98f, 1.72f, 0.88f, 0.9f, 0.72f, 0.25f, 0.46f, -0.02f, 0.15f, 0.1f)),
                 S(P(0.5f, 0.92f, 0.8f, 1f, 1.15f, 0.98f))) },
+            // A capital that stands alone like T: up the left leg, down the right, then the bar.
+            { 'A', G(1.5f, false, false,
+                S(P(0.1f, 0.02f, 0.35f, 0.7f, 0.62f, 1.4f, 0.78f, 1.78f),
+                    P(0.78f, 1.78f, 0.92f, 1.2f, 1.08f, 0.5f, 1.25f, 0.02f, 1.4f, 0.12f)),
+                S(P(0.35f, 0.72f, 0.75f, 0.82f, 1.15f, 0.78f))) },
             { 'T', G(1.35f, false, false,
                 S(P(0.1f, 1.55f, 0.5f, 1.76f, 1f, 1.68f, 1.5f, 1.8f)),
                 S(P(0.95f, 1.72f, 0.85f, 0.9f, 0.7f, 0.25f, 0.45f, -0.02f, 0.15f, 0.1f))) },

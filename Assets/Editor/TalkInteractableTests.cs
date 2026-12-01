@@ -24,26 +24,28 @@ public class TalkInteractableTests
     }
 
     [Test]
-    public void ThePlayerAsksAboutTheWandAndPantherAnswersWithTheForest()
+    public void ThePlayerReadsPanthersGravestoneAndItPointsToTheForest()
     {
         talk.Begin();
         Assert.AreEqual(Speaker.Panther, talk.Runner.Npc);
         Assert.AreEqual(Speaker.Player, talk.Runner.CurrentSpeaker);
-        StringAssert.Contains("Alethi", talk.Text, "{NAME} becomes the player's name.");
-        StringAssert.Contains("wand", talk.Text);
+        StringAssert.Contains("Here lies Panther", talk.Text);
         RunUntil(TalkInteractable.Phase.Waiting);
         talk.Tick(0.01f, true);
-        Assert.AreEqual(Speaker.Panther, talk.Runner.CurrentSpeaker);
-        StringAssert.Contains("behind a tree in the forest", talk.Text);
+        StringAssert.Contains("behind a tree, in the forest", talk.Text);
+        RunUntil(TalkInteractable.Phase.Waiting);
+        talk.Tick(0.01f, true);
+        Assert.AreEqual(Speaker.Orca, talk.Runner.CurrentSpeaker);
+        StringAssert.Contains("wand", talk.Text);
     }
 
     [Test]
-    public void WithOrcaAlongOrcaAsksInsteadAndStandsBesideThePlayer()
+    public void OrcaStandsBesideThePlayerAtTheGrave()
     {
         StoryDirector.SetFollowing(true);
         talk.Begin();
-        Assert.AreEqual(Speaker.Orca, talk.Runner.CurrentSpeaker);
-        CollectionAssert.AreEqual(new[] { Speaker.Orca, Speaker.Player }, talk.Runner.RightSide);
+        CollectionAssert.Contains(talk.Runner.RightSide, Speaker.Orca);
+        CollectionAssert.Contains(talk.Runner.RightSide, Speaker.Player);
     }
 
     [Test]
@@ -54,10 +56,13 @@ public class TalkInteractableTests
         talk.Begin();
         Assert.IsTrue(TalkInteractable.IsTalking);
 
-        RunUntil(TalkInteractable.Phase.Waiting);
-        talk.Tick(0.01f, true);
-        Assert.IsTrue(TalkInteractable.IsTalking, "Panther still has to answer.");
-        Assert.IsFalse(talk.HasSpoken);
+        for (int line = 0; line < StoryScript.PantherGrave.Length - 1; line++)
+        {
+            RunUntil(TalkInteractable.Phase.Waiting);
+            talk.Tick(0.01f, true);
+            Assert.IsTrue(TalkInteractable.IsTalking, "The gravestone isn't read out yet.");
+            Assert.IsFalse(talk.HasSpoken);
+        }
         RunUntil(TalkInteractable.Phase.Waiting);
         talk.Tick(0.01f, true);
         Assert.AreEqual(TalkInteractable.Phase.Idle, talk.CurrentPhase);

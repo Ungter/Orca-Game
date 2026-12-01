@@ -111,7 +111,7 @@ public class ShellMinigameTests
 
         Assert.IsTrue(Get<RectTransform>("victory").gameObject.activeSelf);
         Assert.IsFalse(Get<RectTransform>("gameRoot").gameObject.activeSelf);
-        Assert.AreEqual("Thief", Get<string>("victoryKeyword"));
+        Assert.AreEqual("A de gui", Get<string>("victoryKeyword"));
         Assert.AreEqual(Get<CursiveWriter>("keywordWriter").Texture, Get<RawImage>("keywordInk").texture);
         Assert.IsTrue(Get<CursiveWriter>("keywordWriter").IsPlaying);
         Assert.IsEmpty(Get<RectTransform>("victory").GetComponentsInChildren<PixelText>());
@@ -132,12 +132,24 @@ public class ShellMinigameTests
         Assert.IsTrue(Get<CursiveWriter>("keywordWriter").IsPlaying);
         Assert.IsEmpty(inventory.RevealedWords);
         game.Hide();
-        Assert.IsTrue(inventory.HasRevealedWord("Thief"));
+        Assert.IsTrue(inventory.HasRevealedWord("ADEGUI"), "The spell is banked as one word.");
         Assert.AreEqual(1, inventory.RevealedWords.Count);
         game.Show(root.GetComponent<RectTransform>());
         Assert.AreEqual(1, inventory.RevealedWords.Count);
         Assert.IsFalse(inventory.HasRevealedWord("Fell"));
         Assert.IsFalse(inventory.HasRevealedWord("Jerk"));
+    }
+
+    [Test]
+    public void TheRewardSpellHasACursiveGlyphForEveryLetter()
+    {
+        var glyphs = (System.Collections.IDictionary)typeof(CursiveWriter)
+            .GetField("Glyphs", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        foreach (char c in Get<string>("victoryKeyword"))
+            if (c != ' ') Assert.IsTrue(glyphs.Contains(c), $"No cursive glyph for '{c}'.");
+        var writer = new CursiveWriter(Get<string>("victoryKeyword"), 440f, 40f, 4);
+        Assert.Greater(writer.SizeInLetterPixels.x, writer.SizeInLetterPixels.y);
+        UnityEngine.Object.DestroyImmediate(writer.Texture);
     }
 
     [Test]
@@ -416,7 +428,7 @@ public class ShellMinigameTests
         Call("BeginRound", 2);
         Assert.AreEqual(4, ActiveCount);
         Assert.AreEqual(2, PantherCount());
-        StringAssert.Contains("BLUE PANTHER first, then YELLOW PANTHER", game.Instructions);
+        StringAssert.Contains("1: BLUE PANTHER  2: YELLOW PANTHER", game.Instructions);
         Assert.AreEqual(game.Instructions, Get<PixelText>("footer").text);
         Assert.IsFalse(HatImage(4).gameObject.activeSelf);
         FinishShuffle();
@@ -445,6 +457,55 @@ public class ShellMinigameTests
         game.ContinueRound();
         Assert.AreEqual("ROUND 4", game.RoundTitle);
         Assert.AreEqual(5, ActiveCount);
+    }
+
+    [TestCase(2)]
+    [TestCase(3)]
+    public void TwoPantherRevealNumbersThePanthersOneAndTwoUntilTheShuffleStarts(int round)
+    {
+        Call("BeginRound", round);
+        Call("Tick", 0.4f);
+        Call("UpdateVisuals");
+        StringAssert.Contains("1: BLUE PANTHER  2: YELLOW PANTHER", game.Instructions);
+        Assert.AreEqual(game.Instructions, Get<PixelText>("footer").text);
+        int numbered = 0;
+        for (int i = 0; i < ActiveCount; i++)
+        {
+            ShellMinigame.HatPose pose = game.GetHatPose(i);
+            PixelText number = HatField<PixelText>(Hats.GetValue(i), "order");
+            Assert.AreEqual(pose.panther + 1, pose.order, "Blue is found first (1), yellow second (2).");
+            Assert.AreEqual(pose.order > 0, number.gameObject.activeSelf);
+            if (pose.order == 0) continue;
+            numbered++;
+            Assert.AreEqual(pose.order.ToString(), number.text);
+            Assert.AreEqual(pose.x, number.rectTransform.anchoredPosition.x, 0.01f);
+            Assert.Greater(number.rectTransform.anchoredPosition.y,
+                HatField<RawImage>(Hats.GetValue(i), "panther").rectTransform.anchoredPosition.y,
+                "The number sits above its panther.");
+            Assert.GreaterOrEqual(number.fontSize, 40f, "The order numbers are big.");
+        }
+        Assert.AreEqual(2, numbered);
+        for (int i = 0; i < 2000 && Phase == "Reveal"; i++) Call("Tick", 0.05f);
+        Assert.AreEqual("Shuffle", Phase);
+        Call("UpdateVisuals");
+        for (int i = 0; i < ActiveCount; i++)
+        {
+            Assert.AreEqual(0, game.GetHatPose(i).order);
+            Assert.IsFalse(HatField<PixelText>(Hats.GetValue(i), "order").gameObject.activeSelf);
+        }
+    }
+
+    [Test]
+    public void OnePantherRoundsShowNoOrderNumbers()
+    {
+        Call("Tick", 0.4f);
+        Call("UpdateVisuals");
+        for (int i = 0; i < ActiveCount; i++)
+        {
+            Assert.AreEqual(0, game.GetHatPose(i).order);
+            Assert.IsFalse(HatField<PixelText>(Hats.GetValue(i), "order").gameObject.activeSelf);
+        }
+        StringAssert.DoesNotContain("1:", game.Instructions);
     }
 
     [Test]

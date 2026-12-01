@@ -5,27 +5,33 @@ using UnityEngine.SceneManagement;
 
 // The final game, played from the top of the lighthouse once the Orca statue's anagram is solved. The
 // player presses E at the foot of the lighthouse's stair (trigger); the screen fades to black,
-// they are carried up into the lantern (lookout) and look out over the main island in the first
-// person. The island splits into hexes (MouseTrapIsland), the houses stand as walls, and the
-// villain (a plain cube for now) starts somewhere in its heart.
+// they are carried up into the lantern (lookout), and the view rises high above the lighthouse's
+// side of the island and looks steeply down on it like an eagle, the whole island in frame. The
+// island splits into hexes (MouseTrapIsland), the houses stand as walls, and the villain always
+// starts on the same hex (Spawn), in a nook against a house, where he stands still for his first
+// few turns (HeadStartTurns: free strikes) before he runs.
 //
 // Each turn the player aims the lighthouse's light at a hex with WASD (its beam swings over onto
-// it, quickly but smoothly) and strikes it with Space or E: it sinks into the sea. Then the villain
-// takes a step towards the shore by the shortest way, knocking flat any fence he runs through.
-// Shut him in so he can't reach the shore and he is caught; let him reach it and he gets away
-// onto the water. Either way the screen fades slowly to black, the ending's line shows, and the
-// game goes back to the title screen.
+// it, quickly but smoothly) and strikes it with Space or E: a missile (MouseTrapMissile) flies from
+// the lantern in an arc onto the hex, explodes (flash, sparks, a shake of the view), and the hex
+// sinks into the sea. Then the villain takes a step towards the shore by the shortest way (now
+// and then a blunder off it), knocking flat any fence he runs through. Shut him in so he can't
+// reach the shore and he is caught: the screen fades slowly to black, the winning line shows and
+// the end credits roll (EndCredits), then the title screen. Let him reach the shore and he gets
+// away onto the water: the losing line shows with TRY AGAIN (E, Space, Enter or a click), which
+// raises the island back as it began and puts him back on his hex for another go.
 //
 // While it runs, every light on the island seems to come from the lighthouse: the moonlight is
 // turned to fall from it, the lighthouse's turning beam is put out, the aim is a six-sided shaft
-// from the lantern whose foot lights exactly the aimed hex (no round spot smearing across the
-// ground at that low angle), and the strike flashes a spot light from the lantern. When anything
-// blocks the view of the villain, a cone of view opens to him (MouseTrapSightline).
+// from the lantern whose foot lights exactly the aimed hex, and the impact flashes a spot light
+// from the lantern. When anything blocks the view of the villain, a cone of view opens to him
+// (MouseTrapSightline). The controls and the goal are written up top while the player plays, and
+// the game's sponsor sits in the bottom-right corner.
 [DefaultExecutionOrder(-40)]
 public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 {
-    public const string WinText = "You solved the mystery and captured the villain";
-    public const string LoseText = "You solved the mystery, but the villain got away...";
+    public const string WinText = "You solved the mystery and captured the stranger";
+    public const string LoseText = "You solved the mystery, but the stranger got away...";
     public const string EscapedText = "HE ESCAPED!";
     public const string CaughtText = "TRAPPED!";
     public const float MouseSize = 4.5f;
@@ -34,22 +40,47 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float EndFadeTime = 3.5f;
     private const float TextFadeTime = 1.2f;
     private const float TextHoldTime = 4.5f;
+    public const string TryAgainText = "TRY AGAIN";
+    // Where the villain starts, every game and every retry: a nook against the house at the
+    // island's west (two of its six sides are the house), with four open sides to sink.
+    public static readonly Hex Spawn = new Hex(-3, 3);
+    // His first turns he stands still: with three free strikes the fourth can shut him in.
+    public const int HeadStartTurns = 3;
+    // The island's own dice (how each hex settles), fixed so it always splits the same.
+    private const int IslandSeed = 12;
+    // After the missile lands: how long the hex shakes and drops before the villain moves.
     private const float StrikeDelay = 0.8f;
     private const float HopTime = 0.55f;
     private const float EscapeHopTime = 1.1f;
     private const float ResultHoldTime = 2.6f;
+    // The lost screen: how dark it goes, how fast, and how soon TRY AGAIN can be pressed.
+    private const float LostDim = 0.7f;
+    private const float LostFadeTime = 0.8f;
+    private const float RetryDelay = 0.6f;
     // The aiming beam: how fast it swings onto a new hex (1/s), its look and its cone.
     private const float BeamFollow = 14f;
-    // How far (degrees) the view turns from the action while the clue letter is up, so it isn't
-    // hidden behind the letter.
-    private const float LetterLookDown = 4f;
-    private const float LetterLookRight = 7f;
-    private const float ShaftDensity = 0.006f;
-    private const float PoolBrightness = 1.1f;
+    // The eagle's view: its pitch below level (degrees), its field of view, the room left round
+    // the island, and the share of the screen's width and height kept clear at the right and the
+    // bottom while the clue letter is up in that corner.
+    private const float EaglePitch = 62f;
+    private const float EagleFov = 40f;
+    private const float EagleMargin = 1.06f;
+    private const float EagleNear = 1f;
+    private const float EagleFar = 2500f;
+    private const float EagleFollow = 3f;
+    private const float LetterClearX = 0.16f;
+    private const float LetterClearY = 0.14f;
+    // An impact's shake of the view, in degrees at its strongest.
+    private const float ShakeAngle = 0.9f;
+    // Seen from high up the shaft and the lit hex are a little denser and brighter.
+    private const float ShaftDensity = 0.009f;
+    private const float PoolBrightness = 1.4f;
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
     private static readonly Color Lantern = new Color(1f, 0.82f, 0.52f);
+    private static readonly Color SponsorBlue = new Color32(40, 110, 200, 255);
+    private static readonly Color SponsorSilver = new Color32(220, 226, 236, 255);
 
-    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, Ending, Home }
+    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, Ending, Home, Lost, Retrying, Credits }
 
     [SerializeField] private Transform trigger;
     [SerializeField] private Transform entrance;
@@ -88,8 +119,15 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public Transform Entrance => entrance;
     public Transform Lookout => lookout;
     public float HexRadius => hexRadius;
-    // Fixes the next game's random start (tests); otherwise each game differs.
+    // Fixes the next game's villain dice (his blunders, ties, which way he swims off: tests);
+    // otherwise each game differs. Where he starts never does (Spawn).
     public int? Seed { get; set; }
+    // The strikes' missiles and their explosions.
+    public MouseTrapMissile Missiles => missiles;
+    // Retries so far this game.
+    public int Retries { get; private set; }
+    // Free strikes left before he starts to run.
+    public int FreeStrikes => Board == null ? 0 : Mathf.Max(0, Board.HeadStart - Board.Turns);
 
     private DolphinWordPuzzle anagram;
     private Transform visitor;
@@ -101,8 +139,16 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private float textHold;
     private bool escaped;
     private string message;
+    private bool impacted;
+    private float impactTime;
+    private Hex firstAim;
+    // The eagle's view without its shake, and the shake's clock.
+    private Quaternion steadyView = Quaternion.identity;
+    private float shakeClock;
 
     // The game's own objects.
+    private MouseTrapMissile missiles;
+    private Texture2D emblem;
     private GameObject mouse;
     private Material mouseMaterial;
     private GameObject beam;
@@ -224,6 +270,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (active == this)
         {
             bool strike = keyboard != null && (keyboard.spaceKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame);
+            // TRY AGAIN also takes Enter or a click.
+            if (CurrentPhase == Phase.Lost)
+                strike |= keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) ||
+                          UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame;
             Tick(Time.deltaTime, ReadMove(keyboard, Time.deltaTime), strike);
             return;
         }
@@ -285,6 +335,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         escaped = false;
         message = null;
         Ending = null;
+        Retries = 0;
         return true;
     }
 
@@ -330,7 +381,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             case Phase.Striking:
                 if (move != Vector2Int.zero) queuedMove = move;
-                if (phaseTime >= StrikeDelay) MouseTurn();
+                // The missile lands, explodes and the hex sinks; then he takes his turn.
+                if (!impacted && (missiles == null || !missiles.Flying)) Impact();
+                if (impacted && phaseTime - impactTime >= StrikeDelay) MouseTurn();
                 break;
             case Phase.MouseMoving:
                 if (move != Vector2Int.zero) queuedMove = move;
@@ -344,7 +397,21 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 if (phaseTime >= ResultHoldTime) BeginEnding();
                 break;
             case Phase.Escaped:
-                if (phaseTime >= EscapeHopTime + ResultHoldTime) BeginEnding();
+                if (phaseTime >= EscapeHopTime + ResultHoldTime) BeginLost();
+                break;
+            case Phase.Lost:
+                fade = Mathf.MoveTowards(fade, LostDim, deltaTime * LostDim / LostFadeTime);
+                textFade = Mathf.MoveTowards(textFade, 1f, deltaTime / LostFadeTime);
+                if (strike) Retry();
+                break;
+            case Phase.Retrying:
+                fade = Mathf.MoveTowards(fade, 1f, deltaTime / FadeOutTime);
+                if (fade >= 1f)
+                {
+                    ResetRound();
+                    // Back in through the fade, as at the start.
+                    Enter(Phase.Splitting);
+                }
                 break;
             case Phase.Ending:
                 fade = Mathf.MoveTowards(fade, 1f, deltaTime / EndFadeTime);
@@ -352,12 +419,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 {
                     textFade = Mathf.MoveTowards(textFade, 1f, deltaTime / TextFadeTime);
                     if (textFade >= 1f) textHold += deltaTime;
-                    if (textHold >= TextHoldTime) GoHome();
+                    if (textHold >= TextHoldTime) RollCredits();
                 }
                 break;
         }
         if (Island == null) return;
         Island.Tick(deltaTime);
+        missiles?.Tick(deltaTime);
         PoseMouse();
         AimCamera(deltaTime);
         UpdateLights(deltaTime);
@@ -443,11 +511,22 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             refused = 0.4f;
             return false;
         }
-        Island.Sink(Aim);
         struck = Aim;
-        strikeTime = 0f;
+        impacted = false;
+        impactTime = 0f;
+        // A missile from the lantern onto the hex; it sinks when the missile lands.
+        missiles?.Fire(LanternPosition, Island.Top(struck));
         Enter(Phase.Striking);
         return true;
+    }
+
+    // The missile is down: the explosion's flash from the lantern, and the hex goes.
+    private void Impact()
+    {
+        impacted = true;
+        impactTime = phaseTime;
+        Island.Sink(struck);
+        strikeTime = 0f;
     }
 
     private void MouseTurn()
@@ -456,6 +535,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         hopFrom = MouseRest(step.From);
         switch (step.Kind)
         {
+            case MouseTrapBoard.StepKind.Waited:
+                // His head start: he stays put this turn.
+                Enter(Phase.Aiming);
+                break;
             case MouseTrapBoard.StepKind.Moved:
                 hopTo = MouseRest(step.To);
                 Roll(hopTo - hopFrom);
@@ -483,12 +566,60 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         rollAxis = towards.sqrMagnitude > 1e-4f ? Vector3.Cross(Vector3.up, towards.normalized) : Vector3.right;
     }
 
+    // Caught: the slow fade to the winning line, then the credits.
     private void BeginEnding()
     {
-        Ending = Board.State == MouseTrapBoard.Outcome.Trapped ? WinText : LoseText;
+        Ending = WinText;
         message = null;
+        textFade = 0f;
+        textHold = 0f;
         HideLetter();
         Enter(Phase.Ending);
+    }
+
+    // Got away: the losing line over the darkened island, with TRY AGAIN.
+    private void BeginLost()
+    {
+        Ending = LoseText;
+        message = null;
+        textFade = 0f;
+        Enter(Phase.Lost);
+    }
+
+    // TRY AGAIN: fades out, raises the island back and starts over (false until it can be
+    // pressed, a moment after the lost screen comes up).
+    public bool Retry()
+    {
+        if (CurrentPhase != Phase.Lost || phaseTime < RetryDelay) return false;
+        Enter(Phase.Retrying);
+        return true;
+    }
+
+    // Everything back as the game began: the sunk hexes up, the fences standing, him on Spawn
+    // with his head start again, the aim back by him, no missile in the air.
+    private void ResetRound()
+    {
+        Retries++;
+        Board.Reset();
+        Island.Raise();
+        missiles?.Clear();
+        escaped = false;
+        message = null;
+        Ending = null;
+        textFade = 0f;
+        textHold = 0f;
+        impacted = false;
+        strikeTime = -1f;
+        refused = 0f;
+        mouseTurn = Quaternion.identity;
+        queuedMove = Vector2Int.zero;
+        heldMove = Vector2Int.zero;
+        hasLine = false;
+        Aim = firstAim;
+        beamPlaced = false;
+        letterDrawn = false;
+        PoseMouse();
+        UpdateLetter();
     }
 
     // ---- The clue letter's map ---------------------------------------------------------------
@@ -530,9 +661,17 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (letterDrawn && shown.Equals(letterShown)) return;
         letterShown = shown;
         letterDrawn = true;
-        string right = CurrentPhase == Phase.Caught ? CaughtText : CurrentPhase == Phase.Escaped ? EscapedText : "SHUT HIM IN!";
-        string prompt = CurrentPhase == Phase.Aiming ? "[WASD] AIM  [SPACE] STRIKE" : "";
+        string right = CurrentPhase == Phase.Caught ? CaughtText : CurrentPhase == Phase.Escaped || CurrentPhase == Phase.Lost ? EscapedText : "SHUT HIM IN!";
+        string prompt = CurrentPhase == Phase.Aiming ? "[WASD] AIM  [SPACE/E] STRIKE" : CurrentPhase == Phase.Lost ? "[E] " + TryAgainText : "";
         letter.SetBoard(letterBoard.Draw(Board, Aim, refused > 0f, mouse.transform.position), "STRIKES " + Board.Strikes, right, prompt);
+    }
+
+    // After the winning line: the end credits, then home to the title screen.
+    private void RollCredits()
+    {
+        if (CurrentPhase == Phase.Credits || CurrentPhase == Phase.Home) return;
+        Enter(Phase.Credits);
+        EndCredits.Show(GoHome);
     }
 
     private void GoHome()
@@ -555,10 +694,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             if (unreadableMeshes[i] != null && readableCopies[i] != null) copies[unreadableMeshes[i]] = readableCopies[i];
         seam = MaterialFrom("MouseTrap/MouseTrapSeam");
         cone = MaterialFrom("MouseTrap/SightCone");
-        Island = MouseTrapIsland.Build(gameObject.scene, hexRadius, seed, seam, copies);
+        Island = MouseTrapIsland.Build(gameObject.scene, hexRadius, IslandSeed, seam, copies);
         if (Island == null || Island.Cells.Count == 0) return false;
-        Board = new MouseTrapBoard(Island.Cells, Island.Walls, seed);
-        if (Board.CentralCells().Count == 0) return false;
+        Board = new MouseTrapBoard(Island.Cells, Island.Walls, seed, Spawn) { HeadStart = HeadStartTurns };
+        if (!Board.IsOpen(Board.Mouse) || !Board.CanReachShore()) return false;
 
         Renderer lookoutRenderer = lookout.GetComponent<Renderer>();
         Eye = lookoutRenderer != null ? lookoutRenderer.bounds.center : lookout.position;
@@ -578,22 +717,26 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         cameraNear = view.nearClipPlane;
         cameraFar = view.farClipPlane;
         cameraHeld = true;
-        view.fieldOfView = 42f;
-        view.nearClipPlane = 0.3f;
-        view.farClipPlane = Mathf.Max(cameraFar, 1500f);
-        Vector3 start = Island.Surface(Board.Mouse);
-        view.transform.SetPositionAndRotation(Eye, Quaternion.LookRotation(Vector3.Lerp(start, Island.BoardBounds.center, 0.3f) - Eye));
+        // The eagle's view, high over the lighthouse's side of the island.
+        view.fieldOfView = EagleFov;
+        view.nearClipPlane = EagleNear;
+        view.farClipPlane = Mathf.Max(cameraFar, EagleFar);
+        EaglePose(false, out Vector3 eagleAt, out Quaternion eagleTurn);
+        view.transform.SetPositionAndRotation(eagleAt, eagleTurn);
+        steadyView = eagleTurn;
 
-        // Start aiming at the villain's neighbour nearest the lighthouse.
+        // Start aiming at the villain's open neighbour nearest the lighthouse.
         Aim = Board.Mouse;
         float nearest = float.MaxValue;
         for (int d = 0; d < 6; d++)
         {
             Hex next = Board.Mouse.Neighbour(d);
             if (!Board.Contains(next)) continue;
-            float distance = (Island.Surface(next) - Eye).sqrMagnitude;
+            float distance = (Island.Surface(next) - Eye).sqrMagnitude + (Board.IsOpen(next) ? 0f : 1e6f);
             if (distance < nearest) { nearest = distance; Aim = next; }
         }
+        firstAim = Aim;
+        missiles = new MouseTrapMissile(gameObject.scene);
 
         mouse = CreateVillain(out mouseMaterial);
         SceneManager.MoveGameObjectToScene(mouse, gameObject.scene);
@@ -709,7 +852,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         atmosphereHeld = true;
         Vector3 across = Island.BoardBounds.center - LanternPosition;
         float distance = across.magnitude;
-        RenderSettings.fogDensity = TitleScreen.TitleFogDensity(fogDensity, distance * 1.25f);
+        // Thin enough for the farthest of the lantern and the eagle's view.
+        EaglePose(false, out Vector3 eagleAt, out _);
+        float seen = Mathf.Max(distance, Vector3.Distance(eagleAt, Island.BoardBounds.center) + Island.BoardBounds.extents.magnitude);
+        RenderSettings.fogDensity = TitleScreen.TitleFogDensity(fogDensity, seen * 1.25f);
         if (moon == null) return;
         moonRotation = moon.transform.rotation;
         moonIntensity = moon.intensity;
@@ -726,6 +872,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     {
         if (active != this) return;
         HideLetter();
+        if (CurrentPhase == Phase.Credits) EndCredits.Cancel();
+        missiles?.Dispose();
+        missiles = null;
+        if (emblem != null) DestroyNow(emblem);
+        emblem = null;
         Sightline?.Dispose();
         Sightline = null;
         Island?.Dispose();
@@ -783,7 +934,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     // ---- Each frame --------------------------------------------------------------------------
 
-    // Al Cachud's sprite, standing on its hex and always facing the lantern's camera (a plain
+    // The stranger (in Al Cachud's sprite), standing on its hex and always facing the camera (a plain
     // cube without his art).
     private GameObject CreateVillain(out Material material)
     {
@@ -800,8 +951,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             cube.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             return cube;
         }
-        var root = new GameObject("Villain (Al Cachud)");
-        var figure = new GameObject("Al Cachud");
+        var root = new GameObject("Villain (the stranger)");
+        var figure = new GameObject("Stranger");
         figure.transform.SetParent(root.transform, false);
         SpriteRenderer drawn = figure.AddComponent<SpriteRenderer>();
         drawn.sprite = art;
@@ -817,10 +968,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     private static Sprite VillainSprite()
     {
-        CachudCallout cachud = FindAnyObjectByType<CachudCallout>(FindObjectsInactive.Include);
-        if (cachud != null && cachud.TryGetComponent(out SpriteRenderer suit) && suit.sprite != null) return suit.sprite;
+        // Not the sprite at the house by the fountain: that is Antelope's spirit now.
         DialoguePortraitSet set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
-        DialoguePortraitSet.Entry entry = set != null ? set.Find(Speaker.AlCachud) : null;
+        // The stranger's own portrait first (he wears Al Cachud's look).
+        DialoguePortraitSet.Entry entry = set != null ? set.Find(Speaker.Villain) : null;
+        if ((entry == null || entry.sprite == null) && set != null) entry = set.Find(Speaker.AlCachud);
         return entry != null ? entry.sprite : null;
     }
 
@@ -874,17 +1026,75 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         mouse.transform.SetPositionAndRotation(position, rotation);
     }
 
-    // Looks from the lantern towards the aim, keeping the villain in view.
+    // The eagle's view: settles onto its pose over the whole island (moved up and left, clear of
+    // the letter, while the letter is up) and shakes a little as each missile lands.
     private void AimCamera(float deltaTime)
     {
-        if (view == null || mouse == null || CurrentPhase == Phase.Ending || CurrentPhase == Phase.Home) return;
-        Vector3 target = Vector3.Lerp(mouse.transform.position, Island.Top(Aim), 0.6f);
-        Quaternion want = Quaternion.LookRotation(target - Eye);
-        // With the letter up in the bottom-right corner, look a little down and right of the
-        // action so it sits up and left of middle, clear of the letter.
-        if (letterBoard != null) want *= Quaternion.Euler(LetterLookDown, LetterLookRight, 0f);
-        view.transform.position = Eye;
-        view.transform.rotation = Quaternion.Slerp(view.transform.rotation, want, 1f - Mathf.Exp(-deltaTime * 3f));
+        if (view == null || mouse == null || CurrentPhase == Phase.Ending || CurrentPhase == Phase.Home || CurrentPhase == Phase.Credits) return;
+        EaglePose(letterBoard != null, out Vector3 at, out Quaternion want);
+        float follow = 1f - Mathf.Exp(-deltaTime * EagleFollow);
+        view.transform.position = Vector3.Lerp(view.transform.position, at, follow);
+        Quaternion steady = Quaternion.Slerp(steadyView, want, follow);
+        steadyView = steady;
+        float shake = missiles != null ? missiles.Shake : 0f;
+        shakeClock += deltaTime;
+        Quaternion jolt = Quaternion.Euler(
+            Mathf.Sin(shakeClock * 53f) * ShakeAngle * shake * shake,
+            Mathf.Sin(shakeClock * 41f + 1.3f) * ShakeAngle * shake * shake,
+            Mathf.Sin(shakeClock * 67f + 2.1f) * ShakeAngle * 0.5f * shake * shake);
+        view.transform.rotation = steady * jolt;
+    }
+
+    // Looking steeply down (EaglePitch) from the lighthouse's side of the island, as far back as it
+    // takes for every corner of the board to sit inside the picture with a little room round it.
+    // With the letter up, the right and bottom of the picture are left clear for it.
+    private void EaglePose(bool letterUp, out Vector3 position, out Quaternion rotation)
+    {
+        Bounds bounds = Island.BoardBounds;
+        Vector3 flat = bounds.center - LanternPosition;
+        flat.y = 0f;
+        if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
+        flat.Normalize();
+        rotation = Quaternion.LookRotation(Quaternion.AngleAxis(EaglePitch, Vector3.Cross(Vector3.up, flat)) * flat);
+        Vector3 right = rotation * Vector3.right, up = rotation * Vector3.up, forward = rotation * Vector3.forward;
+        float tanV = Mathf.Tan(EagleFov * 0.5f * Mathf.Deg2Rad) / EagleMargin;
+        float aspect = view != null && view.aspect > 0.01f ? view.aspect : 16f / 9f;
+        float tanH = tanV * aspect;
+        // The window the board must fit in, as slopes off the view's axis.
+        float xMin = -tanH, xMax = tanH * (letterUp ? 1f - 2f * LetterClearX : 1f);
+        float yMin = -tanV * (letterUp ? 1f - 2f * LetterClearY : 1f), yMax = tanV;
+        var corners = new Vector3[8];
+        for (int i = 0; i < 8; i++)
+            corners[i] = new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f);
+        // Back off d along the axis and slide (a, b) across: each corner o lands at
+        // ((o.r - a) / (o.f + d), (o.u - b) / (o.f + d)), which must lie in the window.
+        bool Fits(float d, out float a, out float b)
+        {
+            float aLow = float.MinValue, aHigh = float.MaxValue, bLow = float.MinValue, bHigh = float.MaxValue;
+            foreach (Vector3 c in corners)
+            {
+                Vector3 o = Vector3.Scale(c, bounds.extents);
+                float z = Vector3.Dot(o, forward) + d;
+                if (z <= 0.5f) { a = b = 0f; return false; }
+                float x = Vector3.Dot(o, right), y = Vector3.Dot(o, up);
+                aLow = Mathf.Max(aLow, x - xMax * z);
+                aHigh = Mathf.Min(aHigh, x - xMin * z);
+                bLow = Mathf.Max(bLow, y - yMax * z);
+                bHigh = Mathf.Min(bHigh, y - yMin * z);
+            }
+            a = (aLow + aHigh) * 0.5f;
+            b = (bLow + bHigh) * 0.5f;
+            return aLow <= aHigh && bLow <= bHigh;
+        }
+        float near = 1f, far = 20000f;
+        for (int i = 0; i < 40; i++)
+        {
+            float mid = (near + far) * 0.5f;
+            if (Fits(mid, out _, out _)) far = mid;
+            else near = mid;
+        }
+        Fits(far, out float across, out float lift);
+        position = bounds.center - forward * far + right * across + up * lift;
     }
 
     private void UpdateLights(float deltaTime)
@@ -1102,13 +1312,19 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             CurrentPhase == Phase.Splitting;
         if (playing && !PauseMenu.IsPaused)
         {
-            Centred(22f, "TRAP THE VILLAIN", p, Gold);
-            Centred(54f, "DON'T LET HIM REACH THE SEA", p, Color.white);
-            // With the letter up, the controls are written on it instead.
-            if (letterBoard == null) Centred(Screen.height - 48f, "[WASD] AIM    [SPACE] STRIKE", p, Color.white);
+            // The goal and the controls, up top for the whole game.
+            float line = PixelFont.CapHeight * p * 2f;
+            Centred(22f, "TRAP THE STRANGER BEFORE HE REACHES THE SHORE", p, Gold);
+            Centred(22f + line, "[WASD] AIM    [SPACE] OR [E] STRIKE", p, Color.white);
+            int free = FreeStrikes;
+            if (free > 0)
+                Centred(22f + line * 2f, "HE HASN'T SEEN YOU YET: " + free + (free == 1 ? " FREE STRIKE" : " FREE STRIKES"), p, new Color(0.62f, 0.82f, 1f));
         }
         if (message != null && (CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped))
             Centred(Screen.height * 0.3f, message, p * 2, Gold);
+        bool sponsored = playing || CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped || CurrentPhase == Phase.Lost ||
+            CurrentPhase == Phase.Retrying;
+        if (sponsored && !PauseMenu.IsPaused) DrawSponsor(p);
         if (fade > 0f)
         {
             Color previous = GUI.color;
@@ -1116,19 +1332,122 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = previous;
         }
-        if (CurrentPhase == Phase.Ending && Ending != null && textFade > 0f)
+        if ((CurrentPhase == Phase.Ending || CurrentPhase == Phase.Lost) && Ending != null && textFade > 0f)
         {
             int big = Mathf.Max(1, Mathf.RoundToInt(4f * InteractPrompt.UIScale()));
             List<string> lines = PixelFont.Wrap(Ending, Mathf.FloorToInt(Screen.width * 0.85f / big));
             float height = PixelFont.CapHeight * big * 2.2f;
-            float y = Screen.height * 0.5f - lines.Count * height * 0.5f;
+            float y = Screen.height * (CurrentPhase == Phase.Lost ? 0.4f : 0.5f) - lines.Count * height * 0.5f;
             Color colour = new Color(Gold.r, Gold.g, Gold.b, textFade);
-            foreach (string line in lines)
+            foreach (string text in lines)
             {
-                Centred(y, line, big, colour);
+                Centred(y, text, big, colour);
                 y += height;
             }
+            if (CurrentPhase == Phase.Lost) DrawTryAgain(y + height, p, textFade);
         }
+    }
+
+    // TRY AGAIN, as a button under the losing line, with the keys that press it.
+    private void DrawTryAgain(float y, int p, float alpha)
+    {
+        int big = p * 2;
+        float width = PixelFont.Measure(TryAgainText) * big + p * 16f;
+        float height = PixelFont.CapHeight * big + p * 10f;
+        var button = new Rect((Screen.width - width) * 0.5f, y, width, height);
+        bool ready = phaseTime >= RetryDelay;
+        float pulse = ready ? 0.75f + 0.25f * Mathf.Sin(Time.realtimeSinceStartup * 5f) : 0.4f;
+        Color previous = GUI.color;
+        GUI.color = new Color(Gold.r, Gold.g, Gold.b, alpha * pulse);
+        GUI.DrawTexture(button, Texture2D.whiteTexture);
+        GUI.color = new Color(0.08f, 0.07f, 0.1f, alpha * 0.92f);
+        GUI.DrawTexture(new Rect(button.x + p, button.y + p, button.width - 2 * p, button.height - 2 * p), Texture2D.whiteTexture);
+        GUI.color = previous;
+        Centred(button.y + p * 5f, TryAgainText, big, new Color(Gold.r, Gold.g, Gold.b, alpha));
+        Centred(button.yMax + p * 4f, "[E] [SPACE] [ENTER] OR CLICK", p, new Color(1f, 1f, 1f, alpha * (ready ? 0.9f : 0.4f)));
+    }
+
+    // The game's sponsor, bottom-right (above the clue letter while it is up there): SPONSORED BY
+    // over the Lockheed Martin star and swoosh and its name.
+    private void DrawSponsor(int p)
+    {
+        if (emblem == null) emblem = MakeEmblem();
+        int small = Mathf.Max(1, p - 1);
+        const string Over = "SPONSORED BY";
+        const string Name = "LOCKHEED MARTIN";
+        float gap = p * 3f;
+        float emblemWidth = emblem.width * p, emblemHeight = emblem.height * p;
+        float nameWidth = PixelFont.Measure(Name) * p;
+        float width = Mathf.Max(PixelFont.Measure(Over) * small, emblemWidth + gap + nameWidth) + gap * 2f;
+        float height = PixelFont.CapHeight * small + gap + emblemHeight + gap * 2f;
+        float edge = 14f * InteractPrompt.UIScale();
+        float bottom = Screen.height - edge;
+        if (letterBoard != null)
+        {
+            // The letter (ClueMinigame) takes about a fifth of the screen in that corner.
+            float letterHeight = Mathf.Min(Mathf.Sqrt(0.2f * Screen.width * Screen.height / 1.6f), Screen.height * 0.9f, Screen.width * 0.9f / 1.6f);
+            bottom -= letterHeight + edge;
+        }
+        var box = new Rect(Screen.width - edge - width, bottom - height, width, height);
+        Color previous = GUI.color;
+        GUI.color = new Color(0.04f, 0.05f, 0.09f, 0.72f);
+        GUI.DrawTexture(box, Texture2D.whiteTexture);
+        GUI.color = previous;
+        Color shadow = new Color(0f, 0f, 0f, 0.8f);
+        PixelFont.Draw(new Vector2(box.x + gap, box.y + gap), Over, small, new Color(1f, 1f, 1f, 0.75f), shadow);
+        float rowY = box.y + gap * 2f + PixelFont.CapHeight * small;
+        GUI.DrawTexture(new Rect(box.x + gap, rowY, emblemWidth, emblemHeight), emblem);
+        float nameY = rowY + (emblemHeight - PixelFont.CapHeight * p) * 0.5f;
+        PixelFont.Draw(new Vector2(box.x + gap + emblemWidth + gap, nameY), Name, p, SponsorSilver, shadow);
+    }
+
+    // A small pixel-art emblem: a five-pointed star with a blue swoosh sweeping under and round it.
+    private static Texture2D MakeEmblem()
+    {
+        const int Width = 22, Height = 16;
+        var texture = new Texture2D(Width, Height, TextureFormat.RGBA32, false)
+        {
+            name = "Sponsor emblem",
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var star = new Vector2[10];
+        var middle = new Vector2(11f, 7f);
+        for (int i = 0; i < 10; i++)
+        {
+            float angle = (90f + i * 36f) * Mathf.Deg2Rad;
+            float reach = i % 2 == 0 ? 6.6f : 2.7f;
+            // y grows downwards here, so the star points up.
+            star[i] = middle + new Vector2(Mathf.Cos(angle), -Mathf.Sin(angle)) * reach;
+        }
+        bool InStar(Vector2 q)
+        {
+            bool inside = false;
+            for (int i = 0, j = star.Length - 1; i < star.Length; j = i++)
+                if ((star[i].y > q.y) != (star[j].y > q.y) &&
+                    q.x < (star[j].x - star[i].x) * (q.y - star[i].y) / (star[j].y - star[i].y) + star[i].x) inside = !inside;
+            return inside;
+        }
+        var pixels = new Color32[Width * Height];
+        var swooshCentre = new Vector2(11f, 8.5f);
+        float tilt = -18f * Mathf.Deg2Rad;
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                var q = new Vector2(x + 0.5f, y + 0.5f);
+                Color32 colour = new Color32(0, 0, 0, 0);
+                // The swoosh: a band along a tilted ellipse, round the bottom and up the right.
+                Vector2 d = q - swooshCentre;
+                var turned = new Vector2(d.x * Mathf.Cos(tilt) - d.y * Mathf.Sin(tilt), d.x * Mathf.Sin(tilt) + d.y * Mathf.Cos(tilt));
+                float ring = Mathf.Sqrt(turned.x * turned.x / (10.4f * 10.4f) + turned.y * turned.y / (4.6f * 4.6f));
+                bool sweep = turned.y > -0.5f || turned.x > 6f;
+                if (Mathf.Abs(ring - 1f) < 0.13f && sweep) colour = SponsorBlue;
+                if (InStar(q)) colour = SponsorSilver;
+                pixels[(Height - 1 - y) * Width + x] = colour;
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
     }
 
     private static void Centred(float y, string text, int p, Color colour)

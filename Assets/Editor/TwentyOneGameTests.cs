@@ -135,7 +135,7 @@ public class TwentyOneGameTests
         Play(false);
         Assert.AreEqual(TwentyOneGame.Phase.Lost, game.CurrentPhase);
         Assert.IsFalse(inventory.HasRevealedWord(TwentyOneGame.Keyword));
-        game.Tick(0f, false, true);
+        TryAgain();
         Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase);
         Assert.IsFalse(game.Match.Started);
         Assert.AreEqual(0, game.Match.Total);
@@ -187,7 +187,7 @@ public class TwentyOneGameTests
             Play(false);
             Assert.AreEqual(TwentyOneGame.Phase.Lost, game.CurrentPhase);
             TwentyOneMatch lost = game.Match;
-            game.Tick(0f, false, true);
+            TryAgain();
             Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase);
             Assert.AreNotSame(lost, game.Match);
             Assert.AreNotEqual(lost.Limit, game.Match.Limit, "Try again kept the last tile.");
@@ -211,10 +211,93 @@ public class TwentyOneGameTests
         Play(false);
         Assert.AreEqual(TwentyOneGame.Phase.Lost, game.CurrentPhase);
         Assert.IsFalse(rules.activeSelf);
-        game.Tick(0f, false, true);
+        TryAgain();
         Assert.IsTrue(rules.activeSelf, "Each new round's rules show while he asks again.");
         Assert.AreEqual("COUNT 0 / " + game.Match.Limit, ViewField<PixelText>("count").text);
     }
+
+    [Test]
+    public void AfterTheFirstLossOrcaWhispersTheStrategyOnceBeforeHeAsksAgain()
+    {
+        Play(false);
+        Assert.AreEqual(1, game.Losses);
+        Assert.IsFalse(game.HintGiven, "No hint before the player tries again.");
+        game.Tick(0f, false, true);
+        Assert.AreEqual(TwentyOneGame.Phase.Hint, game.CurrentPhase);
+        Assert.IsTrue(game.HintGiven);
+        Assert.AreEqual(Speaker.Orca, game.Runner.Npc);
+        Assert.AreEqual(Speaker.Orca, game.Runner.CurrentSpeaker);
+        Assert.AreEqual(TwentyOneGame.OrcaHint[0].Text, game.Runner.RawText);
+        Assert.AreEqual(TwentyOneGame.OrcaHint.Length, game.Runner.LineCount);
+        Assert.That(TwentyOneGame.OrcaHint.Length, Is.InRange(1, 2), "Keep the hint short.");
+        Assert.IsFalse(ViewField<GameObject>("resultPanel").activeSelf, "The dialogue box replaces the result panel.");
+        Assert.IsFalse(ViewField<GameObject>("orderPanel").activeSelf);
+        Assert.IsFalse(ViewField<GameObject>("diePanel").activeSelf);
+        Assert.IsFalse(game.GlowsOrcaTiles, "The tiles only glow from the third try.");
+        TryAgain();
+        Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase, "The hint leads into the new round.");
+        for (int i = 0; i < game.Match.Limit; i++) Assert.IsFalse(game.View.Table.TileGlows(i), "Tile " + (i + 1));
+    }
+
+    [Test]
+    public void FromTheThirdTryTheOrcaTilesAheadGlowAndOrcaAnnouncesItOnce()
+    {
+        Play(false);
+        TryAgain();
+        Play(false);
+        Assert.AreEqual(2, game.Losses);
+        Assert.IsTrue(game.GlowsOrcaTiles);
+        game.Tick(0f, false, true);
+        Assert.AreEqual(TwentyOneGame.Phase.Hint, game.CurrentPhase, "Orca speaks up when the glow first appears.");
+        Assert.AreEqual(TwentyOneGame.GlowLine[0].Text, game.Runner.RawText);
+        Assert.AreEqual(TwentyOneGame.GlowLine.Length, game.Runner.LineCount, "The strategy is not repeated.");
+        TryAgain();
+        Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase);
+
+        TwentyOneTable table = game.View.Table;
+        int limit = game.Match.Limit;
+        int glowing = 0;
+        for (int i = 0; i < limit; i++)
+        {
+            bool safe = game.Match.IsOptimalStoppingTile(i + 1);
+            Assert.AreEqual(safe, table.TileGlows(i), "Tile " + (i + 1) + " of " + limit);
+            Assert.AreEqual(safe, table.TileAnimal(i) == 0, "Only the orca tiles glow.");
+            Assert.AreEqual(safe, table.TileHalo(i).gameObject.activeSelf);
+            Assert.AreEqual(safe, table.TileArt(i).sharedMaterial == table.GlowingOrcaArt);
+            if (safe) glowing++;
+        }
+        Assert.Greater(glowing, 3);
+        Assert.IsFalse(table.TileGlows(limit - 1), "The losing tile never glows.");
+
+        // Tiles behind the counter stop glowing; the ones ahead keep showing the way.
+        Assert.IsTrue(game.ChooseOrder(true));
+        int firstOrca = 1;
+        while (!game.Match.IsOptimalStoppingTile(firstOrca)) firstOrca++;
+        while (game.Match.Total < firstOrca + 1) Assert.IsTrue(game.Match.Take(game.Match.Turn, 1));
+        game.Tick(0f);
+        for (int i = 0; i < limit; i++)
+            Assert.AreEqual(game.Match.IsOptimalStoppingTile(i + 1) && i >= game.VisibleTotal, table.TileGlows(i), "Tile " + (i + 1));
+        Assert.IsFalse(table.TileGlows(firstOrca - 1));
+        Assert.AreNotSame(table.GlowingOrcaArt, table.TileArt(firstOrca - 1).sharedMaterial, "A passed orca goes back to its lamp-lit art.");
+
+        game.Close();
+        Play(false);
+        Assert.AreEqual(3, game.Losses);
+        game.Tick(0f, false, true);
+        Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase, "Later retries need no more hints.");
+        Assert.IsTrue(game.GlowsOrcaTiles, "The glow stays on for every try after.");
+    }
+
+    [Test]
+    public void TheOrcaGlowPulsesGentlyOncePerPeriod()
+    {
+        Assert.AreEqual(0.5f, TwentyOneTable.GlowPulse(0f), 0.0001f);
+        Assert.AreEqual(1f, TwentyOneTable.GlowPulse(TwentyOneTable.GlowPeriod * 0.25f), 0.0001f);
+        Assert.AreEqual(0f, TwentyOneTable.GlowPulse(TwentyOneTable.GlowPeriod * 0.75f), 0.0001f);
+        Assert.AreEqual(TwentyOneTable.GlowPulse(0.3f), TwentyOneTable.GlowPulse(0.3f + TwentyOneTable.GlowPeriod), 0.0001f);
+        Assert.That(TwentyOneTable.GlowPeriod, Is.InRange(1f, 3f), "A gentle pulse, not a flicker.");
+    }
+
     [Test]
     public void AFavourableOrderAndOptimalPlayerRollsStillWinWithTheCasualOpening(
         [NUnit.Framework.Range(TwentyOneMatch.MinLimit, TwentyOneMatch.MaxLimit)] int limit)
@@ -518,44 +601,46 @@ public class TwentyOneGameTests
         }
     }
     [Test]
-    public void AfterAWinAlCachudTalksOverTheTableAndTheAntelopesWordRevealsJerk()
+    public void AfterAWinAntelopeTalksOverTheTableAndHisLastLineRevealsLossAndAir()
     {
-        inventory.RevealClueWords("FELL");
+        inventory.RevealClueWords("THING");
         Play(true);
         Assert.AreEqual(TwentyOneGame.Phase.Talking, game.CurrentPhase);
         Assert.IsTrue(game.IsSolved);
         Assert.IsTrue(TwentyOneGame.IsOpen, "The table stays up behind the conversation.");
-        Assert.AreEqual(Speaker.AlCachud, game.Runner.Npc);
-        Assert.AreEqual(StoryScript.CachudBeaten[0].Text, game.Runner.RawText);
+        Assert.AreEqual(Speaker.Antelope, game.Runner.Npc);
+        Assert.AreEqual(StoryScript.AntelopeBeaten().Lead[0].Text, game.Runner.RawText);
         Assert.IsFalse(ViewField<GameObject>("diePanel").activeSelf);
         Assert.IsFalse(inventory.HasRevealedWord(TwentyOneGame.Keyword));
-        for (int i = 0; i < 20 && game.Runner.RawText != StoryScript.JerkLine; i++)
+        for (int i = 0; i < 30 && game.Runner.RawText != StoryScript.AntelopeClueLine; i++)
         {
             game.Tick(0f, false, true);
             game.Tick(0f, false, true);
         }
-        Assert.AreEqual(StoryScript.JerkLine, game.Runner.RawText);
+        Assert.AreEqual(StoryScript.AntelopeClueLine, game.Runner.RawText);
         Assert.IsFalse(inventory.HasRevealedWord(TwentyOneGame.Keyword), "Not before the line is out.");
         game.Tick(10f);
-        Assert.IsTrue(inventory.HasRevealedWord("JERK"));
-        Assert.IsTrue(inventory.HasRevealedWord("FELL"));
-        Assert.AreEqual(2, inventory.RevealedWords.Count);
+        Assert.IsTrue(inventory.HasRevealedWord("LOSS"));
+        Assert.IsTrue(inventory.HasRevealedWord("AIR"));
+        Assert.IsTrue(inventory.HasRevealedWord("THING"));
+        Assert.AreEqual(3, inventory.RevealedWords.Count);
         game.Tick(10f);
-        Assert.AreEqual(2, inventory.RevealedWords.Count);
+        Assert.AreEqual(3, inventory.RevealedWords.Count);
         for (int i = 0; i < 20 && TwentyOneGame.IsOpen; i++) game.Tick(0f, false, true);
         Assert.IsFalse(TwentyOneGame.IsOpen);
         Assert.IsFalse(Interactables.BlocksMovement);
     }
 
     [Test]
-    public void LeavingTheWinConversationEarlyStillKeepsJerkAndALaterWinIsShort()
+    public void LeavingTheWinConversationEarlyStillKeepsLossAndAirAndALaterWinIsShort()
     {
         Play(true);
         game.Close();
-        Assert.IsTrue(inventory.HasRevealedWord("JERK"));
+        Assert.IsTrue(inventory.HasRevealedWord("LOSS"));
+        Assert.IsTrue(inventory.HasRevealedWord("AIR"));
         Play(true);
         Assert.AreEqual(TwentyOneGame.Phase.Talking, game.CurrentPhase);
-        Assert.AreEqual(StoryScript.CachudBeatenAgain[0].Text, game.Runner.RawText);
+        Assert.AreEqual(StoryScript.AntelopeBeatenAgain[0].Text, game.Runner.RawText);
         Assert.AreEqual(1, game.Runner.LineCount);
     }
 
@@ -608,7 +693,7 @@ public class TwentyOneGameTests
         Set(actor, "diceGame", game);
         Assert.IsTrue(actor.TryTalk());
         actor.Tick(CachudCallout.PanDuration);
-        Assert.AreEqual(StoryScript.CachudRematch[0].Text, actor.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeRematch[0].Text, actor.CurrentLine);
         actor.Tick(0f, true);
         actor.Tick(0f, true);
         Assert.IsFalse(TwentyOneGame.IsOpen);
@@ -687,6 +772,14 @@ public class TwentyOneGameTests
         Assert.AreEqual(TwentyOneGame.Phase.ChoosingOrder, game.CurrentPhase);
         Set(game, "<Match>k__BackingField", new TwentyOneMatch(limit));
         game.Tick(0f);
+    }
+
+    // Try again after a loss, listening through any hint Orca gives first.
+    private void TryAgain()
+    {
+        game.Tick(0f, false, true);
+        for (int i = 0; i < 20 && game.CurrentPhase == TwentyOneGame.Phase.Hint; i++) game.Tick(10f, false, true);
+        Assert.AreNotEqual(TwentyOneGame.Phase.Hint, game.CurrentPhase, "Orca's hint did not end.");
     }
 
     private void Until(TwentyOneGame.Phase phase)

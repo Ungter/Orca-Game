@@ -1,17 +1,25 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Discovered clue words supply the letter bank. Drag tiles between the bank and answer slots.
+// The Orca statue's anagram. The guardians' clue words (LOSS, AIR, THING, A DE GUI) supply the
+// letter bank as they are discovered; drag tiles between the bank and the answer slots to spell
+// A SAILOR'S NIGHT GUIDE. A letter dropped on its right slot locks in there (it turns green and
+// can't be moved again, nor anything swapped onto it). Closing the solved statue reads the riddle
+// (StoryDirector.BeginRiddle).
 [DefaultExecutionOrder(-50)]
 public class DolphinWordPuzzle : MonoBehaviour, IInteractable
 {
-    private const string Answer = "JEFFTHEKILLER";
-    private static readonly string[] ClueWords = { "FELL", "JERK", "THIEF" };
-    private const int PanelWidth = 292;
+    private const string Answer = "ASAILORSNIGHTGUIDE";
+    private static readonly string[] ClueWords = { "LOSS", "AIR", "THING", StoryScript.PantherWord };
+    // How each clue word is shown once found.
+    private static readonly string[] ClueLabels = { "LOSS", "AIR", "THING", StoryScript.PantherSpell };
+    // Answer slots after which a word ends (A / SAILORS / NIGHT / GUIDE).
+    private static readonly int[] AnswerBreaks = { 1, 8, 13 };
+    private const int PanelWidth = 348;
     private const int PanelHeight = 194;
-    private const int TileSize = 18;
-    private const int TileStep = 20;
-    private const int TileStart = 11;
+    private const int TileSize = 16;
+    private const int TileStep = 17;
+    private const int TileStart = 12;
     private const int GroupGap = 6;
     private const int SlotY = 84;
     private const int BankY = 130;
@@ -22,17 +30,22 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     private static readonly Color Paper = new Color32(233, 214, 168, 255);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
     private static readonly Color Muted = new Color32(132, 113, 87, 255);
+    private static readonly Color Correct = new Color32(104, 186, 92, 255);
+    private static readonly Color CorrectPaper = new Color32(206, 236, 176, 255);
 
     public static bool IsOpen { get; private set; }
     public bool IsSolved { get; private set; }
     // Seconds the solved answer stays up before the statue closes by itself.
     public const float SolvedHold = 1.6f;
-    public bool HasNamedKiller { get; private set; }
+    // The riddle the solved anagram spells has been read (once).
+    public bool HasReadRiddle { get; private set; }
     private float solvedFor;
     public bool IsDragging => dragged >= 0;
     public string ArrangedLetters => new string(slots).Replace('\0', '_');
     public string BankLetters => new string(bank).Replace('\0', '_');
     public int AvailableLetterCount { get; private set; }
+    public int LockedCount { get; private set; }
+    public bool IsLocked(int slot) => slot >= 0 && slot < Answer.Length && locked[slot];
 
     [SerializeField] private float interactRadius = 2.5f;
     [SerializeField] private float hintOffsetY = 10f;
@@ -41,6 +54,7 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
 
     private readonly char[] bank = new char[Answer.Length];
     private readonly char[] slots = new char[Answer.Length];
+    private readonly bool[] locked = new bool[Answer.Length];
     private readonly bool[] revealed = new bool[ClueWords.Length];
     private Transform player;
     private Bounds bounds;
@@ -140,18 +154,15 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         IsOpen = true;
     }
 
-    // Closing a solved statue names the killer (once).
+    // Closing a solved statue reads the riddle it spells (once).
     public void Close()
     {
         CancelDrag();
         bool wasOpen = IsOpen;
         IsOpen = false;
-        if (!wasOpen || !IsSolved || HasNamedKiller) return;
-        HasNamedKiller = true;
-        StoryDirector.Say(Speaker.None, StoryScript.KillerNamed);
-        // Found out, Al Cachud runs from his house for the lighthouse island.
-        CachudCallout cachud = FindAnyObjectByType<CachudCallout>();
-        if (cachud != null && cachud.IsReadyForGame) cachud.gameObject.SetActive(false);
+        if (!wasOpen || !IsSolved || HasReadRiddle) return;
+        HasReadRiddle = true;
+        StoryDirector.BeginRiddle();
     }
 
     // Where Orca waits for the player: just outside the statue on the side facing from.
@@ -167,7 +178,8 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
 
     public void DebugComplete()
     {
-        for (int i = 0; i < Answer.Length; i++) { slots[i] = Answer[i]; bank[i] = '\0'; }
+        for (int i = 0; i < Answer.Length; i++) { slots[i] = Answer[i]; bank[i] = '\0'; locked[i] = true; }
+        LockedCount = Answer.Length;
         for (int i = 0; i < revealed.Length; i++) revealed[i] = true;
         AvailableLetterCount = Answer.Length;
         IsSolved = true;
@@ -208,6 +220,7 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     public bool BeginDrag(bool isSlot, int index)
     {
         if (!IsOpen || IsSolved || IsDragging || !Usable(isSlot, index)) return false;
+        if (isSlot && locked[index]) return false;
         if ((isSlot ? slots : bank)[index] == '\0') return false;
         dragged = index;
         draggedSlot = isSlot;
@@ -218,12 +231,14 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     public bool DropTile(bool isSlot, int index)
     {
         if (!IsOpen || IsSolved || !IsDragging) return false;
-        if (!Usable(isSlot, index)) { CancelDrag(); return false; }
+        if (!Usable(isSlot, index) || isSlot && locked[index]) { CancelDrag(); return false; }
         char[] source = draggedSlot ? slots : bank;
         char[] destination = isSlot ? slots : bank;
         char letter = source[dragged];
         source[dragged] = destination[index];
         destination[index] = letter;
+        if (isSlot) LockIfCorrect(index);
+        if (draggedSlot) LockIfCorrect(dragged);
         CancelDrag();
         for (int i = 0; i < Answer.Length; i++)
             if (slots[i] != Answer[i]) return true;
@@ -232,6 +247,14 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     }
 
     public void CancelDrag() => dragged = -1;
+
+    // A letter on its own slot of the answer stays there.
+    private void LockIfCorrect(int slot)
+    {
+        if (locked[slot] || slots[slot] == '\0' || slots[slot] != Answer[slot]) return;
+        locked[slot] = true;
+        LockedCount++;
+    }
 
     // Panel-space coordinates keep dragging independent of screen resolution and UI scale.
     public void HandlePointer(Vector2 point, bool pressed, bool released)
@@ -258,9 +281,23 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         return false;
     }
 
+    // Gaps split the slots into the answer's words and the bank into the clue words.
     private static Rect TileRect(int index, bool isSlot)
     {
-        int extra = (index >= 4 ? GroupGap : 0) + (index >= (isSlot ? 7 : 8) ? GroupGap : 0);
+        int extra = 0;
+        if (isSlot)
+        {
+            foreach (int end in AnswerBreaks) if (index >= end) extra += GroupGap;
+        }
+        else
+        {
+            int end = 0;
+            for (int word = 0; word < ClueWords.Length - 1; word++)
+            {
+                end += ClueWords[word].Length;
+                if (index >= end) extra += GroupGap;
+            }
+        }
         return new Rect(TileStart + index * TileStep + extra, isSlot ? SlotY : BankY, TileSize, TileSize);
     }
 
@@ -297,7 +334,7 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         DrawCentred(30, "REVEALED WORDS", Gold);
         string words = "";
         for (int i = 0; i < ClueWords.Length; i++)
-            words += (i > 0 ? "     " : "") + (revealed[i] ? ClueWords[i] : "????");
+            words += (i > 0 ? "    " : "") + (revealed[i] ? ClueLabels[i] : "????");
         DrawCentred(47, words, Paper);
         DrawCentred(66, IsSolved ? "YOU WIN" : AvailableLetterCount == 0 ?
             "FIND CLUES TO UNLOCK TILES" : "DRAG LETTERS INTO THE ANSWER", IsSolved ? Gold : Paper);
@@ -309,30 +346,33 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
             bool slotSource = IsDragging && draggedSlot && dragged == i;
             bool bankSource = IsDragging && !draggedSlot && dragged == i;
             DrawTile(TileRect(i, true), slotSource ? '\0' : slots[i],
-                IsDragging && hovering && hoverSlot && hoverIndex == i, IsSolved, false);
+                IsDragging && hovering && hoverSlot && hoverIndex == i && !locked[i], IsSolved, false, locked[i]);
             DrawTile(TileRect(i, false), bankSource ? '\0' : bank[i],
-                IsDragging && hovering && !hoverSlot && hoverIndex == i, false, !Usable(false, i));
+                IsDragging && hovering && !hoverSlot && hoverIndex == i, false, !Usable(false, i), false);
         }
-        DrawCentred(158, AvailableLetterCount < Answer.Length ? "MORE CLUES ADD MORE LETTERS" : "ALL CLUE LETTERS FOUND", Muted);
-        DrawCentred(177, IsSolved ? "JEFF THE KILLER" : "[DRAG] MOVE TILES    [ESC] CLOSE", Paper);
+        DrawCentred(158, AvailableLetterCount < Answer.Length ? "MORE CLUES ADD MORE LETTERS" :
+            LockedCount > 0 ? "CORRECT LETTERS LOCK IN GREEN" : "ALL CLUE LETTERS FOUND", Muted);
+        DrawCentred(177, IsSolved ? "A SAILOR'S NIGHT GUIDE" : "[DRAG] MOVE TILES    [ESC] CLOSE", Paper);
         if (IsDragging)
         {
             char letter = (draggedSlot ? slots : bank)[dragged];
-            DrawTile(new Rect(pointer - grabOffset, Vector2.one * TileSize), letter, true, false, false);
+            DrawTile(new Rect(pointer - grabOffset, Vector2.one * TileSize), letter, true, false, false, false);
         }
         GUI.matrix = previous;
         GUI.depth = previousDepth;
     }
 
-    private static void DrawTile(Rect rect, char letter, bool highlighted, bool won, bool locked)
+    // hidden: a bank tile whose clue isn't found yet. correct: a slot whose letter has locked in.
+    private static void DrawTile(Rect rect, char letter, bool highlighted, bool won, bool hidden, bool correct)
     {
         Fill(new Rect(rect.x + 1f, rect.y + 2f, rect.width, rect.height), Frame);
-        Fill(rect, highlighted || won ? Gold : Wood);
-        Fill(new Rect(rect.x + 1f, rect.y + 1f, rect.width - 2f, rect.height - 3f), locked || letter == '\0' ? Well : Paper);
-        if (letter == '\0' && !locked) return;
-        string text = locked ? "?" : letter.ToString();
+        Fill(rect, correct ? Correct : highlighted || won ? Gold : Wood);
+        Fill(new Rect(rect.x + 1f, rect.y + 1f, rect.width - 2f, rect.height - 3f),
+            hidden || letter == '\0' ? Well : correct ? CorrectPaper : Paper);
+        if (letter == '\0' && !hidden) return;
+        string text = hidden ? "?" : letter.ToString();
         PixelFont.Draw(rect.x + Mathf.Floor((rect.width - PixelFont.Measure(text)) * 0.5f),
-            rect.y + 6f, text, locked ? Muted : Frame);
+            rect.y + 5f, text, hidden ? Muted : Frame);
     }
 
     private static void DrawCentred(int y, string text, Color color) =>

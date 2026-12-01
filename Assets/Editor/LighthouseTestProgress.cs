@@ -26,9 +26,9 @@ internal static class LighthouseTestProgress
         {
             var inventory = bag.AddComponent<InventorySystem>();
             typeof(InventorySystem).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(inventory, null);
-            inventory.RevealClueWords("Fell, Jerk, Thief");
+            inventory.RevealClueWords("Loss, Air, Thing, Adegui");
             puzzle.Begin();
-            const string answer = "JEFFTHEKILLER";
+            const string answer = "ASAILORSNIGHTGUIDE";
             for (int slot = 0; slot < answer.Length; slot++)
             {
                 if (puzzle.ArrangedLetters[slot] == answer[slot]) continue;

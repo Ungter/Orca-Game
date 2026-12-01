@@ -53,7 +53,7 @@ public class MagicianEncounterTests
         Assert.IsTrue(Interactables.Busy);
         Assert.IsTrue(Interactables.BlocksMovement);
         RunUntil(MagicianEncounter.Phase.Waiting);
-        Assert.AreEqual(StoryScript.MagicianMeeting[0].Text, encounter.CurrentLine);
+        Assert.AreEqual(StoryScript.PantherMeeting[0].Text, encounter.CurrentLine);
         ReadThrough();
         Assert.AreEqual(MagicianEncounter.Phase.LeavingRoom, encounter.CurrentPhase);
         Assert.IsTrue(encounter.HasRequestedWand);
@@ -82,7 +82,7 @@ public class MagicianEncounterTests
         Assert.AreEqual(0, encounter.Runner.Index);
         Advance();
         Assert.AreEqual(1, encounter.Runner.Index);
-        Assert.AreEqual(Speaker.Magician, encounter.Runner.CurrentSpeaker);
+        Assert.AreEqual(Speaker.Player, encounter.Runner.CurrentSpeaker, "\"I am...\"");
     }
 
     [Test]
@@ -90,7 +90,7 @@ public class MagicianEncounterTests
     {
         VisitWithoutWand();
         inventory.TryAdd("Other clue");
-        inventory.TryAdd(MagicianEncounter.WandItemName, UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/wand.png"));
+        inventory.TryAdd(MagicianEncounter.WandItemName, UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/IdleWand.png"));
         inventory.TryAdd("Another clue");
         encounter.Begin();
         Assert.AreEqual(StoryScript.WandReturned[0].Text, encounter.CurrentLine);
@@ -202,8 +202,8 @@ public class MagicianEncounterTests
         Assert.AreEqual(Resources.Load<Sprite>("Magician/Room"), FindImage("Room").sprite);
         foreach (Image image in root.GetComponentsInChildren<Image>(true))
             Assert.AreNotEqual("Speech bubble", image.name, "The old speech bubble is gone.");
-        Assert.AreEqual(Speaker.Magician, encounter.Runner.Npc);
-        Assert.AreEqual(UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/magician.png"), DialoguePortraits.Get(Speaker.Magician).Texture);
+        Assert.AreEqual(Speaker.Panther, encounter.Runner.Npc, "The magician is Panther.");
+        Assert.AreEqual(UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/Panther_ghost_heads.png"), DialoguePortraits.Get(Speaker.Panther).Texture);
         Assert.IsFalse(root.GetComponent<ShellMinigame>().Handles(MagicianEncounter.WandItemName));
     }
 
@@ -325,7 +325,7 @@ public class MagicianEncounterTests
     }
 
     [Test]
-    public void WinningTheTrickReturnsToTheRoomThenTheWandWritesThiefOutside()
+    public void WinningTheTrickReturnsToTheRoomThenTheWandWritesTheSpellOutside()
     {
         GiveWand();
         ShellMinigame game = root.GetComponent<ShellMinigame>();
@@ -351,7 +351,7 @@ public class MagicianEncounterTests
         Assert.IsTrue(game.WinShown);
         encounter.Tick(0.01f, false);
         Assert.AreEqual(MagicianEncounter.Phase.Typing, encounter.CurrentPhase);
-        Assert.AreEqual(StoryScript.TrickWon[0].Text, encounter.CurrentLine);
+        Assert.AreEqual(StoryScript.TrickWon().Lead[0].Text, encounter.CurrentLine);
         Assert.IsFalse(game.IsShowing);
         Assert.IsTrue(FindImage("Room").gameObject.activeInHierarchy, "Back in the room for his line.");
         ReadThrough();
@@ -359,10 +359,10 @@ public class MagicianEncounterTests
         RunUntil(MagicianEncounter.Phase.Casting);
         Assert.IsTrue(MagicianEncounter.IsOpen, "The player waits while the wand writes.");
         Assert.IsTrue(WandSpell.IsCasting);
-        Assert.IsTrue(inventory.HasRevealedWord("THIEF"));
+        Assert.IsTrue(inventory.HasRevealedWord(StoryScript.PantherWord));
         WandSpell spell = WandSpell.Active;
         spell.Tick(WandSpell.PanDuration + WandSpell.DrawDuration);
-        Assert.AreEqual(spell.PointCount, spell.Emitted, "Every point of THIEF and the statue is drawn.");
+        Assert.AreEqual(spell.PointCount, spell.Emitted, "Every point of the spell and the statue is drawn.");
         Assert.Greater(spell.Particles.particleCount, 0);
         spell.Tick(WandSpell.HoldDuration + WandSpell.FadeDuration);
         Assert.IsFalse(WandSpell.IsCasting);
@@ -407,7 +407,7 @@ public class MagicianEncounterTests
             encounter.Begin();
             Assert.IsTrue(MagicianEncounter.IsOpen);
             RunUntil(MagicianEncounter.Phase.Waiting);
-            Assert.AreEqual(StoryScript.MagicianWaiting[0].Text, encounter.CurrentLine);
+            Assert.AreEqual(StoryScript.PantherWaiting[0].Text, encounter.CurrentLine);
             Advance();
             RunUntil(MagicianEncounter.Phase.Idle);
             Assert.IsFalse(MagicianEncounter.IsOpen);
@@ -486,7 +486,7 @@ public class MagicianEncounterTests
         RunUntil(MagicianEncounter.Phase.Idle);
         encounter.Begin();
         RunUntil(MagicianEncounter.Phase.Waiting);
-        Assert.AreEqual(StoryScript.MagicianMeeting[0].Text, encounter.CurrentLine, "The meeting replays.");
+        Assert.AreEqual(StoryScript.PantherMeeting[0].Text, encounter.CurrentLine, "The meeting replays.");
         ReadThrough();
         Assert.IsTrue(encounter.HasRequestedWand);
     }

@@ -2,7 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Central inventory for the player: a fixed number of slots filled in pickup order.
-// Gameplay code adds items through TryAdd; UI code reads slots with GetItem.
+// Gameplay code adds items through TryAdd; UI code reads slots with GetItem and asks
+// IsInUse which item the player is holding/using (InventoryHUD keeps that slot open and lit).
 public class InventorySystem : MonoBehaviour
 {
     public static InventorySystem instance;
@@ -92,6 +93,23 @@ public class InventorySystem : MonoBehaviour
     {
         for (int i = 0; i < itemCount; i++)
             if (items[i] == itemName) return true;
+        return false;
+    }
+
+    // An item the player is using right now: the lantern held up, or the clue letter's map held
+    // in the corner. The HUD keeps its slot out of the backpack and lit until it is put away.
+    public static bool IsInUse(string itemName)
+    {
+        if (string.IsNullOrEmpty(itemName)) return false;
+        if (PlayerLantern.Current != null && PlayerLantern.Current.Equipped && PlayerLantern.Handles(itemName)) return true;
+        return ClueMinigame.Current != null && ClueMinigame.Current.IsHeld && ClueMinigame.Current.Handles(itemName);
+    }
+
+    // True while any carried item is in use.
+    public bool AnyInUse()
+    {
+        for (int i = 0; i < itemCount; i++)
+            if (IsInUse(items[i])) return true;
         return false;
     }
 

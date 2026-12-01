@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-public enum Speaker { None, Player, Orca, AlCachud, Iguana, Magician, Panther, Antelope }
+public enum Speaker { None, Player, Orca, AlCachud, Iguana, Magician, Panther, Antelope, Villain }
 
 // One line of a conversation. AsksName stops after the line for the player to type their name.
 public readonly struct DialogueLine
@@ -100,6 +100,7 @@ public static class DialoguePortraits
         {
             case Speaker.Player: return StoryDirector.PlayerName.ToUpperInvariant();
             case Speaker.AlCachud: return "AL CACHUD";
+            case Speaker.Villain: return "???";
             case Speaker.None: return "";
             default: return speaker.ToString().ToUpperInvariant();
         }

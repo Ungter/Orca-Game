@@ -1,7 +1,9 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// The opening boat becomes a two-way ferry once the player has jumped onto the main dock.
+// The opening boat becomes a two-way ferry once the player has jumped onto the main dock. It
+// answers once the Orca statue's anagram is solved (its riddle points to the lighthouse; DockGuide
+// shows the way back here). Each landing tells StoryDirector, which brings Orca across too.
 [DefaultExecutionOrder(-50)]
 public sealed class LighthouseFerry : MonoBehaviour, IInteractable
 {
@@ -277,6 +279,8 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
         }
         CurrentPhase = Phase.Moored;
         active = null;
+        // Orca crosses too; on the lighthouse island the stranger may be waiting (StoryDirector).
+        if (!cancelled) StoryDirector.OnFerryLanded(landing, AtLighthouse ? Vector3.right : mainBoatRotation * Vector3.forward, AtLighthouse);
     }
 
     // The prompt at the landing. The crossing itself has no words on screen (ESC still cancels it).

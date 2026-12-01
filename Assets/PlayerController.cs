@@ -5,7 +5,8 @@ using UnityEngine.InputSystem;
 public class PlayerController : MonoBehaviour
 {
     [SerializeField] private float moveSpeed = 5f;
-    [SerializeField] private float jumpSpeed = 10f;
+    [Tooltip("Take-off speed before JumpHeightBoost; the jump peaks (speed * sqrt(boost))^2 / -2g up.")]
+    [SerializeField] private float jumpSpeed = 6f;
     [SerializeField] private float gravity = -9.81f;
 
     [Header("Sprites")]
@@ -54,6 +55,13 @@ public class PlayerController : MonoBehaviour
     private bool debugFly;
     private bool controllerWasEnabledBeforeFly;
     private const float DebugSpeedMultiplier = 5f;
+    // The jump peaks this many times as high as jumpSpeed alone would carry it (the scene's
+    // jumpSpeed of 6 alone tops out about 1.8 m up; boosted, about 3.3 m).
+    public const float JumpHeightBoost = 1.8f;
+    // The way the player last walked, flat in the world; before any walk, the way the sprite
+    // faces (away from the camera or towards it). The clue letter's map points its marker this way.
+    private Vector3 facing;
+    private bool hasFacing;
     public bool DebugFlyEnabled => debugFly;
     // The standing front view, for the dialogue box's portrait.
     public Sprite FrontIdle => frontIdle;
@@ -62,6 +70,21 @@ public class PlayerController : MonoBehaviour
     public float SpeedMultiplier { get; set; } = 1f;
     // How fast the player walks right now (Orca keeps pace with it).
     public float WalkSpeed => moveSpeed * SpeedMultiplier;
+    // The speed a jump takes off at.
+    public float JumpTakeOffSpeed => jumpSpeed * Mathf.Sqrt(JumpHeightBoost);
+    // How high above its take-off a jump peaks.
+    public float JumpApexHeight => JumpTakeOffSpeed * JumpTakeOffSpeed / (-2f * Mathf.Min(gravity, -0.01f));
+    // Which way the player faces, flat and of unit length.
+    public Vector3 Facing => hasFacing ? facing : facingBack ? CameraForward() : -CameraForward();
+
+    // Turns the player to face a flat world direction (walks, scripted shots); ignored when zero.
+    public void Face(Vector3 worldDirection)
+    {
+        worldDirection.y = 0f;
+        if (worldDirection.sqrMagnitude < 0.0001f) return;
+        facing = worldDirection.normalized;
+        hasFacing = true;
+    }
 
     private void Awake()
     {
@@ -149,13 +172,15 @@ public class PlayerController : MonoBehaviour
 
         if (grounded && !jumpLocked && IsJumpPressed())
         {
-            verticalVelocity = jumpSpeed;
+            verticalVelocity = JumpTakeOffSpeed;
         }
 
         verticalVelocity += gravity * Time.deltaTime;
 
         Vector2 input = GetMovementInput();
-        Vector3 motion = (CameraRight() * input.x + CameraForward() * input.y) * (moveSpeed * SpeedMultiplier);
+        Vector3 heading = CameraRight() * input.x + CameraForward() * input.y;
+        Face(heading);
+        Vector3 motion = heading * (moveSpeed * SpeedMultiplier);
         motion.y = verticalVelocity;
 
         characterController.Move(motion * Time.deltaTime);
@@ -167,6 +192,7 @@ public class PlayerController : MonoBehaviour
     {
         Vector2 input = GetMovementInput();
         Vector3 motion = CameraRight() * input.x + CameraForward() * input.y;
+        Face(motion);
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null)
         {
@@ -199,7 +225,11 @@ public class PlayerController : MonoBehaviour
     }
 
     // Scripted shots: the player's back is to the camera until they next walk towards it.
-    public void FaceAway() => facingBack = true;
+    public void FaceAway()
+    {
+        facingBack = true;
+        Face(CameraForward());
+    }
 
     // A scripted walk uses the same sprites, lantern hand and shadow as normal movement,
     // but never reads input. The title owns the player until the camera has settled.
@@ -210,6 +240,7 @@ public class PlayerController : MonoBehaviour
         Vector2 input = new Vector2(Vector3.Dot(worldDirection, CameraRight()),
             Vector3.Dot(worldDirection, CameraForward()));
         if (Mathf.Abs(input.y) < 0.35f) input.y = 0f;
+        Face(worldDirection);
         AnimateSprite(input, deltaTime);
         FitShadow();
     }
