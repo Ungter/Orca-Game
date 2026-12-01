@@ -3,7 +3,7 @@ using UnityEngine;
 
 // Central inventory for the player: a fixed number of slots filled in pickup order.
 // Gameplay code adds items through TryAdd; UI code reads slots with GetItem and asks
-// IsInUse which item the player is holding/using (InventoryHUD keeps that slot open and lit).
+// IsInUse which item the player is holding/using (InventoryHUD keeps the bar open).
 public class InventorySystem : MonoBehaviour
 {
     public static InventorySystem instance;

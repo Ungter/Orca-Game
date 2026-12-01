@@ -6,8 +6,7 @@ using UnityEngine.InputSystem;
 // of it. Tab, I, clicking the backpack, a slot's number key or picking something up opens it, and
 // it folds back into the backpack a few seconds after the last interaction - unless an item is in
 // use (the lantern held up, the clue letter's map held: InventorySystem.IsInUse). Then it stays
-// out and that slot is lifted with a pulsing bright rim until the item is put away, when it folds
-// away again. Hidden on the title screen, while inspecting an item and during conversations,
+// out, its slots drawn like any other, until the item is put away, when it folds away again. Hidden on the title screen, while inspecting an item and during conversations,
 // encounters and cutscenes (Interactables.Busy). Art lives in InventoryPixelArt; text uses PixelFont.
 [RequireComponent(typeof(InventorySystem), typeof(InventoryInspection))]
 public class InventoryHUD : MonoBehaviour
@@ -22,7 +21,7 @@ public class InventoryHUD : MonoBehaviour
 
     // Seconds after the last interaction before the slots fold back into the backpack.
     private const float CollapseDelay = 4f;
-    // Seconds the slots stay out after an item is put away, so its rim is seen going out.
+    // Seconds the slots stay out after an item is put away.
     private const float PutAwayDelay = 0.8f;
     // Seconds for the slots to slide all the way out of (or back into) the backpack.
     private const float SlideDuration = 0.3f;
@@ -30,10 +29,6 @@ public class InventoryHUD : MonoBehaviour
     private const float SlideStagger = 0.18f;
     // Art pixels between the backpack and the first slot.
     private const int BackpackGap = 3;
-    // Art pixels the in-use slot is lifted above the others.
-    private const int InUseLift = 2;
-    // Radians per second of the in-use rim's pulse.
-    private const float GlowPulseSpeed = 5f;
 
     // Layout in art pixels.
     private const int SlotWidth = 32;
@@ -50,7 +45,6 @@ public class InventoryHUD : MonoBehaviour
     private static readonly Color Parchment = new Color32(233, 214, 168, 255);
     private static readonly Color ParchmentDim = new Color32(200, 168, 114, 255);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
-    private static readonly Color Glow = new Color32(255, 244, 200, 255);
     private static readonly Color Blood = new Color32(196, 52, 40, 255);
     private static readonly Color Outline = new Color32(26, 15, 10, 220);
 
@@ -294,7 +288,6 @@ public class InventoryHUD : MonoBehaviour
     private void DrawSlots(float tucked, float alpha)
     {
         int top = BannerHeight + RowGap;
-        float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * GlowPulseSpeed);
         for (int i = 0; i < inventory.SlotCount(); i++)
         {
             float out01 = SlotProgress(i);
@@ -302,18 +295,9 @@ public class InventoryHUD : MonoBehaviour
             int x = Mathf.RoundToInt(Mathf.Lerp(tucked, i * (SlotWidth + SlotGap), out01));
             bool occupied = i < inventory.ItemCount();
             string item = occupied ? inventory.GetItem(i) : null;
-            bool inUse = occupied && InventorySystem.IsInUse(item);
-            int y = top - (inUse ? Mathf.RoundToInt(InUseLift * out01) : 0);
+            int y = top;
             float a = alpha * out01;
             var frame = new Rect(x, y, SlotWidth, SlotHeight);
-
-            if (inUse)
-            {
-                // A bright, pulsing halo round the frame of the item being used.
-                DrawRing(frame, 1, Glow, a * pulse);
-                DrawRing(frame, 2, Gold, a * pulse * 0.6f);
-                DrawRing(frame, 3, Gold, a * pulse * 0.25f);
-            }
 
             GUI.color = new Color(1f, 1f, 1f, a);
             (occupied ? slotFilledStyle : slotStyle).Draw(frame, false, false, false, false);
@@ -321,32 +305,15 @@ public class InventoryHUD : MonoBehaviour
             // The well inside the frame, one pixel in from its shadowed edge.
             var well = new Rect(x + InventoryPixelArt.SlotBorder.left + 1, y + InventoryPixelArt.SlotBorder.top + 1,
                 SlotWidth - InventoryPixelArt.SlotBorder.horizontal - 2, SlotHeight - InventoryPixelArt.SlotBorder.vertical - 2);
-            if (inUse)
-            {
-                // And a solid gold rim round its well.
-                DrawRing(well, 1, Gold, a);
-                GUI.color = new Color(1f, 1f, 1f, a);
-            }
             if (occupied)
             {
                 DrawIcon(well, inventory.GetSprite(i));
-                DrawName(x, top + SlotHeight + NameGap, item, inUse ? Gold : Parchment);
+                DrawName(x, top + SlotHeight + NameGap, item, Parchment);
             }
 
             Color number = occupied ? Gold : new Color(ParchmentDim.r, ParchmentDim.g, ParchmentDim.b, 0.55f);
             PixelFont.Draw(well.x, well.y, (i + 1).ToString(), number, Outline);
         }
-    }
-
-    // A one-pixel ring `distance` pixels outside a rect, its corners cut so it reads round.
-    private static void DrawRing(Rect inner, int distance, Color color, float alpha)
-    {
-        var r = new Rect(inner.x - distance, inner.y - distance, inner.width + distance * 2, inner.height + distance * 2);
-        GUI.color = new Color(color.r, color.g, color.b, alpha);
-        GUI.DrawTexture(new Rect(r.x + 1, r.y, r.width - 2, 1), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(r.x + 1, r.yMax - 1, r.width - 2, 1), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(r.x, r.y + 1, 1, r.height - 2), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(r.xMax - 1, r.y + 1, 1, r.height - 2), Texture2D.whiteTexture);
     }
 
     private void DrawBackpack(Rect target)

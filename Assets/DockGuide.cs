@@ -1,8 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Makes the way to the lighthouse obvious once the Orca statue's riddle is read: a banner at the
-// top of the screen (GO BACK TO THE DOCK, TAKE THE BOAT TO THE LIGHTHOUSE), a column of light rising
+// Makes the way to the lighthouse obvious once the Orca statue's riddle is read: a column of light rising
 // from the main island's landing (the Door Beacon shader) with a marker and distance over it, or
 // an arrow at the screen's edge pointing the way while it is off screen. Over on the lighthouse
 // island it points the player up the lighthouse instead, until the final game starts. It stays
@@ -20,7 +19,6 @@ public class DockGuide : MonoBehaviour
     private const string ShaderPath = "DoorBeacon/DoorBeacon";
 
     private static readonly Color Frame = new Color32(26, 15, 10, 235);
-    private static readonly Color Panel = new Color32(52, 34, 22, 225);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
     private static readonly Color Paper = new Color32(233, 214, 168, 255);
     private static readonly Color Shadow = new Color32(26, 15, 10, 230);
@@ -126,27 +124,8 @@ public class DockGuide : MonoBehaviour
         int depth = GUI.depth;
         GUI.depth = -400;
         float a = Opacity * Opacity * (3f - 2f * Opacity);
-        float scale = InteractPrompt.UIScale();
-        DrawBanner(Current == Goal.Dock ? "GO BACK TO THE DOCK" : "CLIMB THE LIGHTHOUSE",
-            Current == Goal.Dock ? "TAKE THE BOAT TO THE LIGHTHOUSE" : "PRESS [E] AT THE FOOT OF ITS STAIRS", scale, a);
-        DrawMarker(scale, a);
+        DrawMarker(InteractPrompt.UIScale(), a);
         GUI.depth = depth;
-    }
-
-    private static void DrawBanner(string title, string detail, float scale, float a)
-    {
-        int big = Mathf.Max(2, Mathf.RoundToInt(3f * scale));
-        int small = Mathf.Max(1, Mathf.RoundToInt(2f * scale));
-        float width = Mathf.Max(PixelFont.Measure(title) * big, PixelFont.Measure(detail) * small) + 16f * small;
-        float height = (PixelFont.CapHeight * big) + (PixelFont.CapHeight * small) + 14f * small;
-        var box = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(18f * scale), Mathf.Round(width), Mathf.Round(height));
-        Fill(box, Fade(Frame, a));
-        Fill(new Rect(box.x + small, box.y + small, box.width - small * 2f, box.height - small * 2f), Fade(Gold, a));
-        Fill(new Rect(box.x + small * 2f, box.y + small * 2f, box.width - small * 4f, box.height - small * 4f), Fade(Panel, a));
-        float y = box.y + 5f * small;
-        PixelFont.Draw(new Vector2(box.center.x - PixelFont.Measure(title) * big * 0.5f, y), title, big, Fade(Gold, a), Fade(Shadow, a));
-        y += PixelFont.CapHeight * big + 4f * small;
-        PixelFont.Draw(new Vector2(box.center.x - PixelFont.Measure(detail) * small * 0.5f, y), detail, small, Fade(Paper, a), Fade(Shadow, a));
     }
 
     // Over the goal while it is on screen (with how far it is); else an arrow at the screen's

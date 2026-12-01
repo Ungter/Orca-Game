@@ -10,6 +10,11 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
     public enum Phase { Moored, Boarding, Sailing, Landing }
     private static LighthouseFerry active;
     public static bool IsSailing => active != null;
+    // The ferry mid-crossing (boarding to landing) and its boat: Orca travels beside it (OrcaSpirit).
+    public static LighthouseFerry Crossing => active;
+    public static Transform CrossingBoat => active != null ? active.transform : null;
+    // How far beside the boat's centre line Orca keeps, clear of the hull.
+    public float EscortDistance => (Fit != null ? Fit.Beam * 0.5f : 1f) + 1.6f;
     public Phase CurrentPhase { get; private set; }
     public bool AtLighthouse { get; private set; }
     public bool IsReady => lighthouse != null && player != null;

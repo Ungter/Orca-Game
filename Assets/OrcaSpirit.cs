@@ -12,7 +12,9 @@ using UnityEngine.SceneManagement;
 // no headway for StuckTime, or finding himself well off the walkable ground, he hops back onto it.
 // Trailing, he keeps off the camera's side of the player; in conversations he stands beside the
 // player, and he is never drawn bigger on screen than he would be level with the player (nor
-// more than MaxScreenShare of it), fading if the lens comes right up to him.
+// more than MaxScreenShare of it), fading if the lens comes right up to him. On a ferry crossing
+// he never teleports: he glides beside the boat (StepEscort) and, after landing or a cancel,
+// glides back to the player's side (rejoining) instead of snapping.
 [DisallowMultipleComponent]
 public class OrcaSpirit : MonoBehaviour
 {
@@ -26,6 +28,11 @@ public class OrcaSpirit : MonoBehaviour
     private const float FollowDistance = 2.2f;
     private const float FollowSmoothTime = 0.3f;
     private const float TeleportDistance = 30f;
+    // Crossing by ferry he never teleports: he glides beside the boat in EscortGlide seconds (at
+    // least; no faster than EscortGlideSpeed m/s) and keeps its heading eased at EscortTurnRate.
+    private const float EscortGlide = 0.5f;
+    private const float EscortGlideSpeed = 25f;
+    private const float EscortTurnRate = 6f;
     private const float FrameTime = 0.5f;
     // Leading: this many times as fast as the player walks (PlayerController.WalkSpeed), so he
     // stays out in front; LeadSpeed without a PlayerController.
@@ -94,10 +101,22 @@ public class OrcaSpirit : MonoBehaviour
     private float scale = 1f;
     private float fade = 1f;
     private float shownGround = float.NaN;
+    private float stepDelta = 0.016f;
+    // Ferry escort: see StepEscort. Plain values only (a script reload must not lose them as arrays would).
+    private bool escorting;
+    private bool rejoining;
+    private float escortSide = 1f;
+    private float escortBlend;
+    private float escortDuration = EscortGlide;
+    private Vector3 escortFrom;
+    private Vector3 escortForward = Vector3.right;
 
     public Mode CurrentMode { get; private set; }
     public Vector3 Anchor => anchor;
     public Vector3 Goal => goal;
+    // Travelling beside the ferry's boat, or gliding back to the player after the crossing.
+    public bool IsEscorting => escorting;
+    public bool IsRejoining => rejoining;
     // Leading, but stopped until the player catches up.
     public bool IsWaitingForPlayer { get; private set; }
     // Leading, and at the destination.
@@ -157,6 +176,8 @@ public class OrcaSpirit : MonoBehaviour
     public void WaitAt(Vector3 at)
     {
         gameObject.SetActive(true);
+        escorting = false;
+        rejoining = false;
         anchor = at;
         velocity = Vector3.zero;
         CurrentMode = Mode.Waiting;
@@ -189,9 +210,12 @@ public class OrcaSpirit : MonoBehaviour
 
     public void Vanish() => CurrentMode = Mode.Vanishing;
 
-    private void Update()
+    private void Update() => Step(Time.deltaTime);
+
+    // One frame of his life. Public so tests can drive it.
+    public void Step(float dt)
     {
-        float dt = Time.deltaTime;
+        stepDelta = dt;
         time += dt;
         if (player == null) player = Interactables.FindPlayer();
         alpha = Mathf.MoveTowards(alpha, CurrentMode == Mode.Vanishing ? 0f : 1f, dt / 0.8f);
@@ -203,14 +227,65 @@ public class OrcaSpirit : MonoBehaviour
 
         if (player != null)
         {
-            if (CurrentMode == Mode.Leading) StepLead(dt);
-            if (CurrentMode == Mode.Following) StepFollow(dt);
-            else if (Interactables.Busy) StepAside(dt);
-            else steppingAside = false;
+            // On a ferry crossing he travels beside the boat instead of following (and never teleports).
+            Transform boat = LighthouseFerry.CrossingBoat;
+            if (boat != null && (escorting || CurrentMode == Mode.Following || CurrentMode == Mode.Leading))
+                StepEscort(boat, dt);
+            else
+            {
+                if (escorting) EndEscort();
+                if (CurrentMode == Mode.Leading) StepLead(dt);
+                if (CurrentMode == Mode.Following) StepFollow(dt);
+                else if (Interactables.Busy) StepAside(dt);
+                else steppingAside = false;
+            }
         }
         float ground = Place(false);
         // Leading over hills, the anchor rides the ground so the next ray still finds it.
         if (CurrentMode == Mode.Leading) anchor.y = ground;
+    }
+
+    // Crossing by ferry: glides (EscortGlide, longer from far off) to a slot beside the boat, then
+    // keeps it, its side fixed and its heading eased so the boat's turns and its snap to the dock
+    // never swing him.
+    private void StepEscort(Transform boat, float dt)
+    {
+        Vector3 forward = Flat(boat.forward);
+        forward = forward.sqrMagnitude > 0.0001f ? forward.normalized : Vector3.right;
+        if (!escorting)
+        {
+            escorting = true;
+            rejoining = false;
+            steppingAside = false;
+            IsWaitingForPlayer = false;
+            escortFrom = anchor;
+            escortBlend = 0f;
+            escortForward = forward;
+            Vector3 off = Flat(anchor - boat.position);
+            escortSide = Vector3.Dot(off, Vector3.Cross(Vector3.up, forward)) < 0f ? -1f : 1f;
+            escortDuration = Mathf.Max(EscortGlide, off.magnitude / EscortGlideSpeed);
+        }
+        escortForward = Vector3.Slerp(escortForward, forward, 1f - Mathf.Exp(-EscortTurnRate * dt)).normalized;
+        Vector3 right = Vector3.Cross(Vector3.up, escortForward);
+        LighthouseFerry ferry = LighthouseFerry.Crossing;
+        float beside = ferry != null ? ferry.EscortDistance : FollowDistance + 1f;
+        Vector3 slot = boat.position + right * (escortSide * beside) + escortForward * (beside * 0.3f);
+        escortBlend = Mathf.MoveTowards(escortBlend, 1f, dt / escortDuration);
+        float eased = escortBlend * escortBlend * (3f - 2f * escortBlend);
+        Vector3 before = anchor;
+        anchor = Vector3.Lerp(escortFrom, slot, eased);
+        velocity = dt > 0f ? (anchor - before) / dt : Vector3.zero;
+        Face(anchor - before);
+    }
+
+    // The crossing is over (landed, cancelled or the boat gone): he carries on following from where
+    // he is, gliding to the player's side rather than snapping if the crossing left him far off.
+    public void EndEscort()
+    {
+        if (!escorting) return;
+        escorting = false;
+        rejoining = true;
+        if (CurrentMode == Mode.Leading) CurrentMode = Mode.Following;
     }
 
     // Trailing the player: FollowDistance from them on the side he is on, but never hanging
@@ -219,7 +294,8 @@ public class OrcaSpirit : MonoBehaviour
     {
         Vector3 away = Flat(anchor - player.position);
         Camera view = Camera.main;
-        if (away.magnitude > TeleportDistance)
+        if (rejoining && away.magnitude < FollowDistance * 3f) rejoining = false;
+        if (!rejoining && away.magnitude > TeleportDistance)
         {
             Vector3 behind = view != null ? -Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized : Vector3.back;
             anchor = player.position + behind * FollowDistance;
@@ -236,7 +312,9 @@ public class OrcaSpirit : MonoBehaviour
                 target = BesideSpot(view);
         }
         Vector3 before = anchor;
-        anchor = Vector3.SmoothDamp(anchor, target, ref velocity, FollowSmoothTime, Pace() * CatchUpPace, dt);
+        float maxSpeed = Pace() * CatchUpPace;
+        if (rejoining) maxSpeed = Mathf.Max(maxSpeed, away.magnitude * 0.5f);
+        anchor = Vector3.SmoothDamp(anchor, target, ref velocity, FollowSmoothTime, maxSpeed, dt);
         Face(anchor - before);
     }
 
@@ -506,16 +584,18 @@ public class OrcaSpirit : MonoBehaviour
     {
         // The highest surface no more than a metre over the anchor: the ground, not a roof or a tree.
         float ground = float.NegativeInfinity;
-        foreach (RaycastHit hit in Physics.RaycastAll(anchor + Vector3.up * 3f, Vector3.down, 12f,
-                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-        {
-            if (player != null && hit.collider.transform.IsChildOf(player)) continue;
-            if (hit.collider.transform.IsChildOf(transform)) continue;
-            if (hit.point.y <= anchor.y + 1f && hit.point.y > ground) ground = hit.point.y;
-        }
+        // Beside the boat the anchor already rides the water; the seabed below is not his ground.
+        if (!escorting)
+            foreach (RaycastHit hit in Physics.RaycastAll(anchor + Vector3.up * 3f, Vector3.down, 12f,
+                         Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (player != null && hit.collider.transform.IsChildOf(player)) continue;
+                if (hit.collider.transform.IsChildOf(transform)) continue;
+                if (hit.point.y <= anchor.y + 1f && hit.point.y > ground) ground = hit.point.y;
+            }
         if (float.IsNegativeInfinity(ground)) ground = anchor.y;
         if (snap || float.IsNaN(shownGround) || Mathf.Abs(ground - shownGround) > 3f) shownGround = ground;
-        else shownGround = Mathf.MoveTowards(shownGround, ground, GroundRate * Time.deltaTime);
+        else shownGround = Mathf.MoveTowards(shownGround, ground, GroundRate * stepDelta);
         transform.position = new Vector3(anchor.x, shownGround + Hover * scale + Mathf.Sin(time * 2.2f) * 0.12f, anchor.z);
         return ground;
     }

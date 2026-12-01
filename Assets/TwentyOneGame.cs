@@ -10,18 +10,14 @@ public class TwentyOneGame : MonoBehaviour
     // (StoryScript.AntelopeBeaten, which may stop on a choice); his last line, about the LOSS in the
     // AIR, puts LOSS and AIR in the bag.
     // Hint: losses count up across retries (and visits) in a session. Trying again after the
-    // first loss, Orca whispers the strategy (OrcaHint: multiples of four counted back from the last tile,
-    // the board's safe stops, which the orca tiles mark). From the third try on the orca tiles ahead glow (GlowsOrcaTiles,
-    // drawn by TwentyOneTable) and Orca says GlowLine the first time they do. Both play in the
-    // shared dialogue box before he asks to go second again.
+    // first loss, Orca whispers the strategy (OrcaHintFor: the board's own safe stops, every fourth
+    // tile counted back from the last one, which the orca tiles mark). From the third try on the
+    // orca tiles ahead glow (GlowsOrcaTiles, drawn by TwentyOneTable) and Orca says GlowLine the
+    // first time they do. Both play in the shared dialogue box before he asks to go second again.
     public enum Phase { Closed, ChoosingOrder, Rules, PlayerRolling, OpponentRolling, Throwing, TakingTiles, Lost, Talking, Hint }
     public const int HintAfterLosses = 1;
     public const int GlowAfterLosses = 2;
-    public static readonly DialogueLine[] OrcaHint =
-    {
-        DialogueLine.Say(Speaker.Orca, "Psst, {NAME}... I've watched him play for years. It's all about multiples of four."),
-        DialogueLine.Say(Speaker.Orca, "Count back from the last tile in fours, and end every turn on one of those tiles. The orca tiles mark them!"),
-    };
+    private bool dealtNext;
     public static readonly DialogueLine[] GlowLine =
     {
         DialogueLine.Say(Speaker.Orca, "I'll light the way: step on the glowing tiles."),
@@ -231,7 +227,8 @@ public class TwentyOneGame : MonoBehaviour
         var lines = new List<DialogueLine>();
         if (Losses >= HintAfterLosses && !HintGiven)
         {
-            lines.AddRange(OrcaHint);
+            DealNext();
+            lines.AddRange(OrcaHintFor(Match));
             HintGiven = true;
         }
         if (GlowsOrcaTiles && !GlowAnnounced)
@@ -252,11 +249,34 @@ public class TwentyOneGame : MonoBehaviour
     // He always asks to go second, but his casual opening can give away the advantage.
     private void ChooseAgain()
     {
-        Match = new TwentyOneMatch(NextLimit(dealtLimit));
-        dealtLimit = Match.Limit;
+        if (!dealtNext) DealNext();
+        dealtNext = false;
         SelectedOrder = 0;
         Face = 1;
         SetPhase(Phase.ChoosingOrder);
+    }
+
+    // The next board is dealt before Orca whispers, so his hint names this board's stopping tiles.
+    private void DealNext()
+    {
+        Match = new TwentyOneMatch(NextLimit(dealtLimit));
+        dealtLimit = Match.Limit;
+        dealtNext = true;
+    }
+
+    // Orca's strategy hint, built from the board: the actual winning stops in ascending order.
+    public static DialogueLine[] OrcaHintFor(TwentyOneMatch match)
+    {
+        var tiles = new List<int>();
+        for (int tile = 1; tile < match.Limit; tile++) if (match.IsOptimalStoppingTile(tile)) tiles.Add(tile);
+        string list = tiles.Count > 1
+            ? string.Join(", ", tiles.GetRange(0, tiles.Count - 1)) + " or " + tiles[tiles.Count - 1]
+            : string.Join(", ", tiles);
+        return new[]
+        {
+            DialogueLine.Say(Speaker.Orca, "Psst, {NAME}... I've watched him play for years. It's all about counting in fours."),
+            DialogueLine.Say(Speaker.Orca, "End every turn on " + list + ". The orca tiles mark them!"),
+        };
     }
 
     // Any last tile from 20 to 30 except the previous one (0 for none).

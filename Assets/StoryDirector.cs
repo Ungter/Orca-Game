@@ -208,7 +208,14 @@ public class StoryDirector : MonoBehaviour
         inland.y = 0f;
         inland = inland.sqrMagnitude > 0.01f ? inland.normalized : Vector3.forward;
         Vector3 side = Vector3.Cross(Vector3.up, inland);
-        if (following) story.BringOrca(landing + inland * 2f + side * 1.2f);
+        // Orca who travelled beside the boat just carries on following from where he is (no snap);
+        // one who did not come along (waiting somewhere, or not made yet) is brought across.
+        if (following && story.orca != null && story.orca.IsEscorting)
+        {
+            story.orca.EndEscort();
+            story.orca.Follow();
+        }
+        else if (following) story.BringOrca(landing + inland * 2f + side * 1.2f);
         if (atLighthouse && story.HasReadRiddle && !story.HasConfronted) story.Confront(landing, inland);
     }
 
@@ -317,6 +324,8 @@ public class StoryDirector : MonoBehaviour
     private void Guide()
     {
         if (!following || orca == null || orca.CurrentMode == OrcaSpirit.Mode.Vanishing) return;
+        // Crossing by ferry (and gliding back afterwards) he is beside the boat, not leading or following.
+        if (orca.IsEscorting || orca.IsRejoining || LighthouseFerry.IsSailing) return;
         if (Time.unscaledTime < nextGuide) return;
         nextGuide = Time.unscaledTime + 0.5f;
         if (!ExploringAlone && TryGetDestination(out Vector3 goal)) orca.Lead(goal);

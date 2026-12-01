@@ -27,6 +27,7 @@ Each section names the files involved, so you can jump straight to the code.
 - [21. Island terrain, rock shore and foliage](#21-island-terrain-rock-shore-and-foliage) - `Editor/IslandTerrain.cs`, `Editor/IslandScenery.cs`
 - [22. The story, the dialogue box and Orca](#22-the-story-the-dialogue-box-and-orca) - `Dialogue.cs`, `StoryDirector.cs`, `OrcaSpirit.cs`, `WandSpell.cs`
 - [23. Wind: falling leaves, flying petals, swaying plants](#23-wind-falling-leaves-flying-petals-swaying-plants) - `IslandWind.cs`
+- [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -170,6 +171,9 @@ The panel origin is rounded to whole screen pixels first.
 Per frame, in order: banner + title (`PixelFont`), slot frames, the item's own sprite fitted
 into the well (`DrawTextureWithTexCoords` with the sprite's texture rect), gold slot number,
 item name wrapped to two lines under the slot. Fading is just `GUI.color.a`.
+
+A selected item (`InventorySystem.IsInUse`: the lantern held up, the clue letter held) draws
+exactly like any other slot: no lift, no gold rim, no light-yellow halo. It only keeps the bar open.
 
 ---
 
@@ -1526,6 +1530,18 @@ from the island's edge down into the sea, all the way round (about 1 km).
   that way (up and down on this grid) it zigzags between the two either side, held to the line it
   started on, which is kept in world space. A key pressed while a strike or the villain's hop
   plays is made once aiming resumes instead of being dropped.
+- **No objective banner:** the gold "GO BACK TO THE DOCK / CLIMB THE LIGHTHOUSE" box that
+  `DockGuide` drew at the top of the screen once the anagram was solved is gone; its in-world
+  beam, distance marker and edge arrow still point the way.
+- **Orca on the ferry** (`OrcaSpirit.StepEscort`): while `LighthouseFerry.Crossing` he no longer
+  follows (and teleports after the boat once 30 m behind). He glides over at least 0.5 s to a slot
+  beside the boat (`EscortDistance`: half its beam + 1.6 m), keeps the side he started on and
+  rides along with its eased heading. On landing or cancel (`EndEscort`) he rejoins the player by
+  gliding (no teleport while `rejoining`), and `OnFerryLanded` no longer recreates him.
+- **The 21 hint names the real tiles** (`TwentyOneGame.OrcaHintFor`): the last tile is random
+  (20-30), so after the first loss Orca lists that board's own winning stops from
+  `TwentyOneMatch.IsOptimalStoppingTile`, e.g. "4, 8, 12, 16 or 20" for 21, "2, 6, 10, 14, 18 or
+  22" for 23. The next board is dealt before the hint, so it names the board about to be played.
 
 ---
 
@@ -1556,6 +1572,38 @@ from the island's edge down into the sea, all the way round (about 1 km).
   `along^1.5`), a flower's petals sit on its stem's tip (weight 1), and everything else (bushes,
   boulders) stays put. Tips lean downwind by up to 0.22 m in a full gust, dip a little as they
   bend, and flutter a few centimetres out of step with their neighbours.
+
+---
+
+## 24. The lighthouse's final game: spirits and lightning
+
+**Files:** `Assets/LighthouseMouseTrap.cs`, `Assets/MouseTrapLightning.cs` (replaced
+`MouseTrapMissile.cs`), `Assets/Resources/DoorBeacon/DoorBeacon.shader` (reused for the beacon)
+
+- **Charging:** Space/E locks the aimed hex in. The three ghost heads bottom-left (Orca, Panther,
+  Iguana: `LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`; Antelope's portrait is a
+  tile, not a ghost head) hover in a faint halo and charge over `ChargeTime` (0.9 s), each
+  starting 20% of the charge after the one before: they lift 4 art pixels, tremble, and brighten
+  up to 2x as their three-ring pixel halo grows, while white motes rise off them. `Graphics.DrawTexture`'s neutral colour is 0.5, so 1.0 doubles the art's
+  brightness without a second texture. The lit hex and the aim beam glow brighter with the charge.
+- **The bolt** (`MouseTrapLightning.Strike`): an upright quad standing on the hex's top, turned to
+  the camera about the vertical, 0.65x the camera's distance tall so it runs off the top of the
+  picture. Its 40x160 point-filtered texture is drawn in code for every strike: a jagged trunk
+  (thicker low down) and 2-3 thinner forks, each pixel banded white, cyan, blue or violet by its
+  distance to the nearest stroke, the top sixth fading out in steps. Three shapes flicker for
+  0.24 s, then it fades over 0.3 s.
+- **The burst:** a cold point light flashing with the bolt, and Unity ParticleSystems sized to
+  the hex that all fade within about 1.5 s: stretched pixel sparks thrown out and falling, white arcs crackling over
+  the hex for 0.3 s, chunky embers shrinking away and a soft dust puff. The view shakes and the
+  hex sinks at that moment; the spirits flash and settle.
+- **The villain's beacon:** a red column of light (the door beacon's shader, pushed `MouseSize`
+  away from the camera so his sprite draws in front of it) and a pulsing red point light, at his
+  feet through every hop and his escape.
+- **A clean screen:** no sponsor box, no "TRAP THE STRANGER..." goal line and no "HE HASN'T SEEN
+  YOU YET" counter (the three free strikes, `HeadStartTurns`, are still there); only the controls
+  line up top. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
+  `ClueMinigame`'s `BeginBoard`/`SetBoard`/`EndBoard` are gone), so `EaglePose` fits the
+  island in the whole picture, in the middle.
 
 ---
 

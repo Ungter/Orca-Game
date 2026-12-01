@@ -51,11 +51,12 @@ public class MouseTrapWorldTests
         if (!headStart) trap.Board.HeadStart = 0;
     }
 
-    // Ticks until the strike's missile is down (and the game has seen it land).
+    // Ticks until the spirits have charged and the lightning has struck (and the game has seen it).
     private void RunUntilImpact()
     {
-        for (int i = 0; i < 60 && trap.Missiles.Flying; i++) trap.Tick(0.05f);
-        Assert.IsTrue(trap.Missiles.Landed, "The missile is down.");
+        int before = trap.Lightning.Strikes;
+        for (int i = 0; i < 60 && trap.Lightning.Strikes == before; i++) trap.Tick(0.05f);
+        Assert.AreEqual(before + 1, trap.Lightning.Strikes, "The lightning has struck.");
         trap.Tick(0.05f);
     }
 
@@ -228,18 +229,32 @@ public class MouseTrapWorldTests
         Assert.IsTrue(trap.TryStrike());
         Assert.AreEqual(LighthouseMouseTrap.Phase.Striking, trap.CurrentPhase);
         trap.Tick(0.05f);
-        Assert.IsTrue(trap.Missiles.Flying, "A missile flies from the lantern onto the hex.");
-        Assert.IsNotNull(trap.Missiles.Missile);
-        Assert.Greater(trap.Missiles.PointOnArc(0.5f).y, Vector3.Lerp(trap.LanternPosition, trap.Island.Top(target), 0.5f).y + 20f, "In a high arc.");
-        Assert.IsFalse(trap.Island.IsSinking(target), "The hex waits for it.");
-        Assert.AreEqual(before, trap.Board.Mouse, "So does he.");
+        Assert.Greater(trap.Charge, 0f, "Locked in, the spirits start to charge.");
+        Assert.AreEqual(0, trap.Lightning.Strikes, "The lightning waits for them.");
+        Assert.IsFalse(trap.Island.IsSinking(target), "So does the hex.");
+        Assert.AreEqual(before, trap.Board.Mouse, "And so does he.");
+        float charged = trap.Charge;
+        trap.Tick(0.2f);
+        Assert.Greater(trap.Charge, charged, "They charge up.");
         RunUntilImpact();
-        Assert.IsNotNull(trap.Missiles.Flash, "It explodes in a flash.");
-        Assert.Greater(trap.Missiles.Shake, 0f, "The view shakes.");
+        Assert.IsTrue(trap.Lightning.Striking, "A bolt of lightning strikes the hex.");
+        Vector3 foot = trap.Lightning.Bolt.position, hexTop = trap.Island.Top(target);
+        Assert.AreEqual(hexTop.x, foot.x, 1e-3f);
+        Assert.AreEqual(hexTop.y, foot.y, 1e-3f);
+        Assert.AreEqual(hexTop.z, foot.z, 1e-3f);
+        Assert.Greater(trap.Lightning.Brightness, 0f);
+        Vector3 sky = view.WorldToViewportPoint(foot + Vector3.up * trap.Lightning.BoltHeight);
+        Assert.Greater(sky.z, 0f, "Its top is in front of the view...");
+        Assert.Greater(sky.y, 1f, "...off the top of the picture: it comes down out of the sky.");
+        Assert.IsNotNull(trap.Lightning.Flash, "It flashes.");
+        Assert.IsNotNull(trap.Lightning.Sparks, "Sparks fly.");
+        Assert.Greater(trap.Lightning.Shake, 0f, "The view shakes.");
+        Assert.AreEqual(0f, trap.Charge, "The spirits are spent.");
         Assert.IsTrue(trap.Island.IsSinking(target), "Then the hex goes.");
         Assert.AreEqual(LighthouseMouseTrap.Phase.Striking, trap.CurrentPhase, "He moves once it has dropped.");
-        Assert.IsTrue(trap.StrikeLight.enabled, "The impact flashes from the lantern.");
-        Assert.AreEqual(trap.LanternPosition, trap.StrikeLight.transform.position);
+        for (int i = 0; i < 14; i++) trap.Tick(0.05f);
+        Assert.IsFalse(trap.Lightning.Striking, "The bolt fades in a moment...");
+        Assert.IsNull(trap.Lightning.Flash, "...and so does its flash.");
         RunUntil(LighthouseMouseTrap.Phase.Aiming);
         Assert.IsTrue(trap.Board.IsSunk(target));
         Assert.AreEqual(1, Hex.Distance(before, trap.Board.Mouse), "He moved one hex.");
@@ -323,86 +338,59 @@ public class MouseTrapWorldTests
         AssertLit(to, 0.05f);
     }
 
-    // The clue letter from the alchemist's hunt comes up into the corner with the board on its map:
-    // turned to match the view from the lantern, showing the aimed hex, the sunk ones and the cube.
+    // No minimap: the island sits in the middle of the picture, the guardians' spirits wait in the
+    // corner with their ghost heads, and a red beacon stands over the villain wherever he goes.
     [Test]
-    public void TheClueLetterComesUpWithTheBoardOnItsMapInStepWithTheGame()
+    public void TheIslandIsCentredTheSpiritsAreReadyAndARedBeaconFollowsTheVillain()
     {
         Play();
-        ClueMinigame letter = trap.Letter;
-        Assert.IsNotNull(letter, "The player's clue letter is in the scene.");
-        Assert.IsTrue(letter.ShowingBoard, "Up in the corner with the board on it.");
-        Assert.IsNotNull(trap.LetterBoard);
-        ClueMapArt.Frame frame = letter.BoardFrame;
-        Assert.IsTrue(frame.Turned, "Turned round to match the view from the lantern.");
-        Assert.Greater(frame.ToLetter(trap.LanternPosition).y, frame.ToLetter(trap.Island.BoardBounds.center).y,
-            "The lighthouse's side of the island is at the bottom of the map, like the view.");
-
-        // Off the middle (where the cube is drawn when he stands there), well inside the rim.
-        Color32 Pixel(Hex hex, bool offMiddle = true)
+        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
+        Bounds b = trap.Island.BoardBounds;
+        float left = float.MaxValue, right = float.MinValue, bottom = float.MaxValue, top = float.MinValue;
+        for (int i = 0; i < 8; i++)
         {
-            Vector2 c = trap.Island.Grid.Centre(hex);
-            if (offMiddle) c = Vector2.Lerp(c, trap.Island.Grid.Corner(hex, 0), 0.6f);
-            Vector2 p = frame.ToLetter(new Vector3(c.x, 0f, c.y));
-            return trap.LetterBoard.Pixels[ClueMapArt.Index(Mathf.RoundToInt(p.x), Mathf.RoundToInt(p.y))];
+            var corner = new Vector3(i % 2 == 0 ? b.min.x : b.max.x, (i / 2) % 2 == 0 ? b.min.y : b.max.y, i / 4 == 0 ? b.min.z : b.max.z);
+            Vector3 at = view.WorldToViewportPoint(corner);
+            left = Mathf.Min(left, at.x);
+            right = Mathf.Max(right, at.x);
+            bottom = Mathf.Min(bottom, at.y);
+            top = Mathf.Max(top, at.y);
         }
-        bool Gold(Color32 c) => c.a > 100 && c.r > 200 && c.g > 140 && c.b < 140;
-        // How much of a hex's patch of the map is gold.
-        float GoldShare(Hex hex)
+        Assert.AreEqual(0.5f, (left + right) * 0.5f, 0.02f, "Centred across the picture.");
+        Assert.AreEqual(0.5f, (bottom + top) * 0.5f, 0.02f, "Centred up and down.");
+        AssertBoardInView();
+
+        Assert.AreEqual(3, LighthouseMouseTrap.Spirits.Length);
+        foreach (Speaker spirit in LighthouseMouseTrap.Spirits)
+            Assert.IsTrue(DialoguePortraits.Get(spirit).IsValid, spirit + "'s ghost head is there to draw.");
+
+        void AssertOverHim()
         {
-            int inside = 0, gold = 0;
-            RectInt area = ClueMapArt.MapArea;
-            for (int y = area.yMin; y < area.yMax; y++)
-                for (int x = area.xMin; x < area.xMax; x++)
-                {
-                    if (trap.LetterBoard.HexAt(x + 0.5f, y + 0.5f) != hex) continue;
-                    inside++;
-                    if (Gold(trap.LetterBoard.Pixels[ClueMapArt.Index(x, y)])) gold++;
-                }
-            return inside > 0 ? gold / (float)inside : 0f;
+            Vector3 at = trap.VillainBeacon.position, him = trap.Mouse.position;
+            Assert.AreEqual(him.x, at.x, 1e-3f, "The beacon stands on him.");
+            Assert.AreEqual(him.z, at.z, 1e-3f, "The beacon stands on him.");
+            Assert.AreEqual(him.y - LighthouseMouseTrap.MouseSize * 0.5f, at.y, 1e-3f, "At his feet.");
         }
-        bool Seawater(Color32 c) => c.a > 200 && c.b > c.r + 20;
-        bool Cube(Color32 c) => c.a == 255 && c.r > 150 && c.g < 80 && c.b < 80;
+        Assert.IsNotNull(trap.VillainBeacon);
+        Assert.IsTrue(trap.VillainBeacon.gameObject.activeInHierarchy);
+        Renderer column = trap.VillainBeacon.GetComponent<Renderer>();
+        Assert.IsNotNull(column, "A column of light.");
+        Color red = column.sharedMaterial.GetColor("_Color");
+        Assert.Greater(red.r, red.g * 4f, "Red.");
+        Assert.Greater(trap.BeaconLight.color.r, trap.BeaconLight.color.g * 4f, "A red glow round him.");
+        Assert.Greater(trap.BeaconLight.intensity, 0f);
+        AssertOverHim();
 
-        Assert.Greater(GoldShare(trap.Aim), 0.25f, "The aimed hex is gold on the map.");
-        Assert.IsTrue(Cube(Pixel(trap.Board.Mouse, false)), "The cube is where he stands.");
-        Assert.IsNotEmpty(trap.Board.Walls);
-        foreach (Hex wall in trap.Board.Walls)
-            if (wall != trap.Aim)
-                Assert.IsTrue(Seawater(Pixel(wall)), "The houses' hexes are filled in light blue like the sunk ones: " + wall);
-
-        // Pressing W moves the gold hex up the map, as it moves away in the view.
-        Hex before = trap.Aim;
-        float beforeY = frame.ToLetter(trap.Island.Grid.Centre(before, 0f)).y;
-        if (trap.MoveAim(Vector2Int.up))
-        {
-            trap.Tick(0.05f);
-            Assert.Less(frame.ToLetter(trap.Island.Grid.Centre(trap.Aim, 0f)).y, beforeY, "W is up on the map too.");
-            Assert.Greater(GoldShare(trap.Aim), 0.25f, "Now this hex is gold (even with the cube on it).");
-            Assert.Less(GoldShare(before), 0.05f, "The old aim is no longer gold.");
-        }
-
-        Hex target = OpenAwayFromMouse();
-        Assert.IsTrue(trap.AimAt(target));
-        Assert.IsTrue(trap.TryStrike());
-        RunUntil(LighthouseMouseTrap.Phase.Aiming);
-        Hex elsewhere = default;
-        foreach (Hex cell in trap.Board.Cells)
-            if (trap.Board.CanStrike(cell) && Hex.Distance(cell, target) > 2) { elsewhere = cell; break; }
-        Assert.IsTrue(trap.AimAt(elsewhere));
-        trap.Tick(0.05f);
-        Assert.IsTrue(Seawater(Pixel(target)), "A sunk hex is sea on the map.");
-        Assert.IsTrue(Cube(Pixel(trap.Board.Mouse, false)), "The cube moved with him.");
-
-        trap.Board.PlaceMouse(trap.Board.Mouse);
-        Hex shore = default;
-        foreach (Hex cell in trap.Board.Cells)
-            if (trap.Board.IsOpen(cell) && trap.Board.IsShore(cell) && cell != trap.Aim) { shore = cell; break; }
-        trap.Board.PlaceMouse(shore);
+        // He runs: it goes with him, hop and all.
+        Hex before = trap.Board.Mouse;
         Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
         Assert.IsTrue(trap.TryStrike());
-        RunUntil(LighthouseMouseTrap.Phase.Lost);
-        Assert.IsTrue(letter.ShowingBoard, "Still up when he gets away, ready for another go.");
+        RunUntil(LighthouseMouseTrap.Phase.MouseMoving);
+        trap.Tick(0.2f);
+        AssertOverHim();
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreNotEqual(before, trap.Board.Mouse);
+        AssertOverHim();
     }
 
     // After a strike the aim stays on the struck hex, and the beam keeps lighting that hex (now
@@ -582,7 +570,8 @@ public class MouseTrapWorldTests
         Assert.AreEqual(0, trap.Island.FallenPanels, "The fences stand again.");
         Assert.AreEqual(trap.Island.Surface(trap.Board.Mouse).y + LighthouseMouseTrap.MouseSize * 0.5f, trap.Mouse.position.y, 0.05f,
             "He stands on his hex again.");
-        Assert.IsFalse(trap.Missiles.Flying);
+        Assert.IsFalse(trap.Lightning.Striking, "No lightning left about.");
+        Assert.AreEqual(0, trap.Lightning.Strikes);
         Assert.IsTrue(trap.TryStrike(), "And the game goes on.");
     }
 
@@ -649,10 +638,11 @@ public class MouseTrapWorldTests
         trap.Board.PlaceMouse(trap.Board.Mouse);
         Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
         Assert.IsTrue(trap.TryStrike());
-        trap.Tick(0.05f);
+        RunUntilImpact();
         var made = new List<GameObject> { trap.Island.Root.gameObject, trap.Mouse.gameObject, trap.AimBeam.gameObject, trap.AimedLight.gameObject, trap.Sightline.View.gameObject,
-            trap.Missiles.Root.gameObject, trap.Missiles.Missile.gameObject };
+            trap.VillainBeacon.gameObject, trap.Lightning.Bolt.gameObject };
         foreach (Transform t in trap.Island.Root.GetComponentsInChildren<Transform>(true)) made.Add(t.gameObject);
+        foreach (Transform t in trap.Lightning.Root.GetComponentsInChildren<Transform>(true)) made.Add(t.gameObject);
         foreach (GameObject o in made)
         {
             Assert.AreEqual(scene, o.scene, o.name + " is in the game's scene.");

@@ -216,6 +216,19 @@ public class TwentyOneGameTests
         Assert.AreEqual("COUNT 0 / " + game.Match.Limit, ViewField<PixelText>("count").text);
     }
 
+    [TestCase(21, "4, 8, 12, 16 or 20")]
+    [TestCase(23, "2, 6, 10, 14, 18 or 22")]
+    [TestCase(30, "1, 5, 9, 13, 17, 21, 25 or 29")]
+    public void TheStrategyHintListsTheBoardsActualStoppingTiles(int limit, string spoken)
+    {
+        var match = new TwentyOneMatch(limit);
+        string line = TwentyOneGame.OrcaHintFor(match)[1].Text;
+        StringAssert.Contains("End every turn on " + spoken + ".", line);
+        var said = new List<string>(spoken.Split(new[] { ", ", " or " }, System.StringSplitOptions.None));
+        for (int tile = 1; tile < limit; tile++)
+            Assert.AreEqual(match.IsOptimalStoppingTile(tile), said.Contains(tile.ToString()), "Tile " + tile);
+    }
+
     [Test]
     public void AfterTheFirstLossOrcaWhispersTheStrategyOnceBeforeHeAsksAgain()
     {
@@ -227,9 +240,10 @@ public class TwentyOneGameTests
         Assert.IsTrue(game.HintGiven);
         Assert.AreEqual(Speaker.Orca, game.Runner.Npc);
         Assert.AreEqual(Speaker.Orca, game.Runner.CurrentSpeaker);
-        Assert.AreEqual(TwentyOneGame.OrcaHint[0].Text, game.Runner.RawText);
-        Assert.AreEqual(TwentyOneGame.OrcaHint.Length, game.Runner.LineCount);
-        Assert.That(TwentyOneGame.OrcaHint.Length, Is.InRange(1, 2), "Keep the hint short.");
+        DialogueLine[] hint = TwentyOneGame.OrcaHintFor(game.Match);
+        Assert.AreEqual(hint[0].Text, game.Runner.RawText);
+        Assert.AreEqual(hint.Length, game.Runner.LineCount);
+        Assert.That(hint.Length, Is.InRange(1, 2), "Keep the hint short.");
         Assert.IsFalse(ViewField<GameObject>("resultPanel").activeSelf, "The dialogue box replaces the result panel.");
         Assert.IsFalse(ViewField<GameObject>("orderPanel").activeSelf);
         Assert.IsFalse(ViewField<GameObject>("diePanel").activeSelf);
