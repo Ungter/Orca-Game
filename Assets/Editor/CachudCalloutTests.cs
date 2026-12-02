@@ -228,8 +228,12 @@ public class CachudCalloutTests
                 if (sceneRoot.TryGetComponent(out CachudCallout found)) actor = found;
             Assert.IsNotNull(actor);
             SpriteRenderer sprite = actor.GetComponent<SpriteRenderer>();
-            Assert.AreEqual("Assets/Sprites/Gazelle_tile_mono.png", AssetDatabase.GetAssetPath(sprite.sprite), "Antelope's spirit, not Al Cachud.");
-            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/Gazelle_tile_mono.png");
+            Assert.AreEqual("Assets/Sprites/Antelope_Sprite.png", AssetDatabase.GetAssetPath(sprite.sprite), "Antelope's spirit, not Al Cachud.");
+            Assert.AreEqual("Antelope_Sprite_0", sprite.sprite.name, "The upper of the sheet's two frames.");
+            Assert.AreEqual(0f, sprite.sprite.pivot.y, "Standing on his hooves.");
+            Assert.AreSame(sprite.sprite, Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource).Find(Speaker.Antelope).sprite,
+                "He talks with the same picture.");
+            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/Antelope_Sprite.png");
             Assert.AreEqual(FilterMode.Point, importer.filterMode);
             Assert.IsTrue(importer.alphaIsTransparency);
             Call(actor, "Start");

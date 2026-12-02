@@ -37,7 +37,10 @@ public sealed class TwentyOneTable : System.IDisposable
     private static readonly Color GlowArtDim = new Color(1.05f, 1f, 0.9f);
     private static readonly Color GlowArtBright = new Color(1.7f, 1.55f, 1.15f);
     public static readonly Vector3 SeatOffset = new Vector3(0f, 1.62f, -1.75f);
-    public static readonly Vector3 OpponentOffset = new Vector3(0f, 0f, 1.35f);
+    // Where Antelope stands across the table, his hooves up on the chair, and how tall he is: above
+    // the table he shows from his back up, horns and all.
+    public static readonly Vector3 OpponentOffset = new Vector3(0f, 0.3f, 1.35f);
+    private const float OpponentHeight = 1.75f;
     private static readonly Vector3 LookOffset = new Vector3(0f, 0.95f, 0.2f);
     public static readonly Color Red = new Color32(231, 91, 82, 255);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
@@ -155,7 +158,7 @@ public sealed class TwentyOneTable : System.IDisposable
         for (int z = -1; z <= 1; z += 2)
             Part("Table leg", PrimitiveType.Cube, room, new Vector3(x * 1.3f, (TableTop - 0.1f) * 0.5f, z * 1f),
                 Quaternion.identity, new Vector3(0.1f, TableTop - 0.1f, 0.1f), darkWood, true);
-        Part("Chair back", PrimitiveType.Cube, room, OpponentOffset + new Vector3(0f, 1.3f, 0.45f), Quaternion.identity,
+        Part("Chair back", PrimitiveType.Cube, room, new Vector3(OpponentOffset.x, 1.3f, OpponentOffset.z + 0.45f), Quaternion.identity,
             new Vector3(1.1f, 1.5f, 0.08f), darkWood, true);
 
         Part("Lamp cord", PrimitiveType.Cylinder, room, new Vector3(0f, 3.7f, 0f), Quaternion.identity,
@@ -190,7 +193,7 @@ public sealed class TwentyOneTable : System.IDisposable
         opponent.color = LampLitSprite;
         opponent.shadowCastingMode = ShadowCastingMode.Off;
         opponent.receiveShadows = false;
-        if (npc != null) opponent.transform.localScale = Vector3.one * (2.35f / npc.bounds.size.y);
+        if (npc != null) opponent.transform.localScale = Vector3.one * (OpponentHeight / npc.bounds.size.y);
 
         animals = new Material[tileArt.Length];
         for (int i = 0; i < tileArt.Length; i++)
