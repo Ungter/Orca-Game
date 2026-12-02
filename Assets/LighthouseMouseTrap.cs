@@ -8,11 +8,9 @@ using UnityEngine.SceneManagement;
 // they are carried up into the lantern (lookout), and the view rises high above the lighthouse's
 // side of the island and looks steeply down on it like an eagle, the whole island in frame. The
 // island splits into hexes (MouseTrapIsland), the houses stand as walls (their hexes glowing yellow,
-// MouseTrapWalls), and the villain always starts on the same hex (Spawn), in a nook against a
-// house. There the three guardians' spirits hold him for his first few turns (HeadStartTurns, one
-// each): the player's free walls. A card says so as the game starts, a token over each spirit's
-// head shows whose wall is still to come, and a ring of their light stands round his feet until he
-// breaks free.
+// MouseTrapWalls), and the villain starts on a hex picked at random from Spawns: each one a hex from
+// which a search (MouseTrapBoard.CanTrapWithin) has found strikes sure to shut him in however he
+// runs by the shortest way, so every start can be won. He runs from the first strike.
 //
 // Each turn the player aims the lighthouse's light at a hex with WASD (its beam swings over onto
 // it, quickly but smoothly) and locks it in with Space or E: the guardians' spirits in the
@@ -23,7 +21,8 @@ using UnityEngine.SceneManagement;
 // runs through. Shut him in so he can't reach the shore and he is caught: the screen fades slowly
 // to black, the winning line shows and the end credits roll (EndCredits), then the title screen.
 // Let him reach the shore and he gets away onto the water: the losing line shows with TRY AGAIN (E,
-// Space, Enter or a click), which takes the walls down and puts him back on his hex for another go.
+// Space, Enter or a click), which takes the walls down and puts him on a new random start for
+// another go.
 //
 // While it runs, the moonlight is turned to fall from the lighthouse, the lighthouse's turning
 // beam is put out, and the aim is a six-sided shaft from the lantern whose foot lights exactly the
@@ -44,31 +43,29 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // degrees so the steep eagle's view doesn't squash him flat.
     public const float VillainHeight = 2.8f;
     public const float VillainLean = 30f;
-    // His outline, a flat-coloured copy of him this much bigger just behind him (so his dark suit
-    // shows against the dark island): the spirits' blue while they hold him, red once he runs.
+    // His outline, a flat red copy of him this much bigger just behind him (so his dark suit shows
+    // against the dark island).
     public const float OutlineScale = 1.2f;
-    private static readonly Color HeldOutline = new Color(0.6f, 0.95f, 1f, 1f);
-    private static readonly Color LooseOutline = new Color(1f, 0.35f, 0.25f, 1f);
+    private static readonly Color OutlineRed = new Color(1f, 0.35f, 0.25f, 1f);
     private const float FadeOutTime = 0.6f;
     private const float FadeInTime = 1f;
     private const float EndFadeTime = 3.5f;
     private const float TextFadeTime = 1.2f;
     private const float TextHoldTime = 4.5f;
     public const string TryAgainText = "TRY AGAIN";
-    // Where the villain starts, every game and every retry: a nook against the house at the
-    // island's west (two of its six sides are the house), with four open sides to sink.
-    public static readonly Hex Spawn = new Hex(-3, 3);
-    // His first turns the spirits hold him still: with three free walls the fourth can shut him in.
-    public const int HeadStartTurns = 3;
-    // The card that says so as the game starts: how long it stays up, unless the first wall goes
-    // in sooner, and how quickly it comes and goes. Then, when the spirits let go, how long HE RUNS
-    // shows.
-    public const float IntroTime = 7f;
-    private const float IntroFade = 0.4f;
-    private const float LooseTime = 3f;
-    public const string IntroTitle = "THE SPIRITS HOLD THE STRANGER";
-    public const string LooseText = "THE SPIRITS LET GO - HE RUNS!";
-    private static readonly Color Loose = new Color(1f, 0.42f, 0.32f);
+    // Where the villain may start, one picked at random each go: the hexes of the island's board
+    // from which the search below (MouseTrapBoard.StrikesToTrap) finds strikes sure to shut him in
+    // however he runs by the shortest way, so every start can be won. Searching every open hex
+    // found only these, in the lee of the west house: anywhere else, with no head start, he can
+    // outrun the walls to the shore. The world tests search each one again, so a change to the
+    // island that spoils one shows.
+    public static readonly Hex[] Spawns = { new Hex(-2, 1), new Hex(-1, 1), new Hex(-2, 2) };
+    // That search: at most SpawnStrikes strikes within SpawnReach hexes of him, the SpawnBreadth
+    // most promising tried each turn, giving up after SpawnBudget positions.
+    public const int SpawnStrikes = 8;
+    public const int SpawnReach = 3;
+    public const int SpawnBreadth = 10;
+    public const int SpawnBudget = 8000;
     // The island's own dice (how each hex settles), fixed so it always splits the same.
     private const int IslandSeed = 12;
     // Locked in, the spirits charge this long before the lightning strikes; then the hex shakes
@@ -102,9 +99,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float BeaconHeight = 80f;
     private const float BeaconWidth = 12f;
     private static readonly Color BeaconRed = new Color(1f, 0.1f, 0.06f);
-    // The guardians' spirits (the three with ghost heads), bottom-left, in this order; each starts
-    // to charge this share of the charge after the one before it.
-    public static readonly Speaker[] Spirits = { Speaker.Orca, Speaker.Panther, Speaker.Iguana };
+    // The guardians' spirits (the three ghost heads, then Antelope), bottom-left, in this order;
+    // each starts to charge this share of the charge after the one before it.
+    public static readonly Speaker[] Spirits = { Speaker.Orca, Speaker.Panther, Speaker.Iguana, Speaker.Antelope };
     private const float SpiritStagger = 0.2f;
     private const float SpiritFlashTime = 0.45f;
     private static readonly Color SpiritGlow = new Color(0.6f, 0.92f, 1f);
@@ -147,34 +144,19 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public Transform Entrance => entrance;
     public Transform Lookout => lookout;
     public float HexRadius => hexRadius;
-    // Fixes the next game's villain dice (his blunders, ties, which way he swims off: tests);
-    // otherwise each game differs. Where he starts never does (Spawn).
+    // Fixes the next game's dice (where he starts each go, his blunders, ties, which way he swims
+    // off: tests); otherwise each game differs.
     public int? Seed { get; set; }
     // The strikes' lightning and its bursts.
     public MouseTrapLightning Lightning => lightning;
-    // The walls of light on struck hexes, the houses' yellow hexes and the spirits' hold on him.
+    // The walls of light on struck hexes and the houses' yellow hexes.
     public MouseTrapWalls Walls => walls;
     // The close-up of him in the top-right corner.
     public MouseTrapSpyglass Spyglass => spyglass;
-    // How much of the starting card shows (0 to 1): up as the game starts, gone once the first
-    // wall is in or IntroTime has passed.
-    public float IntroAlpha
-    {
-        get
-        {
-            if (introTime < 0f || Board == null || Board.HeadStart <= 0) return 0f;
-            float gone = Board.Strikes > 0 ? Mathf.Min(introOut, IntroTime) : IntroTime;
-            float rise = Mathf.Clamp01(introTime / IntroFade);
-            float fall = Mathf.Clamp01((gone + IntroFade - introTime) / IntroFade);
-            return Mathf.Min(rise, fall);
-        }
-    }
     // How far the spirits have charged for the hex just locked in (0 to 1), until it strikes.
     public float Charge => CurrentPhase == Phase.Striking && !impacted ? Mathf.Clamp01(phaseTime / ChargeTime) : 0f;
     // Retries so far this game.
     public int Retries { get; private set; }
-    // Free strikes left before he starts to run.
-    public int FreeStrikes => Board == null ? 0 : Mathf.Max(0, Board.HeadStart - Board.Turns);
 
     private DolphinWordPuzzle anagram;
     private Transform visitor;
@@ -188,7 +170,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private string message;
     private bool impacted;
     private float impactTime;
-    private Hex firstAim;
+    // The dice for where he starts each go.
+    private System.Random spawnDice;
     // The eagle's view without its shake, and the shake's clock.
     private Quaternion steadyView = Quaternion.identity;
     private float shakeClock;
@@ -197,13 +180,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private MouseTrapLightning lightning;
     private MouseTrapWalls walls;
     private MouseTrapSpyglass spyglass;
-    private Texture2D wallToken;
-    private Texture2D spentToken;
-    // The starting card's clock (-1 when not showing) and when the first wall went in; the clock of
-    // the HE RUNS line (-1 when not showing).
-    private float introTime = -1f;
-    private float introOut;
-    private float looseTime = -1f;
     private Texture2D halo;
     private GameObject mouse;
     private Material mouseMaterial;
@@ -427,14 +403,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             case Phase.Splitting:
                 fade = Mathf.MoveTowards(fade, 0f, deltaTime / FadeInTime);
-                if (fade <= 0f && !Island.IsSplitting)
-                {
-                    Enter(Phase.Aiming);
-                    // The game (or another go) starts: the spirits' card comes up.
-                    introTime = 0f;
-                    introOut = 0f;
-                    looseTime = -1f;
-                }
+                if (fade <= 0f && !Island.IsSplitting) Enter(Phase.Aiming);
                 break;
             case Phase.Aiming:
                 if (move == Vector2Int.zero && queuedMove != Vector2Int.zero) move = queuedMove;
@@ -486,24 +455,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 }
                 break;
         }
-        if (introTime >= 0f)
-        {
-            introTime += deltaTime;
-            if (Board != null && Board.Strikes == 0) introOut = introTime;
-            if (introTime > IntroTime + IntroFade * 2f && IntroAlpha <= 0f) introTime = -1f;
-        }
-        if (looseTime >= 0f)
-        {
-            looseTime += deltaTime;
-            if (looseTime > LooseTime) looseTime = -1f;
-        }
         if (Island == null) return;
         Island.Tick(deltaTime);
         lightning?.Tick(deltaTime);
         walls?.Tick(deltaTime);
         PoseMouse();
-        if (walls != null && Board != null)
-            walls.Bind(Island.Surface(Board.Mouse), FreeStrikes > 0 && Board.State == MouseTrapBoard.Outcome.Playing && !escaped, deltaTime);
         if (spyglass != null && mouse != null)
         {
             Renderer drawn = mouse.GetComponentInChildren<Renderer>();
@@ -616,11 +572,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         hopFrom = MouseRest(step.From);
         switch (step.Kind)
         {
-            case MouseTrapBoard.StepKind.Waited:
-                // His head start: the spirits hold him this turn. The last free wall in, they let go.
-                if (FreeStrikes == 0) looseTime = 0f;
-                Enter(Phase.Aiming);
-                break;
             case MouseTrapBoard.StepKind.Moved:
                 hopTo = MouseRest(step.To);
                 Roll(hopTo - hopFrom);
@@ -676,12 +627,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return true;
     }
 
-    // Everything back as the game began: the walls of light down, the fences standing, him on
-    // Spawn with his head start again, the aim back by him, no lightning about.
+    // Everything back as the game began: the walls of light down, the fences standing, him on a new
+    // random start, the aim beside him, no lightning about.
     private void ResetRound()
     {
         Retries++;
-        Board.Reset();
+        Board.Reset(PickSpawn());
         Island.Raise();
         walls?.Clear();
         lightning?.Clear();
@@ -696,9 +647,34 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         queuedMove = Vector2Int.zero;
         heldMove = Vector2Int.zero;
         hasLine = false;
-        Aim = firstAim;
+        Aim = AimBeside(Board.Mouse);
         beamPlaced = false;
         PoseMouse();
+    }
+
+    // Where he starts this go: one of Spawns at random (those open on this board), or the board's
+    // own start if none is.
+    private Hex PickSpawn()
+    {
+        var open = new List<Hex>();
+        foreach (Hex hex in Spawns)
+            if (Board.IsOpen(hex)) open.Add(hex);
+        return open.Count > 0 ? open[spawnDice.Next(open.Count)] : Board.Start;
+    }
+
+    // The villain's open neighbour nearest the lighthouse, where the aim starts.
+    private Hex AimBeside(Hex hex)
+    {
+        Hex aim = hex;
+        float nearest = float.MaxValue;
+        for (int d = 0; d < 6; d++)
+        {
+            Hex next = hex.Neighbour(d);
+            if (!Board.Contains(next)) continue;
+            float distance = (Island.Surface(next) - Eye).sqrMagnitude + (Board.IsOpen(next) ? 0f : 1e6f);
+            if (distance < nearest) { nearest = distance; aim = next; }
+        }
+        return aim;
     }
 
     // After the winning line: the end credits, then home to the title screen.
@@ -731,7 +707,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         cone = MaterialFrom("MouseTrap/SightCone");
         Island = MouseTrapIsland.Build(gameObject.scene, hexRadius, IslandSeed, seam, copies);
         if (Island == null || Island.Cells.Count == 0) return false;
-        Board = new MouseTrapBoard(Island.Cells, Island.Walls, seed, Spawn) { HeadStart = HeadStartTurns };
+        Board = new MouseTrapBoard(Island.Cells, Island.Walls, seed);
+        spawnDice = new System.Random(seed ^ 0x5EED);
+        Board.Reset(PickSpawn());
         if (!Board.IsOpen(Board.Mouse) || !Board.CanReachShore()) return false;
 
         Renderer lookoutRenderer = lookout.GetComponent<Renderer>();
@@ -760,17 +738,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         view.transform.SetPositionAndRotation(eagleAt, eagleTurn);
         steadyView = eagleTurn;
 
-        // Start aiming at the villain's open neighbour nearest the lighthouse.
-        Aim = Board.Mouse;
-        float nearest = float.MaxValue;
-        for (int d = 0; d < 6; d++)
-        {
-            Hex next = Board.Mouse.Neighbour(d);
-            if (!Board.Contains(next)) continue;
-            float distance = (Island.Surface(next) - Eye).sqrMagnitude + (Board.IsOpen(next) ? 0f : 1e6f);
-            if (distance < nearest) { nearest = distance; Aim = next; }
-        }
-        firstAim = Aim;
+        Aim = AimBeside(Board.Mouse);
         lightning = new MouseTrapLightning(gameObject.scene, view, seed);
         walls = new MouseTrapWalls(gameObject.scene, Island, Board.Walls, seam);
 
@@ -898,12 +866,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         walls = null;
         spyglass?.Dispose();
         spyglass = null;
-        introTime = -1f;
-        looseTime = -1f;
-        foreach (Texture2D owned in new[] { halo, wallToken, spentToken }) if (owned != null) DestroyNow(owned);
+        if (halo != null) DestroyNow(halo);
         halo = null;
-        wallToken = null;
-        spentToken = null;
         Sightline?.Dispose();
         Sightline = null;
         Island?.Dispose();
@@ -1005,7 +969,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         {
             outlineMaterial = new Material(flat) { name = "Villain outline" };
             outlineMaterial.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.LessEqual);
-            outlineMaterial.SetColor("_Solid", HeldOutline);
+            outlineMaterial.SetColor("_Solid", OutlineRed);
             // Before him, so he is drawn over it.
             outlineMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
             var rim = new GameObject("Outline");
@@ -1083,13 +1047,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         }
         mouse.transform.SetPositionAndRotation(position, rotation);
         PoseBeacon(position - Vector3.up * (MouseSize * 0.5f));
-        if (outlineMaterial != null && Board != null)
+        if (outlineMaterial != null)
         {
-            // Blue while the spirits hold him, red once he is loose, pulsing a little.
-            bool held = FreeStrikes > 0 && Board.State == MouseTrapBoard.Outcome.Playing && !escaped;
-            Color rim = held ? HeldOutline : LooseOutline;
+            // Red, pulsing a little.
             float pulse = 0.85f + 0.15f * Mathf.Sin(Time.realtimeSinceStartup * 5f);
-            outlineMaterial.SetColor("_Solid", new Color(rim.r * pulse, rim.g * pulse, rim.b * pulse, 1f));
+            outlineMaterial.SetColor("_Solid", new Color(OutlineRed.r * pulse, OutlineRed.g * pulse, OutlineRed.b * pulse, 1f));
         }
     }
 
@@ -1422,7 +1384,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         {
             DrawSpirits(p);
             spyglass?.Draw(p, 1f - fade);
-            DrawIntro(p);
         }
         if (fade > 0f)
         {
@@ -1499,7 +1460,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 : new Rect(box.center.x - box.width * aspect * 0.5f, box.y, box.width * aspect, box.height);
             float bright = Mathf.Lerp(0.5f, 1f, power);
             Graphics.DrawTexture(fit, art.Texture, art.UV, 0, 0, 0, 0, new Color(bright, bright, bright, Mathf.Lerp(0.44f, 0.5f, power)));
-            DrawToken(i, new Vector2(box.center.x, box.y - 3f * p), p);
             if (own <= 0.01f) continue;
             for (int m = 0; m < 4; m++)
             {
@@ -1510,122 +1470,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             }
         }
         GUI.color = previous;
-        DrawHoldLabel(edge + Spirits.Length * (size + gap), Screen.height - edge - size * 0.5f, p);
-    }
-
-    // Over each spirit's head while the spirits hold him: a hex token, lit while that spirit's free
-    // wall is still to come (the one charging now pulses), hollow once spent. They are used up left
-    // to right. bottom is the token's bottom middle.
-    private void DrawToken(int spirit, Vector2 bottom, int p)
-    {
-        if (Board == null || spirit >= Board.HeadStart || Board.Turns >= Board.HeadStart && looseTime < 0f) return;
-        if (wallToken == null) wallToken = MakeToken(false);
-        if (spentToken == null) spentToken = MakeToken(true);
-        bool spent = spirit < Board.Turns;
-        bool charging = !spent && spirit == Board.Turns && Charge > 0f;
-        float size = wallToken.width * p;
-        var rect = new Rect(Mathf.Round(bottom.x - size * 0.5f), Mathf.Round(bottom.y - size), size, size);
-        Color previous = GUI.color;
-        float pulse = charging ? 0.6f + 0.4f * Mathf.Sin(Time.realtimeSinceStartup * 18f) : 1f;
-        GUI.color = new Color(1f, 1f, 1f, spent ? 0.7f : pulse);
-        GUI.DrawTexture(rect, spent ? spentToken : wallToken);
-        GUI.color = previous;
-    }
-
-    // Beside the spirits: how many free walls are left while they hold him.
-    private void DrawHoldLabel(float x, float middle, int p)
-    {
-        if (Board == null || FreeStrikes <= 0) return;
-        string count = FreeStrikes + (FreeStrikes == 1 ? " FREE WALL" : " FREE WALLS");
-        Color spirit = MouseTrapWalls.SpiritLight;
-        PixelFont.Draw(new Vector2(Mathf.Round(x), Mathf.Round(middle - PixelFont.CapHeight * p * 1.6f)), "THE SPIRITS HOLD HIM", p,
-            new Color(1f, 1f, 1f, 0.85f), new Color(0f, 0f, 0f, 0.9f));
-        PixelFont.Draw(new Vector2(Mathf.Round(x), Mathf.Round(middle + PixelFont.CapHeight * p * 0.2f)), count, p * 2,
-            new Color(spirit.r, spirit.g, spirit.b, 1f), new Color(0f, 0f, 0f, 0.9f));
-    }
-
-    // The card as the game starts: the spirits hold him for the first walls; then, once they let
-    // go, HE RUNS for a moment.
-    private void DrawIntro(int p)
-    {
-        float alpha = IntroAlpha;
-        if (alpha > 0f)
-        {
-            int n = Board.HeadStart;
-            string grant = "THEY LET YOU RAISE " + n + (n == 1 ? " WALL" : " WALLS") + " OF LIGHT BEFORE HE RUNS";
-            const string Then = "THEN SHUT HIM IN BEFORE HE REACHES THE SHORE";
-            float width = Mathf.Max(PixelFont.Measure(IntroTitle) * p * 2f, PixelFont.Measure(grant) * p, PixelFont.Measure(Then) * p) + p * 20f;
-            if (wallToken == null) wallToken = MakeToken(false);
-            float token = wallToken.width * p;
-            float height = PixelFont.CapHeight * p * 2f + token + PixelFont.CapHeight * p * 2f + p * 30f;
-            // Up top, unless he stands in the top half of the picture: then down below, clear of him.
-            bool low = view != null && mouse != null && view.WorldToViewportPoint(mouse.transform.position).y > 0.5f;
-            float top = low ? Screen.height * 0.86f - height : Screen.height * 0.12f;
-            var card = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(top), Mathf.Round(width), Mathf.Round(height));
-            Color previous = GUI.color;
-            GUI.color = new Color(Gold.r, Gold.g, Gold.b, alpha);
-            GUI.DrawTexture(card, Texture2D.whiteTexture);
-            GUI.color = new Color(0.06f, 0.07f, 0.12f, alpha * 0.92f);
-            GUI.DrawTexture(new Rect(card.x + p, card.y + p, card.width - 2 * p, card.height - 2 * p), Texture2D.whiteTexture);
-            GUI.color = new Color(1f, 1f, 1f, alpha);
-            float y = card.y + p * 7f;
-            Centred(y, IntroTitle, p * 2, new Color(Gold.r, Gold.g, Gold.b, alpha));
-            y += PixelFont.CapHeight * p * 2f + p * 6f;
-            // One wall each.
-            float row = n * token + (n - 1) * p * 4f;
-            for (int i = 0; i < n; i++)
-                GUI.DrawTexture(new Rect(Mathf.Round((Screen.width - row) * 0.5f + i * (token + p * 4f)), y, token, token), wallToken);
-            GUI.color = previous;
-            y += token + p * 6f;
-            Color spirit = MouseTrapWalls.SpiritLight;
-            Centred(y, grant, p, new Color(spirit.r, spirit.g, spirit.b, alpha));
-            y += PixelFont.CapHeight * p + p * 5f;
-            Centred(y, Then, p, new Color(1f, 1f, 1f, alpha * 0.8f));
-        }
-        if (looseTime >= 0f && CurrentPhase != Phase.Lost && CurrentPhase != Phase.Retrying)
-        {
-            float a = Mathf.Clamp01(looseTime / 0.2f) * Mathf.Clamp01((LooseTime - looseTime) / 0.6f);
-            Centred(Mathf.Round(Screen.height * 0.16f), LooseText, p * 2, new Color(Loose.r, Loose.g, Loose.b, a));
-        }
-    }
-
-    // A pointy-top pixel hex like the board's: lit in the spirits' light, or hollow (spent).
-    private static Texture2D MakeToken(bool hollow)
-    {
-        string[] rows =
-        {
-            ".....#.....",
-            "...##o##...",
-            ".##ooooo##.",
-            "#ooo+++ooo#",
-            "#oo+++++oo#",
-            "#o+++++++o#",
-            "#o+++++++o#",
-            "#oo+++++oo#",
-            ".##o+++o##.",
-            "...##o##...",
-            ".....#.....",
-        };
-        int size = rows.Length;
-        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-        {
-            name = hollow ? "Spent wall token" : "Wall token",
-            filterMode = FilterMode.Point,
-            wrapMode = TextureWrapMode.Clamp
-        };
-        Color32 ink = new Color32(14, 22, 34, 255);
-        Color32 rim = hollow ? new Color32(110, 120, 135, 255) : new Color32(150, 230, 255, 255);
-        Color32 core = hollow ? new Color32(30, 36, 48, 160) : new Color32(235, 252, 255, 255);
-        var pixels = new Color32[size * size];
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                char c = rows[size - 1 - y][x];
-                pixels[y * size + x] = c == '#' ? ink : c == 'o' ? rim : c == '+' ? core : new Color32(0, 0, 0, 0);
-            }
-        texture.SetPixels32(pixels);
-        texture.Apply();
-        return texture;
     }
 
     // A pixel-art glow: three hard rings, brightest in the middle.

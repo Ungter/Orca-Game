@@ -93,18 +93,17 @@ public readonly struct HexGrid
 // shore by the shortest way. Standing on a shore hex (one the board does not surround on every
 // side) at his turn, he gets away into the sea; once no way to the shore is left he is trapped.
 //
-// He always starts on the same hex (the caller's fixed start, or else a fixed hex in the heart of
-// the island: never a random one), and Reset puts the board back as it began for another go. Now
-// and then (BlunderChance, one step in three by default) he loses his head and steps onto an open
-// neighbour off every shortest way to the shore instead; the dice are a System.Random the caller
-// can seed or swap (Random). CanTrapWithin searches whether a few strikes are sure to shut him in
-// however he runs by the shortest way (tests use it to check the fixed start is easy).
+// He starts on the caller's start (or else a fixed hex in the heart of the island), and Reset puts
+// the board back as it began, or with him on a new start, for another go. Now and then
+// (BlunderChance, one step in three by default) he loses his head and steps onto an open neighbour
+// off every shortest way to the shore instead; the dice are a System.Random the caller can seed or
+// swap (Random). CanTrapWithin searches whether some strikes are sure to shut him in however he runs
+// by the shortest way (LighthouseMouseTrap only starts him where it can).
 public sealed class MouseTrapBoard
 {
     public enum Outcome { Playing, Trapped, Escaped }
 
-    // Waited: a turn of his head start, standing still.
-    public enum StepKind { None, Moved, Escaped, Trapped, Waited }
+    public enum StepKind { None, Moved, Escaped, Trapped }
 
     public const double DefaultBlunderChance = 1.0 / 3.0;
 
@@ -134,7 +133,7 @@ public sealed class MouseTrapBoard
     private System.Random random;
 
     public Hex Mouse { get; private set; }
-    // Where he starts, every game and every retry.
+    // Where he starts: every retry, unless Reset is given a new start.
     public Hex Start { get; private set; }
     public Outcome State { get; private set; } = Outcome.Playing;
     public int Strikes { get; private set; }
@@ -143,11 +142,6 @@ public sealed class MouseTrapBoard
     public IReadOnlyCollection<Hex> Sunk => sunk;
     // The share of his steps (0 to 1) that are blunders off the shortest way.
     public double BlunderChance { get; set; } = DefaultBlunderChance;
-    // How many of his first turns he stands still (he hasn't seen the danger yet): the player's
-    // free strikes. Shut in meanwhile, he is still caught.
-    public int HeadStart { get; set; }
-    // His turns taken so far this game.
-    public int Turns { get; private set; }
     // The villain's dice (blunders, ties between equally short ways, which way he swims off).
     public System.Random Random
     {
@@ -183,13 +177,14 @@ public sealed class MouseTrapBoard
         return best;
     }
 
-    // Back to how the game began: every sunk hex raised, no strikes, him on his start.
-    public void Reset()
+    // Back to how the game began: every sunk hex raised, no strikes, him on his start (or on a new
+    // start, if one is given and open).
+    public void Reset(Hex? start = null)
     {
         sunk.Clear();
         Strikes = 0;
-        Turns = 0;
         State = Outcome.Playing;
+        if (start.HasValue && IsOpen(start.Value)) Start = start.Value;
         Mouse = Start;
     }
 
@@ -227,13 +222,6 @@ public sealed class MouseTrapBoard
     public Step MouseTurn()
     {
         if (State != Outcome.Playing) return new Step(StepKind.None, Mouse, Mouse, -1);
-        Turns++;
-        if (Turns <= HeadStart)
-        {
-            if (ShoreDistances().ContainsKey(Mouse)) return new Step(StepKind.Waited, Mouse, Mouse, -1);
-            State = Outcome.Trapped;
-            return new Step(StepKind.Trapped, Mouse, Mouse, -1);
-        }
         if (IsShore(Mouse))
         {
             var ways = new List<int>();
@@ -327,74 +315,168 @@ public sealed class MouseTrapBoard
 
     private static int Compare(Hex a, Hex b) => a.Q != b.Q ? a.Q.CompareTo(b.Q) : a.R.CompareTo(b.R);
 
-    // ---- Is he easy to catch? ----------------------------------------------------------------
+    // ---- Can he surely be caught? ------------------------------------------------------------
 
     // Whether, from the board as it is now, some run of at most strikes strikes is sure to shut
-    // him in however he runs by the shortest way (every tie tried; no blunders, which only help
-    // the player). Strikes are looked for within reach hexes of him. firstStrike is the opening
-    // strike of such a run.
-    public bool CanTrapWithin(int strikes, out Hex firstStrike, int reach = 3)
+    // him in however he runs by the shortest way (every tie tried; no blunders, which only lose him
+    // time). Strikes are looked for within reach hexes of him, the most promising first: those that
+    // put the shore furthest from him, then leave him the fewest ways on. Limiting breadth (strikes
+    // tried each turn) or budget (positions looked at) makes it quick but it may then miss a run:
+    // true is still sure, false only means none was found. firstStrike opens the run.
+    public bool CanTrapWithin(int strikes, out Hex firstStrike, int reach = 3, int breadth = int.MaxValue, int budget = int.MaxValue)
     {
         firstStrike = default;
         if (State != Outcome.Playing) return State == Outcome.Trapped;
-        var gone = new HashSet<Hex>(sunk);
-        return Wins(gone, Mouse, strikes, Mathf.Max(0, HeadStart - Turns), Mathf.Max(1, reach), out firstStrike);
+        BuildIndex();
+        for (int i = 0; i < hexes.Length; i++) closed[i] = !IsOpen(hexes[i]);
+        searchReach = Mathf.Max(1, reach);
+        searchBreadth = Mathf.Max(1, breadth);
+        searchBudget = Mathf.Max(1, budget);
+        searched = 0;
+        positionKey = 0;
+        known.Clear();
+        bool caught = Catches(index[Mouse], strikes, 0, out int first);
+        known.Clear();
+        if (caught && first >= 0) firstStrike = hexes[first];
+        return caught;
     }
 
-    // The fewest strikes (up to most) sure to shut him in from here, or -1 if more are needed.
-    public int StrikesToTrap(int most, int reach = 3)
+    // The fewest strikes (up to most) found sure to shut him in from here, or -1.
+    public int StrikesToTrap(int most, int reach = 3, int breadth = int.MaxValue, int budget = int.MaxValue)
     {
         for (int strikes = 1; strikes <= most; strikes++)
-            if (CanTrapWithin(strikes, out _, reach)) return strikes;
+            if (CanTrapWithin(strikes, out _, reach, breadth, budget)) return strikes;
         return -1;
     }
 
-    // The player's turn: some strike after which every way he can run still loses for him.
-    private bool Wins(HashSet<Hex> gone, Hex mouse, int strikes, int waits, int reach, out Hex strike)
+    // The search's own copy of the board, by number: each hex, its six neighbours (-1 off the
+    // board), whether it is shore, and whether it is shut (a house or sunk) as the search goes.
+    private Hex[] hexes;
+    private Dictionary<Hex, int> index;
+    private int[] neighbours;
+    private bool[] shore;
+    private bool[] closed;
+    private int[] queue;
+    private int[] trial;
+    private readonly List<int[]> distances = new List<int[]>();
+    // Positions already settled, by the sunk hexes, him and the strikes left.
+    private readonly Dictionary<ulong, bool> known = new Dictionary<ulong, bool>();
+    private ulong[] keys;
+    private ulong positionKey;
+    private int searchReach, searchBreadth, searchBudget, searched;
+
+    private void BuildIndex()
     {
-        strike = default;
-        if (strikes <= 0) return false;
-        var candidates = new List<Hex>();
-        for (int q = -reach; q <= reach; q++)
-            for (int r = -reach; r <= reach; r++)
-            {
-                var hex = new Hex(mouse.Q + q, mouse.R + r);
-                if (hex != mouse && Hex.Distance(hex, mouse) <= reach && IsOpen(hex, gone)) candidates.Add(hex);
-            }
-        // Nearest first: those cut him off soonest.
-        candidates.Sort((a, b) =>
+        if (hexes != null) return;
+        hexes = new List<Hex>(cells).ToArray();
+        Array.Sort(hexes, Compare);
+        int count = hexes.Length;
+        index = new Dictionary<Hex, int>(count);
+        for (int i = 0; i < count; i++) index[hexes[i]] = i;
+        neighbours = new int[count * 6];
+        shore = new bool[count];
+        closed = new bool[count];
+        queue = new int[count];
+        trial = new int[count];
+        keys = new ulong[count];
+        var dice = new System.Random(count);
+        for (int i = 0; i < count; i++)
         {
-            int da = Hex.Distance(a, mouse), db = Hex.Distance(b, mouse);
-            return da != db ? da.CompareTo(db) : Compare(a, b);
-        });
-        foreach (Hex candidate in candidates)
-        {
-            gone.Add(candidate);
-            bool won = AfterStrike(gone, mouse, strikes - 1, waits, reach);
-            gone.Remove(candidate);
-            if (won)
-            {
-                strike = candidate;
-                return true;
-            }
+            shore[i] = IsShore(hexes[i]);
+            keys[i] = ((ulong)(uint)dice.Next() << 32) | (uint)dice.Next();
+            for (int d = 0; d < 6; d++)
+                neighbours[i * 6 + d] = index.TryGetValue(hexes[i].Neighbour(d), out int next) ? next : -1;
         }
-        return false;
     }
 
-    // His turn: still for his head start, escaped from the shore, caught with no way to it, else
-    // every shortest step he could take must still lose for him.
-    private bool AfterStrike(HashSet<Hex> gone, Hex mouse, int strikesLeft, int waits, int reach)
+    // Steps from each hex to the nearest open shore hex over open hexes (-1: no way there).
+    private void FillDistances(int[] distance)
     {
-        Dictionary<Hex, int> toShore = ShoreDistances(gone);
-        if (!toShore.TryGetValue(mouse, out int here)) return true;
-        if (strikesLeft <= 0) return false;
-        if (waits > 0) return Wins(gone, mouse, strikesLeft, waits - 1, reach, out _);
-        if (IsShore(mouse)) return false;
+        int head = 0, tail = 0;
+        for (int i = 0; i < hexes.Length; i++)
+        {
+            distance[i] = -1;
+            if (shore[i] && !closed[i])
+            {
+                distance[i] = 0;
+                queue[tail++] = i;
+            }
+        }
+        while (head < tail)
+        {
+            int cell = queue[head++];
+            for (int d = 0; d < 6; d++)
+            {
+                int next = neighbours[cell * 6 + d];
+                if (next < 0 || closed[next] || distance[next] >= 0) continue;
+                distance[next] = distance[cell] + 1;
+                queue[tail++] = next;
+            }
+        }
+    }
+
+    // The player's turn: some strike after which every way he can run still loses for him.
+    private bool Catches(int mouse, int strikes, int depth, out int strike)
+    {
+        strike = -1;
+        if (strikes <= 0 || searched >= searchBudget) return false;
+        searched++;
+        ulong position = positionKey ^ ((ulong)(mouse + 1) * 0x9E3779B97F4A7C15UL) ^ ((ulong)strikes << 58);
+        if (depth > 0 && known.TryGetValue(position, out bool settled)) return settled;
+        Hex at = hexes[mouse];
+        var tries = new List<(int score, int cell)>();
+        for (int i = 0; i < hexes.Length; i++)
+        {
+            if (closed[i] || i == mouse || Hex.Distance(hexes[i], at) > searchReach) continue;
+            closed[i] = true;
+            FillDistances(trial);
+            closed[i] = false;
+            int far = trial[mouse];
+            if (far < 0)
+            {
+                strike = i;
+                known[position] = true;
+                return true;
+            }
+            int ways = 0;
+            for (int d = 0; d < 6; d++)
+            {
+                int next = neighbours[mouse * 6 + d];
+                if (next >= 0 && next != i && !closed[next] && trial[next] == far - 1) ways++;
+            }
+            tries.Add((far * 1000 - ways * 50 - Hex.Distance(hexes[i], at), i));
+        }
+        tries.Sort((a, b) => a.score != b.score ? b.score.CompareTo(a.score) : a.cell.CompareTo(b.cell));
+        bool caught = false;
+        for (int n = 0; n < tries.Count && n < searchBreadth && !caught; n++)
+        {
+            int cell = tries[n].cell;
+            closed[cell] = true;
+            positionKey ^= keys[cell];
+            caught = Runs(mouse, strikes - 1, depth + 1);
+            closed[cell] = false;
+            positionKey ^= keys[cell];
+            if (caught) strike = cell;
+        }
+        if (caught || searched < searchBudget) known[position] = caught;
+        return caught;
+    }
+
+    // His turn: caught with no way to the shore, escaped from the shore, else every shortest step
+    // he could take must still lose for him.
+    private bool Runs(int mouse, int strikesLeft, int depth)
+    {
+        while (distances.Count <= depth) distances.Add(new int[hexes.Length]);
+        int[] distance = distances[depth];
+        FillDistances(distance);
+        int here = distance[mouse];
+        if (here < 0) return true;
+        if (strikesLeft <= 0 || shore[mouse]) return false;
         for (int d = 0; d < 6; d++)
         {
-            Hex next = mouse.Neighbour(d);
-            if (!IsOpen(next, gone) || !toShore.TryGetValue(next, out int distance) || distance != here - 1) continue;
-            if (!Wins(gone, next, strikesLeft, 0, reach, out _)) return false;
+            int next = neighbours[mouse * 6 + d];
+            if (next < 0 || closed[next] || distance[next] != here - 1) continue;
+            if (!Catches(next, strikesLeft, depth, out _)) return false;
         }
         return true;
     }

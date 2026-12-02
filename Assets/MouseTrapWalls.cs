@@ -15,8 +15,6 @@ using Object = UnityEngine.Object;
 //   Glow, added light), their outlines faintly showing through the houses themselves, and a low
 //   yellow wall of light runs round the outside of each house's hexes (HouseWallHeight), so it is
 //   plain before the first strike which hexes are walls already.
-// - While the guardians' spirits still hold the villain (his head start) a ring of their light
-//   stands round his feet, pulsing; it fades away as he breaks free (Bind).
 //
 // All of it is meshes laid over the island's ground in world space (MouseTrapIsland.LitHeight)
 // under one object in the game's scene. Clear takes the struck walls down for a retry; Dispose
@@ -31,11 +29,6 @@ public sealed class MouseTrapWalls : IDisposable
     // The walls and floors sit this far in from a hex's edge, so neighbours' don't overlap.
     private const float Inset = 0.95f;
     private const int EdgeSteps = 6;
-    // The ring round the held villain: its radius, height, smoothness, and how fast it fades.
-    public const float BindRadius = 6f;
-    public const float BindHeight = 3.5f;
-    private const int BindSteps = 32;
-    private const float BindFadeTime = 0.8f;
     public static readonly Color SpiritLight = new Color(0.55f, 0.9f, 1f);
     public static readonly Color HouseLight = new Color(1f, 0.72f, 0.18f);
     // A floor's rings out from the middle (shares of the way to the edge, the last ones close
@@ -62,20 +55,13 @@ public sealed class MouseTrapWalls : IDisposable
     private readonly Material houseMaterial;
     private readonly Material houseWallMaterial;
     private readonly Material houseOutlineMaterial;
-    private readonly Material bindMaterial;
     private readonly Dictionary<Hex, Wall> walls = new Dictionary<Hex, Wall>();
     private readonly List<Mesh> houseMeshes = new List<Mesh>();
     private readonly HashSet<Hex> houses = new HashSet<Hex>();
-    private GameObject bind;
-    private Mesh bindMesh;
-    private Vector3 bindAt = new Vector3(float.NaN, 0f, 0f);
-    private float bindClock;
 
     public int Count => walls.Count;
     public IReadOnlyCollection<Hex> Houses => houses;
     public Transform Root => root;
-    // The ring round the held villain, 0 (gone) to 1.
-    public float Bound { get; private set; }
     public Material WallMaterial => wallMaterial;
     public Material HouseMaterial => houseMaterial;
 
@@ -94,7 +80,6 @@ public sealed class MouseTrapWalls : IDisposable
             wallMaterial.SetFloat("_FadePower", 1.3f);
             wallMaterial.SetFloat("_UseCells", 0f);
             wallMaterial.SetFloat("_Fade", 1f);
-            bindMaterial = new Material(wallMaterial) { name = "Spirits' hold" };
             houseWallMaterial = new Material(wallMaterial) { name = "House walls" };
             houseWallMaterial.SetColor("_Color", HouseLight * 1.8f);
             houseWallMaterial.SetFloat("_Intensity", 2f);
@@ -200,45 +185,6 @@ public sealed class MouseTrapWalls : IDisposable
             wall.Age = Mathf.Min(RiseTime, wall.Age + deltaTime);
             SetHeight(wall.Sides, wall.Feet, HeightAt(wall.Age));
         }
-    }
-
-    // The spirits' ring round the villain's feet: shown while held, fading out once he is loose.
-    public void Bind(Vector3 feet, bool held, float deltaTime)
-    {
-        if (bindMaterial == null) return;
-        deltaTime = Mathf.Max(0f, deltaTime);
-        Bound = Mathf.MoveTowards(Bound, held ? 1f : 0f, deltaTime / BindFadeTime);
-        bindClock += deltaTime;
-        if (Bound <= 0f)
-        {
-            if (bind != null) bind.SetActive(false);
-            return;
-        }
-        if (bind == null)
-        {
-            bindMesh = new Mesh { name = "Spirits' hold" };
-            bind = Draw("Spirits' hold", root, bindMesh, bindMaterial);
-        }
-        bind.SetActive(true);
-        if (float.IsNaN(bindAt.x) || (feet - bindAt).sqrMagnitude > 0.01f)
-        {
-            bindAt = feet;
-            var posts = new Vector3[BindSteps + 1];
-            for (int i = 0; i <= BindSteps; i++)
-            {
-                float angle = i * Mathf.PI * 2f / BindSteps;
-                posts[i] = Ground(new Vector2(feet.x + Mathf.Cos(angle) * BindRadius, feet.z + Mathf.Sin(angle) * BindRadius), -0.15f);
-            }
-            Mesh built = Posts(posts, BindHeight, "Spirits' hold");
-            bindMesh.Clear();
-            bindMesh.SetVertices(built.vertices);
-            bindMesh.SetUVs(0, built.uv);
-            bindMesh.SetColors(built.colors);
-            bindMesh.SetTriangles(built.triangles, 0);
-            bindMesh.RecalculateBounds();
-            Release(built);
-        }
-        bindMaterial.SetFloat("_Fade", Bound * (0.75f + 0.25f * Mathf.Sin(bindClock * 4f)));
     }
 
     // A hex's corner, pulled a little in towards its middle.
@@ -363,8 +309,7 @@ public sealed class MouseTrapWalls : IDisposable
         Clear();
         foreach (Mesh mesh in houseMeshes) Release(mesh);
         houseMeshes.Clear();
-        Release(bindMesh);
-        foreach (Object o in new Object[] { wallMaterial, wallFloorMaterial, houseMaterial, houseWallMaterial, houseOutlineMaterial, bindMaterial }) Release(o);
+        foreach (Object o in new Object[] { wallMaterial, wallFloorMaterial, houseMaterial, houseWallMaterial, houseOutlineMaterial }) Release(o);
         if (root != null) Release(root.gameObject);
     }
 }

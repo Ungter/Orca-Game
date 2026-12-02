@@ -38,17 +38,15 @@ public class MouseTrapWorldTests
 
     private void Unlock() => LighthouseTestProgress.Solve(trap.gameObject);
 
-    // Begins and runs the fade, the split and the settling until the player can aim. Unless asked
-    // to keep his head start he runs from the first strike, and he never blunders (so each step
-    // is the shortest way).
-    private void Play(bool headStart = false)
+    // Begins and runs the fade, the split and the settling until the player can aim. He never
+    // blunders (so each step is the shortest way).
+    private void Play()
     {
         Unlock();
         Assert.IsTrue(trap.Begin(player.transform, view));
         for (int i = 0; i < 80 && trap.CurrentPhase != LighthouseMouseTrap.Phase.Aiming; i++) trap.Tick(0.1f);
         Assert.AreEqual(LighthouseMouseTrap.Phase.Aiming, trap.CurrentPhase);
         trap.Board.BlunderChance = 0.0;
-        if (!headStart) trap.Board.HeadStart = 0;
     }
 
     // Ticks until the spirits have charged and the lightning has struck (and the game has seen it).
@@ -204,7 +202,7 @@ public class MouseTrapWorldTests
             Assert.IsTrue(trap.Board.IsWall(under), "The " + house.Key + "'s house stands on a wall.");
         }
         Assert.IsTrue(trap.Board.IsOpen(trap.Board.Mouse));
-        Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse, "He always starts on the same hex.");
+        CollectionAssert.Contains(LighthouseMouseTrap.Spawns, trap.Board.Mouse, "He starts on one of the hexes he can surely be caught from.");
         Assert.AreEqual(trap.Island.Surface(trap.Board.Mouse).y + LighthouseMouseTrap.MouseSize * 0.5f, trap.Mouse.position.y, 0.05f,
             "He stands on his hex.");
     }
@@ -344,7 +342,8 @@ public class MouseTrapWorldTests
     }
 
     // No minimap: the island sits in the middle of the picture, the guardians' spirits wait in the
-    // corner with their ghost heads, and a red beacon stands over the villain wherever he goes.
+    // corner (the three ghost heads and Antelope), and a red beacon stands over the villain wherever
+    // he goes.
     [Test]
     public void TheIslandIsCentredTheSpiritsAreReadyAndARedBeaconFollowsTheVillain()
     {
@@ -365,9 +364,10 @@ public class MouseTrapWorldTests
         Assert.AreEqual(0.5f, (bottom + top) * 0.5f, 0.02f, "Centred up and down.");
         AssertBoardInView();
 
-        Assert.AreEqual(3, LighthouseMouseTrap.Spirits.Length);
+        CollectionAssert.AreEqual(new[] { Speaker.Orca, Speaker.Panther, Speaker.Iguana, Speaker.Antelope }, LighthouseMouseTrap.Spirits,
+            "The three ghost heads, then Antelope.");
         foreach (Speaker spirit in LighthouseMouseTrap.Spirits)
-            Assert.IsTrue(DialoguePortraits.Get(spirit).IsValid, spirit + "'s ghost head is there to draw.");
+            Assert.IsTrue(DialoguePortraits.Get(spirit).IsValid, spirit + "'s art is there to draw.");
 
         void AssertOverHim()
         {
@@ -540,7 +540,7 @@ public class MouseTrapWorldTests
     }
 
     [Test]
-    public void TryAgainTakesTheWallsDownAndPutsHimBackOnHisHex()
+    public void TryAgainTakesTheWallsDownAndPutsHimOnANewStart()
     {
         Play();
         Hex target = OpenAwayFromMouse();
@@ -566,7 +566,7 @@ public class MouseTrapWorldTests
         Assert.AreEqual(1, trap.Retries);
         Assert.IsNull(trap.Ending);
         Assert.AreEqual(MouseTrapBoard.Outcome.Playing, trap.Board.State);
-        Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse, "Back on his hex.");
+        CollectionAssert.Contains(LighthouseMouseTrap.Spawns, trap.Board.Mouse, "On a new start of his.");
         Assert.IsEmpty(trap.Board.Sunk, "Every hex is back.");
         Assert.AreEqual(0, trap.Board.Strikes);
         Assert.AreEqual(0, trap.Walls.Count, "Every wall of light is down.");
@@ -603,46 +603,6 @@ public class MouseTrapWorldTests
         Assert.AreEqual(trap.Board.Walls.Count, outlines);
         Color blue = trap.Walls.WallMaterial.GetColor("_Color");
         Assert.Greater(blue.b, blue.r, "The struck hexes' walls are the spirits' blue, not the houses' yellow.");
-    }
-
-    // The spirits hold him for the first walls: a card says so as the game starts, a ring of their
-    // light stands round him and his outline is their blue; once the free walls are spent they let
-    // go: the ring fades, his outline turns red and HE RUNS shows.
-    [Test]
-    public void TheSpiritsHoldHimForThreeFreeWallsAndSaySo()
-    {
-        Play(headStart: true);
-        trap.Tick(0.5f);
-        Assert.AreEqual(1f, trap.IntroAlpha, 1e-3f, "The card is up as the game starts.");
-        StringAssert.Contains("SPIRITS", LighthouseMouseTrap.IntroTitle);
-        Assert.AreEqual(LighthouseMouseTrap.HeadStartTurns, trap.FreeStrikes);
-        Assert.AreEqual(LighthouseMouseTrap.Spirits.Length, LighthouseMouseTrap.HeadStartTurns, "One free wall for each spirit.");
-        for (int i = 0; i < 20; i++) trap.Tick(0.1f);
-        Assert.AreEqual(1f, trap.Walls.Bound, 1e-3f, "Their ring stands round him.");
-        Color held = trap.Outline.sharedMaterial.GetColor("_Solid");
-        Assert.Greater(held.b, held.r, "His outline is their blue.");
-
-        Hex spawn = trap.Board.Mouse;
-        var open = new List<Hex>();
-        for (int d = 0; d < 6; d++)
-            if (trap.Board.IsOpen(spawn.Neighbour(d))) open.Add(spawn.Neighbour(d));
-        Assert.IsTrue(trap.AimAt(open[0]));
-        Assert.IsTrue(trap.TryStrike());
-        for (int i = 0; i < 10; i++) trap.Tick(0.1f);
-        Assert.AreEqual(0f, trap.IntroAlpha, "The card goes once the first wall is in.");
-        for (int n = 1; n < LighthouseMouseTrap.HeadStartTurns; n++)
-        {
-            RunUntil(LighthouseMouseTrap.Phase.Aiming);
-            Assert.IsTrue(trap.AimAt(open[n]));
-            Assert.IsTrue(trap.TryStrike());
-        }
-        RunUntil(LighthouseMouseTrap.Phase.Aiming);
-        Assert.AreEqual(0, trap.FreeStrikes);
-        Assert.AreEqual(spawn, trap.Board.Mouse, "Held until the last free wall.");
-        for (int i = 0; i < 12; i++) trap.Tick(0.1f);
-        Assert.AreEqual(0f, trap.Walls.Bound, "The ring fades as he breaks free.");
-        Color loose = trap.Outline.sharedMaterial.GetColor("_Solid");
-        Assert.Greater(loose.r, loose.b, "His outline turns red.");
     }
 
     // From high over the island he is small: he stands tall, leans back to the view so the steep
@@ -684,34 +644,47 @@ public class MouseTrapWorldTests
         Assert.That(inLens.y, Is.InRange(0.4f, 0.6f), "Still in the middle after his hop.");
     }
 
-    // The fixed start is a nook against a house where he waits out his head start: striking his
-    // open sides shuts him in, and a search of every way he could run proves four strikes do it.
+    // He starts on a hex picked at random from Spawns, and from each of them the search finds strikes
+    // sure to shut him in however he runs by the shortest way: every start can be won. He runs from
+    // the first strike, his outline red, and played out against the real rules the search's strikes
+    // do catch him.
     [Test]
-    public void HeAlwaysStartsInTheSameNookAndFourStrikesShutHimIn()
+    public void HeStartsOnARandomHexFromWhichHeCanSurelyBeCaught()
     {
-        Play(headStart: true);
-        Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse);
-        Assert.AreEqual(LighthouseMouseTrap.HeadStartTurns, trap.FreeStrikes);
-        Assert.AreEqual(-1, new MouseTrapBoard(trap.Board.Cells, trap.Board.Walls, 1, LighthouseMouseTrap.Spawn).StrikesToTrap(3, 1),
-            "Without the head start a few strikes wouldn't do.");
-        Assert.AreEqual(4, trap.Board.StrikesToTrap(4, 1), "Four strikes are sure to shut him in, however he runs.");
-
-        Hex spawn = trap.Board.Mouse;
-        var open = new List<Hex>();
-        for (int d = 0; d < 6; d++)
-            if (trap.Board.IsOpen(spawn.Neighbour(d))) open.Add(spawn.Neighbour(d));
-        Assert.AreEqual(4, open.Count, "Two of his sides are the house.");
-        trap.Board.BlunderChance = MouseTrapBoard.DefaultBlunderChance;
-        for (int i = 0; i < open.Count; i++)
+        Play();
+        CollectionAssert.Contains(LighthouseMouseTrap.Spawns, trap.Board.Mouse);
+        Assert.Greater(LighthouseMouseTrap.Spawns.Length, 1, "More than one start to pick from.");
+        foreach (Hex spawn in LighthouseMouseTrap.Spawns)
         {
-            Assert.IsTrue(trap.AimAt(open[i]));
-            Assert.IsTrue(trap.TryStrike());
-            if (i == open.Count - 1) break;
-            RunUntil(LighthouseMouseTrap.Phase.Aiming);
-            Assert.AreEqual(spawn, trap.Board.Mouse, "He waits out his head start.");
+            var board = new MouseTrapBoard(trap.Board.Cells, trap.Board.Walls, 1, spawn);
+            Assert.AreEqual(spawn, board.Mouse, spawn + " is open.");
+            Assert.Greater(board.StrikesToTrap(LighthouseMouseTrap.SpawnStrikes, LighthouseMouseTrap.SpawnReach,
+                LighthouseMouseTrap.SpawnBreadth, LighthouseMouseTrap.SpawnBudget), 0, "He can surely be caught from " + spawn + ".");
         }
-        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        var picked = new HashSet<Hex>();
+        var pick = typeof(LighthouseMouseTrap).GetMethod("PickSpawn", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        for (int i = 0; i < 40; i++) picked.Add((Hex)pick.Invoke(trap, null));
+        Assert.Greater(picked.Count, 1, "A different start now and then.");
+        CollectionAssert.IsSubsetOf(picked, LighthouseMouseTrap.Spawns);
+
+        Color rim = trap.Outline.sharedMaterial.GetColor("_Solid");
+        Assert.Greater(rim.r, rim.b, "His outline is red from the start.");
+        int left = trap.Board.StrikesToTrap(LighthouseMouseTrap.SpawnStrikes, LighthouseMouseTrap.SpawnReach,
+            LighthouseMouseTrap.SpawnBreadth, LighthouseMouseTrap.SpawnBudget);
+        Hex start = trap.Board.Mouse;
+        for (; left > 0 && trap.Board.State == MouseTrapBoard.Outcome.Playing; left--)
+        {
+            Assert.IsTrue(trap.Board.CanTrapWithin(left, out Hex strike, LighthouseMouseTrap.SpawnReach,
+                LighthouseMouseTrap.SpawnBreadth, LighthouseMouseTrap.SpawnBudget * 4), "The plan still holds.");
+            Assert.IsTrue(trap.AimAt(strike));
+            Assert.IsTrue(trap.TryStrike());
+            for (float t = 0f; t < 10f && trap.CurrentPhase != LighthouseMouseTrap.Phase.Aiming && trap.CurrentPhase != LighthouseMouseTrap.Phase.Caught; t += 0.1f)
+                trap.Tick(0.1f);
+            if (trap.Board.Strikes == 1 && trap.Board.State == MouseTrapBoard.Outcome.Playing)
+                Assert.AreNotEqual(start, trap.Board.Mouse, "No head start: he runs from the first strike.");
+        }
         Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, trap.Board.State);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Caught, trap.CurrentPhase);
     }
 
     [Test]

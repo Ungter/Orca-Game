@@ -185,71 +185,76 @@ public class MouseTrapBoardTests
     }
 
     [Test]
-    public void ResetPutsTheBoardBackAsItBegan()
+    public void ResetPutsTheBoardBackAsItBeganOrOnANewStart()
     {
-        var board = new MouseTrapBoard(Disk(4), null, 2, new Hex(1, 0)) { HeadStart = 1 };
+        var board = new MouseTrapBoard(Disk(4), null, 2, new Hex(1, 0));
         Assert.IsTrue(board.Strike(new Hex(-1, 0)));
         Assert.IsTrue(board.Strike(new Hex(0, 1)));
-        board.MouseTurn();
-        board.MouseTurn();
         while (board.State == MouseTrapBoard.Outcome.Playing) board.MouseTurn();
         board.Reset();
         Assert.AreEqual(MouseTrapBoard.Outcome.Playing, board.State);
         Assert.AreEqual(new Hex(1, 0), board.Mouse);
         Assert.IsEmpty(board.Sunk);
         Assert.AreEqual(0, board.Strikes);
-        Assert.AreEqual(0, board.Turns);
         Assert.IsTrue(board.IsOpen(new Hex(-1, 0)));
-        Assert.AreEqual(MouseTrapBoard.StepKind.Waited, board.MouseTurn().Kind, "His head start again.");
+
+        board.Reset(new Hex(-2, 1));
+        Assert.AreEqual(new Hex(-2, 1), board.Mouse, "A new start...");
+        board.MouseTurn();
+        board.Reset();
+        Assert.AreEqual(new Hex(-2, 1), board.Mouse, "...that later resets keep.");
+        board.Reset(new Hex(9, 9));
+        Assert.AreEqual(new Hex(-2, 1), board.Mouse, "Never off the board.");
     }
 
     [Test]
-    public void DuringHisHeadStartHeStandsStillButCanStillBeShutIn()
+    public void FromTheFirstStrikeHeRuns()
     {
-        var board = new MouseTrapBoard(Disk(4), null, 1, new Hex(0, 0)) { HeadStart = 6, BlunderChance = 0.0 };
-        for (int d = 0; d < 5; d++)
-        {
-            Assert.IsTrue(board.Strike(new Hex(0, 0).Neighbour(d)));
-            Assert.AreEqual(MouseTrapBoard.StepKind.Waited, board.MouseTurn().Kind);
-            Assert.AreEqual(new Hex(0, 0), board.Mouse);
-        }
-        Assert.IsTrue(board.Strike(new Hex(0, 0).Neighbour(5)));
-        Assert.AreEqual(MouseTrapBoard.StepKind.Trapped, board.MouseTurn().Kind);
-
-        var running = new MouseTrapBoard(Disk(4), null, 1, new Hex(0, 0)) { HeadStart = 1, BlunderChance = 0.0 };
-        Assert.AreEqual(MouseTrapBoard.StepKind.Waited, running.MouseTurn().Kind);
-        Assert.AreEqual(MouseTrapBoard.StepKind.Moved, running.MouseTurn().Kind, "Then he runs.");
+        var board = new MouseTrapBoard(Disk(4), null, 1, new Hex(0, 0)) { BlunderChance = 0.0 };
+        Assert.IsTrue(board.Strike(new Hex(3, 0)));
+        MouseTrapBoard.Step step = board.MouseTurn();
+        Assert.AreEqual(MouseTrapBoard.StepKind.Moved, step.Kind, "No head start.");
+        Assert.AreNotEqual(new Hex(0, 0), board.Mouse);
     }
 
-    // The search behind the fixed start: whether a few strikes are sure to shut him in however he
-    // runs. In the open he can't be caught quickly; with time to ring him (a head start) or
-    // against the houses he can.
+    // The search behind his starts: whether some strikes are sure to shut him in however he runs.
+    // In the open a few never do; in a dead end against the houses one does; out of a nook with two
+    // open sides he slips away from two; in a yard with two gates two do. A narrow, quick search may
+    // miss a run, but a run it finds is sure: played out against the real rules it shuts him in
+    // whichever way he breaks ties.
     [Test]
-    public void TheSearchFindsAShortRunOfStrikesThatIsSureToShutHimIn()
+    public void TheSearchFindsARunOfStrikesThatIsSureToShutHimIn()
     {
         var open = new MouseTrapBoard(Disk(4), null, 1, new Hex(0, 0));
         Assert.AreEqual(-1, open.StrikesToTrap(3, 2), "In the open, three strikes never do.");
 
-        var ringed = new MouseTrapBoard(Disk(4), null, 1, new Hex(0, 0)) { HeadStart = 5 };
-        Assert.AreEqual(6, ringed.StrikesToTrap(6, 1), "Five free strikes and a sixth ring him.");
-        Assert.IsTrue(ringed.CanTrapWithin(6, out Hex first, 1));
-        Assert.AreEqual(1, Hex.Distance(first, new Hex(0, 0)));
-
-        // A nook: houses on four sides leave two to sink; with one free strike the second shuts
-        // him in. Without it he slips out of the nook into the open.
         var hub = new Hex(0, 0);
-        var houses = new[] { hub.Neighbour(0), hub.Neighbour(1), hub.Neighbour(2), hub.Neighbour(3) };
-        Assert.AreEqual(-1, new MouseTrapBoard(Disk(4), houses, 1, hub).StrikesToTrap(2, 2));
-        var nook = new MouseTrapBoard(Disk(4), houses, 1, hub) { BlunderChance = 0.0, HeadStart = 1 };
-        Assert.AreEqual(2, nook.StrikesToTrap(3, 2));
-        // Play the search's plan out against the real rules.
-        for (int turn = 0; turn < 2 && nook.State == MouseTrapBoard.Outcome.Playing; turn++)
+        var deadEnd = new[] { hub.Neighbour(0), hub.Neighbour(1), hub.Neighbour(2), hub.Neighbour(3), hub.Neighbour(4) };
+        var end = new MouseTrapBoard(Disk(4), deadEnd, 1, hub);
+        Assert.IsTrue(end.CanTrapWithin(1, out Hex shut, 1), "A dead end: one strike shuts it.");
+        Assert.AreEqual(hub.Neighbour(5), shut);
+
+        var nook = new[] { hub.Neighbour(0), hub.Neighbour(1), hub.Neighbour(2), hub.Neighbour(3) };
+        Assert.AreEqual(-1, new MouseTrapBoard(Disk(4), nook, 1, hub).StrikesToTrap(2, 2), "Two open sides: he slips out.");
+
+        // A walled yard with a gate on either side: one strike can't shut both, but the search
+        // finds two that do, however he runs.
+        var yard = new List<Hex>();
+        foreach (Hex hex in Disk(2))
+            if (Hex.Distance(hex, hub) == 2 && hex != new Hex(2, 0) && hex != new Hex(-2, 0)) yard.Add(hex);
+        Assert.AreEqual(-1, new MouseTrapBoard(Disk(5), yard, 1, hub).StrikesToTrap(1, 3));
+        for (int seed = 0; seed < 6; seed++)
         {
-            Assert.IsTrue(nook.CanTrapWithin(2 - turn, out Hex strike, 2), "The plan still holds.");
-            Assert.IsTrue(nook.Strike(strike));
-            nook.MouseTurn();
+            var board = new MouseTrapBoard(Disk(5), yard, seed, hub) { BlunderChance = 0.0 };
+            int left = board.StrikesToTrap(8, 3, 6, 4000);
+            Assert.AreEqual(2, left, "Found by the narrow search.");
+            for (; board.State == MouseTrapBoard.Outcome.Playing; left--)
+            {
+                Assert.IsTrue(board.CanTrapWithin(left, out Hex strike, 3, 6, 16000), "The plan still holds.");
+                Assert.IsTrue(board.Strike(strike));
+                board.MouseTurn();
+            }
+            Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.State, "Seed " + seed);
         }
-        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, nook.State);
-        Assert.AreEqual(hub, nook.Mouse);
     }
 }
