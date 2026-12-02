@@ -65,6 +65,7 @@ public sealed class MouseTrapLightning : IDisposable
     private Vector3 to;
     private float time = -1f;
     private int shown;
+    private Color boltTint = Color.white;
 
     // The bolt is showing: from the strike until it has faded.
     public bool Striking => time >= 0f && time < FlickerTime + FadeTime;
@@ -92,9 +93,12 @@ public sealed class MouseTrapLightning : IDisposable
 
     // Strikes a point on the ground (a hex's top) whose hex reaches radius from it: the bolt, the
     // flash and the burst (sized to the hex) all at once.
-    public void Strike(Vector3 ground, float radius)
+    // A tint (the magician's deep blue, say) multiplies the bolt's, the flash's and the sparks' and
+    // embers' colours; without one the strike looks as ever.
+    public void Strike(Vector3 ground, float radius, Color? tint = null)
     {
         EnsureArt();
+        boltTint = tint ?? Color.white;
         to = ground;
         time = 0f;
         Strikes++;
@@ -106,7 +110,7 @@ public sealed class MouseTrapLightning : IDisposable
         bolt.transform.position = ground;
         Face();
         Show(0, 1f);
-        Burst(ground, Mathf.Max(1f, radius));
+        Burst(ground, Mathf.Max(1f, radius), tint);
     }
 
     public void Tick(float deltaTime)
@@ -160,7 +164,7 @@ public sealed class MouseTrapLightning : IDisposable
         if (boltRenderer == null) return;
         boltRenderer.enabled = Brightness > 0.001f;
         if (boltMaterial.mainTexture != frames[frame]) boltMaterial.mainTexture = frames[frame];
-        boltMaterial.color = new Color(1f, 1f, 1f, Brightness);
+        boltMaterial.color = new Color(boltTint.r, boltTint.g, boltTint.b, Brightness);
     }
 
     // Turned to the camera about the vertical, so the bolt stands upright and never edge-on.
@@ -174,7 +178,7 @@ public sealed class MouseTrapLightning : IDisposable
     }
 
     // The flash, and the burst where the bolt lands.
-    private void Burst(Vector3 at, float radius)
+    private void Burst(Vector3 at, float radius, Color? tint)
     {
         var strike = new GameObject("Lightning strike");
         strike.transform.SetParent(root, false);
@@ -184,7 +188,7 @@ public sealed class MouseTrapLightning : IDisposable
         glow.transform.localPosition = Vector3.up * 8f;
         Light light = glow.AddComponent<Light>();
         light.type = LightType.Point;
-        light.color = Cold;
+        light.color = tint.HasValue ? Cold * tint.Value : Cold;
         light.range = FlashRange;
         light.intensity = FlashIntensity;
         light.shadows = LightShadows.None;
@@ -202,6 +206,7 @@ public sealed class MouseTrapLightning : IDisposable
         streaks.renderMode = ParticleSystemRenderMode.Stretch;
         streaks.velocityScale = 0.05f;
         streaks.lengthScale = 1.5f;
+        if (tint.HasValue) main.startColor = tint.Value;
         Colour(sparks, Color.white, Spark, Violet);
         Shrink(sparks, 0.2f);
         sparks.Play();
@@ -227,6 +232,7 @@ public sealed class MouseTrapLightning : IDisposable
         main.startSize = new ParticleSystem.MinMaxCurve(radius * 0.25f, radius * 0.45f);
         main.gravityModifier = 1.2f;
         Throw(embers, radius * 0.25f);
+        if (tint.HasValue) main.startColor = tint.Value;
         Colour(embers, Inner, Spark, Violet);
         Shrink(embers, 0f);
         embers.Play();

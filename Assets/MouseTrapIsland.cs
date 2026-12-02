@@ -20,7 +20,7 @@ using Object = UnityEngine.Object;
 // A struck hex shakes, then drops into the sea taking all of that with it. Fences the villain
 // runs through fall flat (each run of fence falls as one, about its foot, away from him). For a
 // retry (Raise) every sunk hex comes back up into place and every fallen fence stands again.
-public sealed class MouseTrapIsland : IDisposable
+public sealed class MouseTrapIsland : IHexField, IDisposable
 {
     public const string GroundName = "IslandDemo:pCube1";
     private const float ShakeTime = 0.4f;

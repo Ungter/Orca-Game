@@ -39448,7 +39448,7 @@ MonoBehaviour:
   trigger: {fileID: 287648595}
   entrance: {fileID: 460478851}
   lookout: {fileID: 638923471}
-  hexRadius: 10
+  hexRadius: 7.5
   unreadableMeshes:
   - {fileID: 4068373912626513877, guid: 92fbfcb0c50c11b4bbf71b84ba420fe5, type: 3}
   - {fileID: -3651340359773577236, guid: d23783ca6715ff64fb8d8b58326471be, type: 3}

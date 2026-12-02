@@ -28,6 +28,8 @@ Each section names the files involved, so you can jump straight to the code.
 - [22. The story, the dialogue box and Orca](#22-the-story-the-dialogue-box-and-orca) - `Dialogue.cs`, `StoryDirector.cs`, `OrcaSpirit.cs`, `WandSpell.cs`
 - [23. Wind: falling leaves, flying petals, swaying plants](#23-wind-falling-leaves-flying-petals-swaying-plants) - `IslandWind.cs`
 - [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`, `MouseTrapWalls.cs`, `MouseTrapSpyglass.cs`
+- [25. The final game in two stages: the spirits' powers and the sea](#25-the-final-game-in-two-stages-the-spirits-powers-and-the-sea) - `LighthouseMouseTrap.cs`, `MouseTrapBoard.cs`, `MouseTrapSea.cs`, `MouseTrapMarks.cs`
+- [26. End credits](#26-end-credits) - `EndCredits.cs`, `TitleBanner.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -1629,10 +1631,9 @@ from the island's edge down into the sea, all the way round (about 1 km).
   the board (array BFS to the shore, transposition table keyed by Zobrist hashes of the sunk hexes),
   tries the `SpawnBreadth` (10) strikes within `SpawnReach` (3) that push the shore furthest from
   him, then leave him the fewest ways on, and gives up after `SpawnBudget` (8000) positions, so a
-  `true` is a proof and a `false` only "not found". Searching every open hex of the island this way
-  found only three, in the lee of the west house: (-2,1), (-1,1), (-2,2), caught in 6-8 strikes.
-  Anywhere else, with no head start, he outruns the walls. The world tests prove each start again
-  and play the found strikes out against the real rules.
+  `true` is a proof and a `false` only "not found". On the old 10 m board it found only three
+  starts with walls alone; the starts on the 7.5 m board, proven with the panther's bolts, are in
+  section 25.
 - **Seeing him:** he stands `VillainHeight` (2.8) x `MouseSize` tall and leans back `VillainLean`
   (30°) about his feet, so the 62° eagle's view sees him nearly face-on instead of squashed. A flat
   copy of his sprite 1.2x his size just behind him (`Orca/Villain Figure` with `_Solid`) outlines
@@ -1648,6 +1649,116 @@ from the island's edge down into the sea, all the way round (about 1 km).
   up top, the spirits bottom-left, the spyglass top-right. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
   `ClueMinigame`'s `BeginBoard`/`SetBoard`/`EndBoard` are gone), so `EaglePose` fits the
   island in the whole picture, in the middle.
+
+---
+
+## 25. The final game in two stages: the spirits' powers and the sea
+
+**Files:** `Assets/LighthouseMouseTrap.cs` (the two stages, powers, HUD), `Assets/MouseTrapBoard.cs`
+(the rules), `Assets/MouseTrapSea.cs` (stage two's board), `Assets/MouseTrapMarks.cs` (the powers'
+marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers),
+`Assets/MouseTrapWalls.cs` (`Lower`, `SetAlpha`), `Assets/MouseTrapLightning.cs` (tinted strikes)
+
+- **Flow:** stage one is the island as before, with smaller hexes (`hexRadius` 7.5 m, down from 10:
+  426 hexes, the middle 7 steps from the shore). It always ends in
+  stage two: shut in, he breaks free and dives for his boat from the water hex nearest him (depth 1,
+  by the coast); reaching the shore, he is already afloat and starts `EscapeLead` (2) hexes further
+  out. Only the sea can be lost; TRY AGAIN restarts the sea from the same start with the spirits
+  renewed (`ResetRound` per stage). Without a sea (no ocean in the scene) the old single-stage
+  ending is kept.
+- **Between the stages** (`Phase.StageBreak`, 3.6 s): the island's seams (`seam` material's
+  `_Color` alpha) and walls/house glows (`MouseTrapWalls.SetAlpha`) fade over 1 s, then the island
+  is raised whole (`Island.Raise`) and its walls put away. `CurrentStage` flips at the start, so
+  `Field`, `Board`, `Walls`, `Marks` and `EaglePose` all switch at once and `AimCamera`'s easing
+  does the zoom out (pitch 62° on the island, 70° on the sea). The fog is thinned again for the
+  farther view (`ThinFog`). The sea's outlines ripple out from the coast (`MouseTrapSea.Reveal`,
+  1-3 s) and he dives (or glides) to his start; his boat appears under him as he lands.
+- **The sea's board** (`MouseTrapSea`): its own `HexGrid` round the same origin, hexes
+  `SeaHexScale` (2x) the island's, so after the zoom they read about as big on screen. A sea hex is
+  land when any of 19 sample points is above the sea (the island's ground, or a downward raycast
+  hitting the islet, docks, rocks). Cells = the land hexes over the island plus every hex within
+  `SeaRings` (7) of them, filled breadth-first so every exit sits exactly 7 deep; land
+  inside the band is wall; exits are water cells with a neighbour off the board. Because land
+  hexes stay in `Cells` as walls, `MouseTrapBoard.IsShore` makes only the rim an exit. Outlines are one
+  mesh of flat ribbons (1.2 m, rim 2.6 m in red) at `WaterTop` (sea level + wave amplitude + 0.2),
+  additive on a copy of the seam material: lifted over the waves rather than drawn in the water
+  shader, which at the eagle's distance reads the same. Vertex alpha per edge carries the reveal.
+- **The rules** (`MouseTrapBoard`, all deterministic for a seed; the old path draws the same
+  numbers): `Turn`; `StrikeLife` (sea walls fade after 6 of his turns, `Faded` lists them);
+  `Strike(hex, lasting)` for the bolt and the reef; sticky hexes (`Splash`, `Spill` growing a ring a
+  turn, `Spread`) where every step in costs him a turn (`StepKind.Stuck`); `Guard` (guarded shore
+  is no exit; he waits there, `StepKind.Waited`, and is trapped only when no shore at all is
+  reachable); `Push` (away from the exits); `GustEvery` (every 3rd: two steps that turn, `GustNext`
+  warns); `Foresee`/`PredictStep`/`SuggestStrike`; the search's `waits` (free strikes).
+- **Powers** (keys 1-4 in `Spirits` order, Q cycles, again to go back to the light; uses per
+  stage `PowerUses` = Orca 1, Panther 2, Iguana 2, Antelope 1, pips under each head):
+
+  | Spirit | Island | Sea |
+  |---|---|---|
+  | Orca | Shore patrol: a shore hex and the shore beside it, 3 turns | Breach at/next to him: knocked 2 hexes back, no turn |
+  | Panther | Blue bolt sinks the hex (`Island.Sink`), no turn | Reef: a rock that never fades |
+  | Iguana | Potion: hex + 6 neighbours sticky | Slick: spreads 3 turns |
+  | Antelope | Foresight: `SuggestStrike` glows, arrow follows the aim (`PredictStep`), no blunder, no turn | His three-sided die (`TwentyOneDieArt`): 1 nothing, 2-3 free walls |
+
+  The rules apply on `TryStrike`; the world shows it on `Impact` after the spirit's own charge;
+  `Resolve` gives him his turn unless the power costs none. `MouseTrapMarks` draws puddles/slicks,
+  patrol floors and circling fins, reefs, foresight, the aim's preview (red where a power can't go),
+  the potion's flight and the breach.
+- **Debug:** the debug menu (\`) has a FINAL GAME section whose "Win the final game" button, live only
+  while the game runs, calls `LighthouseMouseTrap.DebugComplete`: straight to the winning line, the
+  credits and home, from either stage. The window closes itself so the ending plays.
+- **Starts:** `Spawns` are nine hexes 5-6 steps in from which `StrikesToTrap` (8 strikes, reach 3,
+  breadth 10, budget 8000) finds a sure trap when the first `SpawnFreeStrikes` (2) are the panther's
+  bolts (`waits` = 2). The search ran over all 135 hexes at least 4 deep (a few minutes in the
+  editor); the world tests prove the nine again and play one out, bolts first.
+- **Tuning** (a throwaway bot in the editor: each turn `SuggestStrike` with 5 strikes, reach 3,
+  breadth 6, budget 300; die on turn one, reefs next, slick when he is 3 from the rim, breach at 1;
+  12 seeded games per row, sea of 670 hexes, 528 water, 90 exits):
+
+  | Sea walls last | Gusts | From the coast (shut in on the island) | 3 out (got away) |
+  |---|---|---|---|
+  | 4 turns | every 3rd | 9/12 | 6/12 |
+  | **6 turns** | **every 3rd** | **12/12** | **10/12** |
+  | 8 turns | every 3rd | 12/12 | 11/12 |
+  | forever | every 3rd | 12/12 | 11/12 |
+  | 6 turns, no spirits | every 3rd | 6/12 | 2/12 |
+
+  So 6 and every 3rd: winnable, the spirits roughly double the catches, and trapping him on the
+  island is worth it. A person picks strikes less well than the search, so it plays harder than the
+  bot's numbers.
+
+---
+
+## 26. End credits
+
+**Files:** `Assets/EndCredits.cs`, `Assets/TitleBanner.cs` (the title screen's banner, shared with
+`TitleScreen`)
+
+- **The roll:** after the winning line, on black, the title screen's banner rises from the bottom
+  of the screen: the orca leaping from behind the parchment scroll with "The Magic of Moore Isle",
+  drawn by the same `TitleBanner.DrawOrca`/`DrawScroll` the title screen uses (art pixels of 4 screen
+  pixels at 720p; the scroll blown up to the biggest whole multiple, up to 3, that fills no more than
+  half the width). Under it, 40 art pixels down and 16 apart, "Programmers: Ted, Eshan",
+  "3D Artist: Xander" and "Artists: Alex, Max", each role in blue and its names in cream (the names
+  start where the pen stands after the role and a space), then 48 art pixels down a gold
+  THANK YOU FOR PLAYING at twice the size. It all rises 16 art pixels a second from behind a black
+  strip along the foot of the screen that holds the skip hint.
+- **The end:** the roll stops with the thank-you in the middle of the screen and holds it 2 s; then a
+  black overlay fades in over 1.6 s, holds black 0.6 s, and the caller's done runs: the final game
+  goes home, the scene reloads and the title screen fades in from black. Any key or click (after the
+  first 0.4 s) jumps straight to the fade.
+- **Drawn on top:** `GUI.depth` -950, set before the repaint-only early return. Unity sorts the GUI
+  scripts by the depth each sets on every event, so a depth set only on repaint was ignored and the
+  final game's own black fade (-60, set the same way) covered the credits: a black screen until it
+  went home. `LighthouseMouseTrap` now sets its depth first too.
+- **Stickers:** Orca, the magician and Iguana down the left edge, Panther, Antelope and Al Cachud down
+  the right, from their dialogue portraits. Each is made once when the credits start: the portrait's
+  drawn part is read back through a render texture (so its texture needn't be readable), point-sampled
+  to fit 96 texels, and laid on white paper cut 4 texels round every solid texel (a disc stamp), its
+  outermost paper texels a shade darker for a die-cut edge. They stand 24% of the screen's height
+  at 11.5% in from each side and 20/50/80% down, each at its own slant (-11° to 12°) under a soft
+  black copy of itself, and are slapped on one after another from 0.6 s, 0.35 s apart, landing from
+  1.6x their size with a little overshoot (ease-out-back).
 
 ---
 

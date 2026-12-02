@@ -99,11 +99,29 @@ public readonly struct HexGrid
 // off every shortest way to the shore instead; the dice are a System.Random the caller can seed or
 // swap (Random). CanTrapWithin searches whether some strikes are sure to shut him in however he runs
 // by the shortest way (LighthouseMouseTrap only starts him where it can).
+//
+// The second stage adds some rules, all off until used, so a board without them plays as before:
+//  - Turn counts his turns this go. With StrikeLife above 0 a strike fades: made on turn T it blocks
+//    his turns T+1 to T+StrikeLife and is raised again at the end of the last of them (a lasting
+//    strike never fades). Faded lists what was raised at the end of his last turn.
+//  - Sticky hexes (Splash, Spill): stepping onto one stops him, and his next turn is lost (a Stuck
+//    step), even from the shore. A spill grows one ring wider at the end of each of its turns.
+//  - A guarded shore (Guard): an orca patrols some shore hexes for some turns. He escapes only from
+//    an exit, a shore hex that is not guarded, and runs for the nearest open exit. When only guarded
+//    shore can be reached he goes to the nearest of it and waits there (a Waited step); he is trapped
+//    only when no open shore hex at all can be reached.
+//  - Push moves him back inland (an orca's breach) without taking a turn.
+//  - With GustEvery above 0, every that many turns a gust makes him take two steps, the second by
+//    the same rules (so from an exit it is his escape), unless the first stuck him or ended the game.
+//  - Foresee gives a hint: his next turn takes no blunder and breaks ties by the first hex in the
+//    board's order, which PredictStep and SuggestStrike then rely on.
+// The search (CanTrapWithin) knows only guards, treated as lasting for as long as it looks; it
+// ignores stickiness, fading strikes and gusts, so it is a proof only on boards without them.
 public sealed class MouseTrapBoard
 {
     public enum Outcome { Playing, Trapped, Escaped }
 
-    public enum StepKind { None, Moved, Escaped, Trapped }
+    public enum StepKind { None, Moved, Escaped, Trapped, Stuck, Waited }
 
     public const double DefaultBlunderChance = 1.0 / 3.0;
 
@@ -116,20 +134,55 @@ public sealed class MouseTrapBoard
         public readonly int Direction;
         // Moved: he stepped off every shortest way to the shore (a blunder).
         public readonly bool Blunder;
+        // Where his turn began, and where the first step of a gust ended (the start again when there
+        // was no gust). From, To, Direction and Blunder describe the last step he took.
+        public readonly Hex Start;
+        public readonly Hex Via;
+        public readonly bool Gusted;
 
         public Step(StepKind kind, Hex from, Hex to, int direction, bool blunder = false)
+            : this(kind, from, from, from, to, direction, blunder, false)
+        {
+        }
+
+        public Step(StepKind kind, Hex start, Hex via, Hex from, Hex to, int direction, bool blunder, bool gusted)
         {
             Kind = kind;
+            Start = start;
+            Via = via;
             From = from;
             To = to;
             Direction = direction;
             Blunder = blunder;
+            Gusted = gusted;
         }
     }
+
+    // A spill of the potion: the hexes it covers and how many more rings it will grow.
+    private sealed class Puddle
+    {
+        public readonly HashSet<Hex> Cells = new HashSet<Hex>();
+        public int Left;
+    }
+
+    private enum Plan { Escape, Trap, Wait, Step }
 
     private readonly HashSet<Hex> cells;
     private readonly HashSet<Hex> walls;
     private readonly HashSet<Hex> sunk = new HashSet<Hex>();
+    // Fading strikes: the turn at the end of which each one is raised again.
+    private readonly Dictionary<Hex, int> expiry = new Dictionary<Hex, int>();
+    private readonly HashSet<Hex> sticky = new HashSet<Hex>();
+    private readonly List<Puddle> puddles = new List<Puddle>();
+    // Guarded shore hexes: the turn at the end of which each guard leaves.
+    private readonly Dictionary<Hex, int> guards = new Dictionary<Hex, int>();
+    private readonly List<Hex> faded = new List<Hex>();
+    private readonly List<Hex> spread = new List<Hex>();
+    private readonly List<Hex> pushed = new List<Hex>();
+    // Scratch lists, reused to keep a turn free of garbage.
+    private readonly List<Hex> planned = new List<Hex>();
+    private readonly List<Hex> scratch = new List<Hex>();
+    private bool stuck;
     private System.Random random;
 
     public Hex Mouse { get; private set; }
@@ -140,6 +193,23 @@ public sealed class MouseTrapBoard
     public IReadOnlyCollection<Hex> Cells => cells;
     public IReadOnlyCollection<Hex> Walls => walls;
     public IReadOnlyCollection<Hex> Sunk => sunk;
+    // His turns taken this go (a turn spent stuck or waiting counts).
+    public int Turn { get; private set; }
+    // How many of his turns a strike lasts (0: for ever). Lasting strikes never fade.
+    public int StrikeLife { get; set; }
+    // Every this many turns a gust gives him a second step (0: never).
+    public int GustEvery { get; set; }
+    public bool GustNext => GustEvery > 0 && (Turn + 1) % GustEvery == 0;
+    public IReadOnlyCollection<Hex> Sticky => sticky;
+    public IReadOnlyCollection<Hex> Guarded => guards.Keys;
+    // What faded, what a spill grew onto (new sticky hexes), and where he was pushed, last time.
+    public IReadOnlyList<Hex> Faded => faded;
+    public IReadOnlyList<Hex> Spread => spread;
+    public IReadOnlyList<Hex> Pushed => pushed;
+    // His next turn is lost: he stepped onto a sticky hex.
+    public bool IsStuck => stuck;
+    // The hint is on: his next turn takes no blunder and breaks ties by the board's order.
+    public bool Foreseen { get; private set; }
     // The share of his steps (0 to 1) that are blunders off the shortest way.
     public double BlunderChance { get; set; } = DefaultBlunderChance;
     // The villain's dice (blunders, ties between equally short ways, which way he swims off).
@@ -177,11 +247,22 @@ public sealed class MouseTrapBoard
         return best;
     }
 
-    // Back to how the game began: every sunk hex raised, no strikes, him on his start (or on a new
-    // start, if one is given and open).
+    // Back to how the game began: every sunk hex raised, no strikes, no sticky hexes, spills or
+    // guards, him free and on his start (or on a new start, if one is given and open), the turn
+    // clock at 0. StrikeLife and GustEvery are settings and stay.
     public void Reset(Hex? start = null)
     {
         sunk.Clear();
+        expiry.Clear();
+        sticky.Clear();
+        puddles.Clear();
+        guards.Clear();
+        faded.Clear();
+        spread.Clear();
+        pushed.Clear();
+        stuck = false;
+        Foreseen = false;
+        Turn = 0;
         Strikes = 0;
         State = Outcome.Playing;
         if (start.HasValue && IsOpen(start.Value)) Start = start.Value;
@@ -205,12 +286,166 @@ public sealed class MouseTrapBoard
 
     public bool CanStrike(Hex hex) => State == Outcome.Playing && IsOpen(hex) && hex != Mouse;
 
-    public bool Strike(Hex hex)
+    // Strikes a hex. With StrikeLife above 0 the strike fades after that many of his turns, unless
+    // it is lasting.
+    public bool Strike(Hex hex, bool lasting = false)
     {
         if (!CanStrike(hex)) return false;
         sunk.Add(hex);
+        if (StrikeLife > 0 && !lasting) expiry[hex] = Turn + StrikeLife;
+        else expiry.Remove(hex);
         Strikes++;
         return true;
+    }
+
+    // How many of his turns a sunk hex still blocks, or -1 if it is not sunk or never fades.
+    public int TurnsLeft(Hex hex) => sunk.Contains(hex) && expiry.TryGetValue(hex, out int last) ? last - Turn : -1;
+
+    // ---- The potion, the orca and the hint ----------------------------------------------------
+
+    // Makes every hex within radius of the centre (houses excepted) sticky.
+    public bool Splash(Hex centre, int radius = 1)
+    {
+        if (State != Outcome.Playing || !cells.Contains(centre)) return false;
+        foreach (Hex cell in cells)
+            if (!walls.Contains(cell) && Hex.Distance(cell, centre) <= radius) sticky.Add(cell);
+        return true;
+    }
+
+    // Makes the centre sticky; at the end of each of his next growTurns turns the spill grows one
+    // ring, onto every hex beside it that is not a house. Each spill grows on its own.
+    public bool Spill(Hex centre, int growTurns = 3)
+    {
+        if (State != Outcome.Playing || !cells.Contains(centre)) return false;
+        if (walls.Contains(centre)) return true;
+        sticky.Add(centre);
+        if (growTurns > 0)
+        {
+            var puddle = new Puddle { Left = growTurns };
+            puddle.Cells.Add(centre);
+            puddles.Add(puddle);
+        }
+        return true;
+    }
+
+    // The orca guards a shore hex and the shore hexes beside it through his next turns turns
+    // (a later guard of the same hex lasts as long as the longer of the two).
+    public bool Guard(Hex hex, int turns = 3)
+    {
+        if (State != Outcome.Playing || !IsShore(hex)) return false;
+        int last = Turn + Mathf.Max(1, turns);
+        GuardHex(hex, last);
+        for (int d = 0; d < 6; d++)
+        {
+            Hex next = hex.Neighbour(d);
+            if (IsShore(next)) GuardHex(next, last);
+        }
+        return true;
+    }
+
+    private void GuardHex(Hex hex, int last)
+    {
+        if (!guards.TryGetValue(hex, out int old) || old < last) guards[hex] = last;
+    }
+
+    public bool IsGuarded(Hex hex) => guards.ContainsKey(hex);
+
+    // A shore hex he can escape from: shore the orca is not guarding.
+    public bool IsExit(Hex hex) => IsShore(hex) && !IsGuarded(hex);
+
+    // The orca's breach throws him back: up to steps times he is moved to the open neighbour furthest
+    // from the nearest open shore hex (guarded or not), if that is further than where he stands
+    // (ties by the dice). It takes no turn. Returns the steps taken; Pushed lists where he landed.
+    public int Push(int steps = 2)
+    {
+        pushed.Clear();
+        if (State != Outcome.Playing) return 0;
+        Dictionary<Hex, int> toShore = ShoreDistances();
+        for (int n = 0; n < steps; n++)
+        {
+            if (!toShore.TryGetValue(Mouse, out int here)) break;
+            int far = here;
+            planned.Clear();
+            for (int d = 0; d < 6; d++)
+            {
+                Hex next = Mouse.Neighbour(d);
+                if (!IsOpen(next) || !toShore.TryGetValue(next, out int distance) || distance <= here) continue;
+                if (distance > far)
+                {
+                    far = distance;
+                    planned.Clear();
+                }
+                if (distance == far) planned.Add(next);
+            }
+            if (planned.Count == 0) break;
+            Mouse = planned[random.Next(planned.Count)];
+            pushed.Add(Mouse);
+        }
+        return pushed.Count;
+    }
+
+    // The hint: his next turn takes no blunder (the dice are still rolled) and, between equally
+    // short steps, takes the first in the board's order (lowest q, then r).
+    public void Foresee() => Foreseen = true;
+
+    // Where he would step on his next turn under the foreseen rule (the first step of a gust), if
+    // the hex extraStrike were struck as well; Mouse if he would escape, be trapped, be stuck or
+    // wait. Changes nothing and rolls no dice.
+    public Hex PredictStep(Hex? extraStrike = null)
+    {
+        if (State != Outcome.Playing || stuck) return Mouse;
+        HashSet<Hex> gone = sunk;
+        if (extraStrike.HasValue && extraStrike.Value != Mouse)
+        {
+            gone = new HashSet<Hex>(sunk);
+            gone.Add(extraStrike.Value);
+        }
+        if (PlanStep(gone, planned) != Plan.Step) return Mouse;
+        planned.Sort(Compare);
+        return planned[0];
+    }
+
+    // A strike worth making: when CanTrapWithin finds a sure run, its first strike (true).
+    // Otherwise (false) the likeliest open hex within reach of him: the one that puts the nearest
+    // exit furthest from him, then leaves him the fewest equally short first steps, then is nearest
+    // him, then comes first in the board's order. Mouse if there is no such hex.
+    public bool SuggestStrike(out Hex strike, int strikes = 8, int reach = 3, int breadth = 10, int budget = 8000)
+    {
+        strike = Mouse;
+        if (State != Outcome.Playing) return false;
+        if (CanTrapWithin(strikes, out Hex first, reach, breadth, budget))
+        {
+            strike = first;
+            return true;
+        }
+        // The search has just laid out the board by number (hexes are in the board's order).
+        int mouse = index[Mouse];
+        int best = -1, bestFar = 0, bestWays = 0, bestNear = 0;
+        for (int i = 0; i < hexes.Length; i++)
+        {
+            int near = Hex.Distance(hexes[i], Mouse);
+            if (closed[i] || i == mouse || near > searchReach) continue;
+            closed[i] = true;
+            FillDistances(trial);
+            closed[i] = false;
+            int far = trial[mouse] < 0 ? int.MaxValue : trial[mouse];
+            int ways = 0;
+            if (far != int.MaxValue)
+                for (int d = 0; d < 6; d++)
+                {
+                    int next = neighbours[mouse * 6 + d];
+                    if (next >= 0 && next != i && !closed[next] && trial[next] == far - 1) ways++;
+                }
+            if (best < 0 || far > bestFar || (far == bestFar && (ways < bestWays || (ways == bestWays && near < bestNear))))
+            {
+                best = i;
+                bestFar = far;
+                bestWays = ways;
+                bestNear = near;
+            }
+        }
+        if (best >= 0) strike = hexes[best];
+        return false;
     }
 
     // Puts the villain on a hex of the caller's choosing (tests, a fixed start).
@@ -219,10 +454,43 @@ public sealed class MouseTrapBoard
         if (IsOpen(hex)) Mouse = hex;
     }
 
+    // His turn: the turn clock ticks, then he takes his step (or two in a gust), or loses the turn
+    // if he is stuck; at the end of it strikes fade, spills grow and guards leave.
     public Step MouseTurn()
     {
         if (State != Outcome.Playing) return new Step(StepKind.None, Mouse, Mouse, -1);
-        if (IsShore(Mouse))
+        Turn++;
+        faded.Clear();
+        spread.Clear();
+        Hex start = Mouse;
+        Step result;
+        if (stuck)
+        {
+            stuck = false;
+            result = new Step(StepKind.Stuck, start, start, -1);
+        }
+        else
+        {
+            result = Advance();
+            if (GustEvery > 0 && Turn % GustEvery == 0 && result.Kind == StepKind.Moved && !stuck)
+            {
+                Step second = Advance();
+                result = new Step(second.Kind, start, result.To, second.From, second.To, second.Direction, second.Blunder, true);
+            }
+        }
+        Foreseen = false;
+        EndTurn();
+        return result;
+    }
+
+    // One step by the rules: escape from an exit, else a step along a shortest way to the nearest
+    // open exit (or, with only guarded shore in reach, to the nearest open shore), a wait on
+    // such shore, or the end of the game with no shore to reach.
+    private Step Advance()
+    {
+        Hex from = Mouse;
+        Plan plan = PlanStep(sunk, planned);
+        if (plan == Plan.Escape)
         {
             var ways = new List<int>();
             for (int d = 0; d < 6; d++)
@@ -231,38 +499,109 @@ public sealed class MouseTrapBoard
             State = Outcome.Escaped;
             return new Step(StepKind.Escaped, Mouse, Mouse.Neighbour(direction), direction);
         }
-        Dictionary<Hex, int> toShore = ShoreDistances();
-        if (!toShore.TryGetValue(Mouse, out int here))
+        if (plan == Plan.Trap)
         {
             State = Outcome.Trapped;
             return new Step(StepKind.Trapped, Mouse, Mouse, -1);
         }
-        var best = new List<Hex>();
-        for (int d = 0; d < 6; d++)
-        {
-            Hex next = Mouse.Neighbour(d);
-            if (IsOpen(next) && toShore.TryGetValue(next, out int distance) && distance == here - 1) best.Add(next);
-        }
-        Hex from = Mouse;
+        if (plan == Plan.Wait) return new Step(StepKind.Waited, from, from, -1);
         // Now and then a blunder: an open neighbour off every shortest way (always rolled, so a
-        // seed gives the same game whatever the board).
-        bool blunder = random.NextDouble() < BlunderChance;
+        // seed gives the same game whatever the board). Foreseen, he rolls but never blunders.
+        bool blunder = random.NextDouble() < BlunderChance && !Foreseen;
         if (blunder)
         {
             var astray = new List<Hex>();
             for (int d = 0; d < 6; d++)
             {
                 Hex next = Mouse.Neighbour(d);
-                if (IsOpen(next) && !best.Contains(next)) astray.Add(next);
+                if (IsOpen(next) && !planned.Contains(next)) astray.Add(next);
             }
             if (astray.Count > 0)
             {
                 Mouse = astray[random.Next(astray.Count)];
+                if (sticky.Contains(Mouse)) stuck = true;
                 return new Step(StepKind.Moved, from, Mouse, -1, true);
             }
         }
-        Mouse = best[random.Next(best.Count)];
+        if (Foreseen)
+        {
+            planned.Sort(Compare);
+            Mouse = planned[0];
+        }
+        else Mouse = planned[random.Next(planned.Count)];
+        if (sticky.Contains(Mouse)) stuck = true;
         return new Step(StepKind.Moved, from, Mouse, -1);
+    }
+
+    // What he would do from where he stands, with the hexes in gone shut: Escape from an exit, Trap
+    // with no open shore to reach, Wait when he already stands on the nearest guarded shore, else Step,
+    // with the open neighbours one nearer the target in best (in direction order).
+    private Plan PlanStep(HashSet<Hex> gone, List<Hex> best)
+    {
+        best.Clear();
+        if (IsExit(Mouse)) return Plan.Escape;
+        Dictionary<Hex, int> toShore = ShoreDistances(gone, true);
+        if (!toShore.ContainsKey(Mouse))
+        {
+            // No open exit in reach: make for the guarded shore, and wait there.
+            if (guards.Count == 0) return Plan.Trap;
+            toShore = ShoreDistances(gone);
+            if (!toShore.ContainsKey(Mouse)) return Plan.Trap;
+        }
+        int here = toShore[Mouse];
+        for (int d = 0; d < 6; d++)
+        {
+            Hex next = Mouse.Neighbour(d);
+            if (IsOpen(next, gone) && toShore.TryGetValue(next, out int distance) && distance == here - 1) best.Add(next);
+        }
+        return best.Count > 0 ? Plan.Step : Plan.Wait;
+    }
+
+    // The end of his turn: strikes whose time is up are raised, each spill grows a ring, and guards
+    // whose time is up leave.
+    private void EndTurn()
+    {
+        if (expiry.Count > 0)
+        {
+            scratch.Clear();
+            foreach (var pair in expiry)
+                if (pair.Value <= Turn) scratch.Add(pair.Key);
+            scratch.Sort(Compare);
+            foreach (Hex hex in scratch)
+            {
+                expiry.Remove(hex);
+                if (sunk.Remove(hex)) faded.Add(hex);
+            }
+        }
+        if (puddles.Count > 0)
+        {
+            foreach (Puddle puddle in puddles)
+            {
+                scratch.Clear();
+                foreach (Hex cell in puddle.Cells)
+                    for (int d = 0; d < 6; d++)
+                    {
+                        Hex next = cell.Neighbour(d);
+                        if (cells.Contains(next) && !walls.Contains(next) && !puddle.Cells.Contains(next) && !scratch.Contains(next))
+                            scratch.Add(next);
+                    }
+                foreach (Hex hex in scratch)
+                {
+                    puddle.Cells.Add(hex);
+                    if (sticky.Add(hex)) spread.Add(hex);
+                }
+                puddle.Left--;
+            }
+            puddles.RemoveAll(puddle => puddle.Left <= 0);
+            spread.Sort(Compare);
+        }
+        if (guards.Count > 0)
+        {
+            scratch.Clear();
+            foreach (var pair in guards)
+                if (pair.Value <= Turn) scratch.Add(pair.Key);
+            foreach (Hex hex in scratch) guards.Remove(hex);
+        }
     }
 
     // Whether the villain could still reach the shore (he is not yet shut in).
@@ -272,13 +611,14 @@ public sealed class MouseTrapBoard
     // hex counts as open.
     public Dictionary<Hex, int> ShoreDistances() => ShoreDistances(sunk);
 
-    private Dictionary<Hex, int> ShoreDistances(HashSet<Hex> gone)
+    // With exitsOnly the distances are to the nearest open exit (shore that is not guarded).
+    private Dictionary<Hex, int> ShoreDistances(HashSet<Hex> gone, bool exitsOnly = false)
     {
         var distance = new Dictionary<Hex, int>();
         var queue = new Queue<Hex>();
         foreach (Hex cell in ShoreCells())
         {
-            if (IsOpen(cell, gone))
+            if (IsOpen(cell, gone) && !(exitsOnly && guards.ContainsKey(cell)))
             {
                 distance[cell] = 0;
                 queue.Enqueue(cell);
@@ -323,29 +663,38 @@ public sealed class MouseTrapBoard
     // put the shore furthest from him, then leave him the fewest ways on. Limiting breadth (strikes
     // tried each turn) or budget (positions looked at) makes it quick but it may then miss a run:
     // true is still sure, false only means none was found. firstStrike opens the run.
-    public bool CanTrapWithin(int strikes, out Hex firstStrike, int reach = 3, int breadth = int.MaxValue, int budget = int.MaxValue)
+    // The first waits strikes of the run are made without him moving in between (free strikes, like
+    // an instant bolt). The search takes the guards as they are now to last for good: an exit is a
+    // shore hex that is not guarded, and he is caught once none can be reached. It ignores sticky
+    // hexes, fading strikes and gusts, so it is a proof only on a board without them. It changes
+    // neither the board nor its dice.
+    public bool CanTrapWithin(int strikes, out Hex firstStrike, int reach = 3, int breadth = int.MaxValue, int budget = int.MaxValue, int waits = 0)
     {
         firstStrike = default;
         if (State != Outcome.Playing) return State == Outcome.Trapped;
         BuildIndex();
-        for (int i = 0; i < hexes.Length; i++) closed[i] = !IsOpen(hexes[i]);
+        for (int i = 0; i < hexes.Length; i++)
+        {
+            closed[i] = !IsOpen(hexes[i]);
+            exit[i] = shore[i] && !IsGuarded(hexes[i]);
+        }
         searchReach = Mathf.Max(1, reach);
         searchBreadth = Mathf.Max(1, breadth);
         searchBudget = Mathf.Max(1, budget);
         searched = 0;
         positionKey = 0;
         known.Clear();
-        bool caught = Catches(index[Mouse], strikes, 0, out int first);
+        bool caught = Catches(index[Mouse], strikes, 0, Mathf.Max(0, waits), out int first);
         known.Clear();
         if (caught && first >= 0) firstStrike = hexes[first];
         return caught;
     }
 
     // The fewest strikes (up to most) found sure to shut him in from here, or -1.
-    public int StrikesToTrap(int most, int reach = 3, int breadth = int.MaxValue, int budget = int.MaxValue)
+    public int StrikesToTrap(int most, int reach = 3, int breadth = int.MaxValue, int budget = int.MaxValue, int waits = 0)
     {
         for (int strikes = 1; strikes <= most; strikes++)
-            if (CanTrapWithin(strikes, out _, reach, breadth, budget)) return strikes;
+            if (CanTrapWithin(strikes, out _, reach, breadth, budget, waits)) return strikes;
         return -1;
     }
 
@@ -355,6 +704,8 @@ public sealed class MouseTrapBoard
     private Dictionary<Hex, int> index;
     private int[] neighbours;
     private bool[] shore;
+    // Where he can escape from in this search: shore that is not guarded.
+    private bool[] exit;
     private bool[] closed;
     private int[] queue;
     private int[] trial;
@@ -375,6 +726,7 @@ public sealed class MouseTrapBoard
         for (int i = 0; i < count; i++) index[hexes[i]] = i;
         neighbours = new int[count * 6];
         shore = new bool[count];
+        exit = new bool[count];
         closed = new bool[count];
         queue = new int[count];
         trial = new int[count];
@@ -389,14 +741,14 @@ public sealed class MouseTrapBoard
         }
     }
 
-    // Steps from each hex to the nearest open shore hex over open hexes (-1: no way there).
+    // Steps from each hex to the nearest open exit over open hexes (-1: no way there).
     private void FillDistances(int[] distance)
     {
         int head = 0, tail = 0;
         for (int i = 0; i < hexes.Length; i++)
         {
             distance[i] = -1;
-            if (shore[i] && !closed[i])
+            if (exit[i] && !closed[i])
             {
                 distance[i] = 0;
                 queue[tail++] = i;
@@ -415,13 +767,15 @@ public sealed class MouseTrapBoard
         }
     }
 
-    // The player's turn: some strike after which every way he can run still loses for him.
-    private bool Catches(int mouse, int strikes, int depth, out int strike)
+    // The player's turn: some strike after which every way he can run still loses for him. The
+    // next free strikes of the run are made with no move of his in between.
+    private bool Catches(int mouse, int strikes, int depth, int free, out int strike)
     {
         strike = -1;
         if (strikes <= 0 || searched >= searchBudget) return false;
         searched++;
-        ulong position = positionKey ^ ((ulong)(mouse + 1) * 0x9E3779B97F4A7C15UL) ^ ((ulong)strikes << 58);
+        ulong position = positionKey ^ ((ulong)(mouse + 1) * 0x9E3779B97F4A7C15UL) ^ ((ulong)strikes << 58)
+            ^ ((ulong)free * 0xC2B2AE3D27D4EB4FUL);
         if (depth > 0 && known.TryGetValue(position, out bool settled)) return settled;
         Hex at = hexes[mouse];
         var tries = new List<(int score, int cell)>();
@@ -453,7 +807,7 @@ public sealed class MouseTrapBoard
             int cell = tries[n].cell;
             closed[cell] = true;
             positionKey ^= keys[cell];
-            caught = Runs(mouse, strikes - 1, depth + 1);
+            caught = free > 0 ? Catches(mouse, strikes - 1, depth + 1, free - 1, out _) : Runs(mouse, strikes - 1, depth + 1);
             closed[cell] = false;
             positionKey ^= keys[cell];
             if (caught) strike = cell;
@@ -471,12 +825,12 @@ public sealed class MouseTrapBoard
         FillDistances(distance);
         int here = distance[mouse];
         if (here < 0) return true;
-        if (strikesLeft <= 0 || shore[mouse]) return false;
+        if (strikesLeft <= 0 || exit[mouse]) return false;
         for (int d = 0; d < 6; d++)
         {
             int next = neighbours[mouse * 6 + d];
             if (next < 0 || closed[next] || distance[next] != here - 1) continue;
-            if (!Catches(next, strikesLeft, depth, out _)) return false;
+            if (!Catches(next, strikesLeft, depth, 0, out _)) return false;
         }
         return true;
     }

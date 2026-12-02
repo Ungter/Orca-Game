@@ -3,14 +3,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
-// The final game, played from the top of the lighthouse once the Orca statue's anagram is solved. The
-// player presses E at the foot of the lighthouse's stair (trigger); the screen fades to black,
-// they are carried up into the lantern (lookout), and the view rises high above the lighthouse's
-// side of the island and looks steeply down on it like an eagle, the whole island in frame. The
-// island splits into hexes (MouseTrapIsland), the houses stand as walls (their hexes glowing yellow,
-// MouseTrapWalls), and the villain starts on a hex picked at random from Spawns: each one a hex from
-// which a search (MouseTrapBoard.CanTrapWithin) has found strikes sure to shut him in however he
-// runs by the shortest way, so every start can be won. He runs from the first strike.
+// The final game, played from the top of the lighthouse once the Orca statue's anagram is solved, in
+// two stages: on the island, then out on the sea. The player presses E at the foot of the
+// lighthouse's stair (trigger); the screen fades to black, they are carried up into the lantern
+// (lookout), and the view rises high above the lighthouse's side of the island and looks steeply
+// down on it like an eagle, the whole island in frame. The island splits into hexes
+// (MouseTrapIsland), the houses stand as walls (their hexes glowing yellow, MouseTrapWalls), and the
+// villain starts on a hex picked at random from Spawns. He runs from the first strike.
 //
 // Each turn the player aims the lighthouse's light at a hex with WASD (its beam swings over onto
 // it, quickly but smoothly) and locks it in with Space or E: the guardians' spirits in the
@@ -18,18 +17,38 @@ using UnityEngine.SceneManagement;
 // (MouseTrapLightning) cracks down out of the sky onto the hex (flash, sparks, a shake of the
 // view) and a low wall of light shoots up round it (MouseTrapWalls). Then the villain takes a step
 // towards the shore by the shortest way (now and then a blunder off it), knocking flat any fence he
-// runs through. Shut him in so he can't reach the shore and he is caught: the screen fades slowly
-// to black, the winning line shows and the end credits roll (EndCredits), then the title screen.
-// Let him reach the shore and he gets away onto the water: the losing line shows with TRY AGAIN (E,
-// Space, Enter or a click), which takes the walls down and puts him on a new random start for
-// another go.
+// runs through.
+//
+// Instead of the light, the player may call on one of the spirits (keys 1 to 4, or Q to cycle;
+// each PowerUses times a stage). Each has its own power on each stage (MouseTrapMarks shows them):
+// - Orca: on the island a shore patrol (a shore hex and the shore beside it are no way out for
+//   PatrolTurns of his turns); on the sea a breach beside him that knocks him BreachPush hexes back.
+// - Panther (the magician): on the island a magic bolt that sinks a hex into the sea, so quick he
+//   gets no step; on the sea a reef that never fades.
+// - Iguana (the alchemist): on the island a sticky potion over a hex and its neighbours; on the sea
+//   a slick that spreads for SlickGrowTurns turns. Every step he takes into either costs him a turn.
+// - Antelope: on the island foresight (the best hex to strike glows, and an arrow shows where he
+//   will run from the aimed hex); on the sea his three-sided die from the twenty-one table: 1 and
+//   nothing comes of it, 2 or 3 and that many walls of light go up before he moves.
+// The breach, the bolt and foresight cost no turn; the others take the turn the light would.
+//
+// Stage one ends either way. Shut in, he breaks free and dives for his boat; reaching the shore,
+// he gets away onto the water, EscapeLead hexes out. The island's seams fade, its walls go down,
+// the view pulls out over the sea (MouseTrapSea: hexes SeaHexScale times bigger, SeaRings deep all
+// round the island) and the sea's outlines ripple out from the coast, the rim he runs for in red.
+// On the water a wall of light fades after SeaWallTurns of his turns, and every SeaGustEvery-th
+// turn the wind fills his sail and he goes two hexes (the turn before, a warning says so). Shut
+// him in on the sea and he is caught: the screen fades slowly to black, the winning line shows and
+// the end credits roll (EndCredits), then the title screen. Let him reach the rim and he gets
+// away: the losing line shows with TRY AGAIN (E, Space, Enter or a click), which starts the sea
+// again from where it began, the spirits renewed.
 //
 // While it runs, the moonlight is turned to fall from the lighthouse, the lighthouse's turning
 // beam is put out, and the aim is a six-sided shaft from the lantern whose foot lights exactly the
 // aimed hex, glowing brighter as the spirits charge. The villain stands tall and leans back to the
 // view so the steep view doesn't squash him, a red beacon stands over him wherever he goes, a
 // spyglass in the top-right corner keeps him in close-up (MouseTrapSpyglass), and when anything
-// blocks the view of him, a cone of view opens to him (MouseTrapSightline). The island sits in the
+// blocks the view of him, a cone of view opens to him (MouseTrapSightline). The board sits in the
 // middle of the picture; the controls are written up top while the player plays.
 [DefaultExecutionOrder(-40)]
 public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
@@ -53,13 +72,18 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float TextFadeTime = 1.2f;
     private const float TextHoldTime = 4.5f;
     public const string TryAgainText = "TRY AGAIN";
-    // Where the villain may start, one picked at random each go: the hexes of the island's board
-    // from which the search below (MouseTrapBoard.StrikesToTrap) finds strikes sure to shut him in
-    // however he runs by the shortest way, so every start can be won. Searching every open hex
-    // found only these, in the lee of the west house: anywhere else, with no head start, he can
-    // outrun the walls to the shore. The world tests search each one again, so a change to the
-    // island that spoils one shows.
-    public static readonly Hex[] Spawns = { new Hex(-2, 1), new Hex(-1, 1), new Hex(-2, 2) };
+    // Where the villain may start, one picked at random each go: hexes of the island's board five or
+    // six steps from the shore from which the search below (MouseTrapBoard.StrikesToTrap) finds
+    // strikes sure to shut him in however he runs by the shortest way, the first SpawnFreeStrikes of
+    // them the panther's bolts (which give him no step), so every start can be won. Searching every
+    // hex at least four steps in found these (the deepest are six). The world tests search each one
+    // again, so a change to the island that spoils one shows.
+    public static readonly Hex[] Spawns =
+    {
+        new Hex(-4, 3), new Hex(-3, 3), new Hex(-3, 2), new Hex(-3, 4), new Hex(-1, 0),
+        new Hex(4, -11), new Hex(3, -10), new Hex(-5, 10), new Hex(-3, 8),
+    };
+    public const int SpawnFreeStrikes = 2;
     // That search: at most SpawnStrikes strikes within SpawnReach hexes of him, the SpawnBreadth
     // most promising tried each turn, giving up after SpawnBudget positions.
     public const int SpawnStrikes = 8;
@@ -105,8 +129,72 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float SpiritStagger = 0.2f;
     private const float SpiritFlashTime = 0.45f;
     private static readonly Color SpiritGlow = new Color(0.6f, 0.92f, 1f);
+    // The spirits by number, in Spirits' order (and on keys 1 to 4), their names, and how many times
+    // each can be called on each stage.
+    public const int OrcaSpirit = 0, PantherSpirit = 1, IguanaSpirit = 2, AntelopeSpirit = 3;
+    private static readonly string[] SpiritNames = { "ORCA", "PANTHER", "IGUANA", "ANTELOPE" };
+    public static readonly int[] PowerUses = { 1, 2, 2, 1 };
+    public const int PatrolTurns = 3;
+    public const int PuddleRadius = 1;
+    public const int SlickGrowTurns = 3;
+    public const int BreachPush = 2;
+    // The antelope's foresight looks for a sure trap within this many strikes, giving up after this
+    // many positions (a lighter search than the starts', so it doesn't stall a frame).
+    public const int ForesightStrikes = 6;
+    public const int ForesightBudget = 1200;
+    // Each spirit's power on the island and on the sea, and a line on what it does.
+    private static readonly string[,] PowerNames =
+    {
+        { "SHORE PATROL", "BREACH" },
+        { "MAGIC BOLT", "REEF" },
+        { "STICKY POTION", "SPREADING SLICK" },
+        { "FORESIGHT", "DOUBLE OR NOTHING" },
+    };
+    private static readonly string[,] PowerHints =
+    {
+        { "AIM AT THE SHORE: NO WAY OUT THERE FOR 3 TURNS", "AIM AT HIM OR BESIDE HIM: SHE KNOCKS HIM 2 HEXES BACK" },
+        { "SINKS A HEX - SO QUICK HE GETS NO STEP", "RAISES A ROCK THAT NEVER FADES" },
+        { "SPLASHES 7 HEXES: EVERY STEP IN COSTS HIM A TURN", "SPREADS FOR 3 TURNS: EVERY STEP IN COSTS HIM A TURN" },
+        { "THE BEST HEX GLOWS, AN ARROW SHOWS HIS NEXT STEP", "ROLL HIS DIE: 1 NOTHING, 2 OR 3 FREE WALLS" },
+    };
+    private static readonly Color RefusedRed = new Color(1f, 0.25f, 0.18f);
+    // Stage two: the sea round the island, in hexes SeaHexScale times the island's, SeaRings deep.
+    public const float SeaHexScale = 2f;
+    public const int SeaRings = 7;
+    // On the water a wall of light lasts this many of his turns, and every SeaGustEvery-th turn the
+    // wind fills his sail and he goes two hexes. Got away from the island, he starts EscapeLead
+    // hexes further out to sea.
+    public const int SeaWallTurns = 6;
+    public const int SeaGustEvery = 3;
+    public const int EscapeLead = 2;
+    public static readonly string[] StageNames = { "STAGE 1: THE ISLAND", "STAGE 2: THE SEA" };
+    public const string BrokeFreeText = "HE BREAKS FREE AND DIVES FOR HIS BOAT!";
+    public const string TookToSeaText = "HE'S AWAY ON THE WATER!";
+    public const string AfterHimText = "AFTER HIM!";
+    public const string StuckText = "STUCK IN THE POTION!";
+    public const string DratText = "DRAT!";
+    public const string GustText = "THE WIND IS RISING: NEXT TURN HE SAILS 2 HEXES";
+    // Over the sea the eagle looks down more steeply, so the far side of the band reads.
+    private const float SeaPitch = 70f;
+    // Between the stages: the island's seams fade over SeamFadeTime while he dives (DiveTime), the
+    // sea's outlines ripple out from RevealStart over RevealTime, and play resumes at StageBreakTime.
+    public const float StageBreakTime = 3.6f;
+    private const float DiveTime = 1.2f;
+    private const float SeamFadeTime = 1f;
+    private const float RevealStart = 1f;
+    private const float RevealTime = 2f;
+    // The antelope's die tumbles for RollTime, then shows its face for RollShowTime.
+    public const float RollTime = 0.9f;
+    public const float RollShowTime = 0.8f;
+    private const float NoticeTime = 1.6f;
+    // His boat on the sea: this share of a sea hex long, riding Freeboard (at the model's own size)
+    // out of the water as in the opening, his feet on its aft bench.
+    private const float BoatLengthShare = 0.8f;
+    private const float Freeboard = 0.35f;
 
-    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, Ending, Home, Lost, Retrying, Credits }
+    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, StageBreak, Rolling, Ending, Home, Lost, Retrying, Credits }
+
+    public enum Stage { Island, Sea }
 
     [SerializeField] private Transform trigger;
     [SerializeField] private Transform entrance;
@@ -122,8 +210,15 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public static bool IsOpen => active != null;
 
     public Phase CurrentPhase { get; private set; } = Phase.Idle;
-    public MouseTrapBoard Board { get; private set; }
+    public Stage CurrentStage { get; private set; } = Stage.Island;
+    // The board of the stage being played, and the two boards.
+    public MouseTrapBoard Board => CurrentStage == Stage.Sea ? SeaBoard : IslandBoard;
+    public MouseTrapBoard IslandBoard { get; private set; }
+    public MouseTrapBoard SeaBoard { get; private set; }
     public MouseTrapIsland Island { get; private set; }
+    public MouseTrapSea Sea { get; private set; }
+    // The ground of the stage being played.
+    public IHexField Field => CurrentStage == Stage.Sea && Sea != null ? Sea : (IHexField)Island;
     public MouseTrapSightline Sightline { get; private set; }
     public Hex Aim { get; private set; }
     public Transform Mouse => mouse != null ? mouse.transform : null;
@@ -149,8 +244,27 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public int? Seed { get; set; }
     // The strikes' lightning and its bursts.
     public MouseTrapLightning Lightning => lightning;
-    // The walls of light on struck hexes and the houses' yellow hexes.
-    public MouseTrapWalls Walls => walls;
+    // The walls of light on struck hexes (and on the island the houses' yellow hexes), this stage.
+    public MouseTrapWalls Walls => CurrentStage == Stage.Sea ? seaWalls : walls;
+    // The spirits' marks on this stage.
+    public MouseTrapMarks Marks => CurrentStage == Stage.Sea ? seaMarks : islandMarks;
+    // The spirit called on for the next turn (-1: the lighthouse's own light), and how many more
+    // times each can be called on this stage.
+    public int Selected { get; private set; } = -1;
+    public int UsesLeft(int spirit) => uses != null && spirit >= 0 && spirit < uses.Length ? uses[spirit] : 0;
+    // Walls of light still to place before he moves (the antelope's die), and the die's last face.
+    public int FreeWalls { get; private set; }
+    public int LastRoll { get; private set; }
+    // The hex the antelope's foresight picked for this turn, if any.
+    public Hex? Foresight { get; private set; }
+    // How stage one ended (shut in, or he got away), and where he took to the sea.
+    public bool CaughtOnIsland { get; private set; }
+    public Hex SeaStart { get; private set; }
+    public Transform Boat => boat != null ? boat.transform : null;
+    // The island's walls of light and house glows, put away once the sea's stage begins.
+    public bool IslandWallsShowing => walls != null && walls.Root != null && walls.Root.gameObject.activeInHierarchy;
+    // A word over the game for a moment (STUCK, DRAT), while it shows.
+    public string Notice => noticeTime > 0f ? notice : null;
     // The close-up of him in the top-right corner.
     public MouseTrapSpyglass Spyglass => spyglass;
     // How far the spirits have charged for the hex just locked in (0 to 1), until it strikes.
@@ -179,6 +293,29 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // The game's own objects.
     private MouseTrapLightning lightning;
     private MouseTrapWalls walls;
+    private MouseTrapWalls seaWalls;
+    private MouseTrapMarks islandMarks, seaMarks;
+    // Uses left of each spirit this stage (set whenever a stage starts, never lazily).
+    private int[] uses;
+    // The power being cast (-1: the light), the antelope's die and its faces' art.
+    private int casting = -1;
+    private System.Random powerDice;
+    private Texture2D[] dieFaces;
+    // What the marks last showed for the aim, so they are only redrawn when it changes.
+    private (int power, Hex aim, Stage stage, Hex mouse, Hex? foresight, int free) shownFor;
+    private bool marksShown;
+    private string notice;
+    private float noticeTime;
+    // The island's seams' own colour (faded out between the stages), and whether the island has been put away.
+    private Color seamColour = Color.white;
+    private bool islandPutAway;
+    // Where he was as stage one ended, the way his boat points, and the boat with its bench (in
+    // its own space) and how high that stands above the sea.
+    private Vector3 breakFrom;
+    private Vector3 heading = Vector3.forward;
+    private GameObject boat;
+    private Vector3 boatBench;
+    private float deckLift = 1f;
     private MouseTrapSpyglass spyglass;
     private Texture2D halo;
     private GameObject mouse;
@@ -207,7 +344,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private Light beaconLight;
     private Hex struck;
     private float refused;
-    private Vector3 hopFrom, hopTo;
+    // His hop as points, each leg HopTime (two legs in a gust, or the way an orca knocks him); when
+    // he gets away the last leg is the long leap out onto the water.
+    private readonly List<Vector3> hopPath = new List<Vector3>();
+    private bool leap;
     private Quaternion mouseTurn = Quaternion.identity;
     private Vector3 rollAxis;
     // The line of hexes the aim keeps to while one axis is held: up/down zigzag along a column,
@@ -307,6 +447,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             if (CurrentPhase == Phase.Lost)
                 strike |= keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) ||
                           UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame;
+            if (keyboard != null)
+            {
+                // 1 to 4 call on a spirit (again: back to the light); Q goes round them.
+                for (int i = 0; i < Spirits.Length; i++)
+                    if (keyboard[Key.Digit1 + i].wasPressedThisFrame || keyboard[Key.Numpad1 + i].wasPressedThisFrame) Select(Selected == i ? -1 : i);
+                if (keyboard.qKey.wasPressedThisFrame) CycleSpirit();
+            }
             Tick(Time.deltaTime, ReadMove(keyboard, Time.deltaTime), strike);
             return;
         }
@@ -360,6 +507,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         visitor = player;
         active = this;
         CurrentPhase = Phase.Entering;
+        CurrentStage = Stage.Island;
         phaseTime = 0f;
         fade = 0f;
         textFade = 0f;
@@ -369,7 +517,45 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         message = null;
         Ending = null;
         Retries = 0;
+        CaughtOnIsland = false;
+        islandPutAway = false;
+        RefillPowers();
         return true;
+    }
+
+    // Every spirit ready again, nothing chosen, no free walls or foresight left over: a new stage
+    // or another go.
+    private void RefillPowers()
+    {
+        uses = (int[])PowerUses.Clone();
+        Selected = -1;
+        FreeWalls = 0;
+        Foresight = null;
+        casting = -1;
+        notice = null;
+        noticeTime = 0f;
+        marksShown = false;
+    }
+
+    // Calls on a spirit for the next turn (-1: back to the light); false while it can't be (spent,
+    // or free walls still to place).
+    public bool Select(int spirit)
+    {
+        if (spirit < 0)
+        {
+            Selected = -1;
+            return true;
+        }
+        if (spirit >= Spirits.Length || UsesLeft(spirit) <= 0 || FreeWalls > 0) return false;
+        Selected = spirit;
+        return true;
+    }
+
+    // On to the next spirit that can be called on, round through the light.
+    private void CycleSpirit()
+    {
+        for (int step = 1; step <= Spirits.Length + 1; step++)
+            if (Select((Selected + 1 + step) % (Spirits.Length + 1) - 1)) return;
     }
 
     private Camera SceneCamera()
@@ -390,6 +576,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         deltaTime = Mathf.Max(0f, deltaTime);
         phaseTime += deltaTime;
         refused = Mathf.Max(0f, refused - deltaTime);
+        noticeTime = Mathf.Max(0f, noticeTime - deltaTime);
         switch (CurrentPhase)
         {
             case Phase.Entering:
@@ -413,23 +600,38 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             case Phase.Striking:
                 if (move != Vector2Int.zero) queuedMove = move;
-                // The spirits charge, the lightning strikes and the hex sinks; then he takes his turn.
+                // The spirits charge and the power lands; then, unless it cost no turn, he takes his.
                 if (!impacted && phaseTime >= ChargeTime) Impact();
-                if (impacted && phaseTime - impactTime >= StrikeDelay) MouseTurn();
+                if (impacted && CurrentPhase == Phase.Striking && phaseTime - impactTime >= StrikeDelay) Resolve();
+                break;
+            case Phase.Rolling:
+                if (move != Vector2Int.zero) queuedMove = move;
+                if (phaseTime >= RollTime + RollShowTime) AfterRoll();
                 break;
             case Phase.MouseMoving:
                 if (move != Vector2Int.zero) queuedMove = move;
-                if (phaseTime >= HopTime)
+                if (phaseTime >= HopDuration)
                 {
                     mouseTurn = Quaternion.AngleAxis(90f, rollAxis) * mouseTurn;
                     Enter(Phase.Aiming);
                 }
                 break;
             case Phase.Caught:
-                if (phaseTime >= ResultHoldTime) BeginEnding();
+                if (phaseTime >= ResultHoldTime)
+                {
+                    if (CurrentStage == Stage.Island && SeaBoard != null) BeginStageBreak(true);
+                    else BeginEnding();
+                }
                 break;
             case Phase.Escaped:
-                if (phaseTime >= EscapeHopTime + ResultHoldTime) BeginLost();
+                if (phaseTime >= HopDuration + ResultHoldTime)
+                {
+                    if (CurrentStage == Stage.Island && SeaBoard != null) BeginStageBreak(false);
+                    else BeginLost();
+                }
+                break;
+            case Phase.StageBreak:
+                TickStageBreak();
                 break;
             case Phase.Lost:
                 fade = Mathf.MoveTowards(fade, LostDim, deltaTime * LostDim / LostFadeTime);
@@ -459,6 +661,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         Island.Tick(deltaTime);
         lightning?.Tick(deltaTime);
         walls?.Tick(deltaTime);
+        seaWalls?.Tick(deltaTime);
+        islandMarks?.Tick(deltaTime);
+        seaMarks?.Tick(deltaTime);
+        UpdateMarks();
         PoseMouse();
         if (spyglass != null && mouse != null)
         {
@@ -469,7 +675,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         AimCamera(deltaTime);
         UpdateLights(deltaTime);
         bool watching = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving ||
-            CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped || CurrentPhase == Phase.Splitting;
+            CurrentPhase == Phase.Rolling || CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped ||
+            CurrentPhase == Phase.Splitting || CurrentPhase == Phase.StageBreak;
         if (Sightline != null)
         {
             if (watching && mouse != null) Sightline.Update(mouse.transform.position, MouseSize, deltaTime);
@@ -491,7 +698,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public bool MoveAim(Vector2Int move)
     {
         if (Board == null || move == Vector2Int.zero) return false;
-        Vector3 here = Island.Top(Aim);
+        Vector3 here = Field.Top(Aim);
         Vector3 forward = here - (view != null ? view.transform.position : Eye);
         forward.y = 0f;
         if (forward.sqrMagnitude < 0.01f) forward = view != null ? Vector3.ProjectOnPlane(view.transform.forward, Vector3.up) : Vector3.forward;
@@ -513,7 +720,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         {
             Hex next = Aim.Neighbour(d);
             if (!Board.Contains(next)) continue;
-            Vector3 there = Island.Top(next);
+            Vector3 there = Field.Top(next);
             Vector3 step = there - here;
             step.y = 0f;
             if (step.sqrMagnitude < 0.01f) continue;
@@ -541,56 +748,269 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return true;
     }
 
+    // Locks the aimed hex in for the power called on (the light without one): false where it can't
+    // go, and the light flushes red. The rules take it at once; the world shows it as the spirits'
+    // charge lands (Impact).
     public bool TryStrike()
     {
         if (CurrentPhase != Phase.Aiming || Board == null) return false;
-        if (!Board.Strike(Aim))
+        int power = FreeWalls > 0 ? -1 : Selected;
+        if (!CanCast(power, Aim))
         {
             refused = 0.4f;
             return false;
         }
+        bool sea = CurrentStage == Stage.Sea;
+        switch (power)
+        {
+            case -1: Board.Strike(Aim); break;
+            case PantherSpirit: Board.Strike(Aim, true); break;
+            case IguanaSpirit:
+                if (sea) Board.Spill(Aim, SlickGrowTurns);
+                else Board.Splash(Aim, PuddleRadius);
+                break;
+            case OrcaSpirit:
+                if (!sea) Board.Guard(Aim, PatrolTurns);
+                break;
+        }
+        if (power >= 0) uses[power]--;
+        casting = power;
+        Selected = -1;
         struck = Aim;
         impacted = false;
         impactTime = 0f;
-        // Locked in: the spirits charge, and the lightning strikes when they are done.
         Enter(Phase.Striking);
         return true;
     }
 
+    // Whether the power (-1: the light) can go at the hex now: the light and the bolt (or reef) on
+    // an open hex that isn't his; the potion anywhere on the board but a wall; the orca's patrol on
+    // the shore, her breach at him or beside him; the antelope anywhere.
+    public bool CanCast(int power, Hex hex)
+    {
+        MouseTrapBoard board = Board;
+        if (board == null || board.State != MouseTrapBoard.Outcome.Playing) return false;
+        if (power >= 0 && (UsesLeft(power) <= 0 || FreeWalls > 0)) return false;
+        bool sea = CurrentStage == Stage.Sea;
+        switch (power)
+        {
+            case -1:
+            case PantherSpirit: return board.CanStrike(hex);
+            case IguanaSpirit: return board.Contains(hex) && !board.IsWall(hex);
+            case OrcaSpirit: return sea ? Hex.Distance(hex, board.Mouse) <= 1 : board.IsShore(hex) && !board.IsWall(hex);
+            case AntelopeSpirit: return true;
+            default: return false;
+        }
+    }
+
     // Charged: the lightning strikes the hex, and a wall of light shoots up round it.
+    // Charged: the power lands. The light's bolt raises a wall of light; the panther's blue bolt sinks
+    // the hex (on the sea, a reef rises); the iguana's potion flies from the lantern; the orca patrols
+    // the shore or breaches beside him, knocking him back; the antelope shows the way or rolls.
     private void Impact()
     {
         impacted = true;
         impactTime = phaseTime;
-        lightning?.Strike(Island.Top(struck), hexRadius);
-        walls?.Raise(struck);
+        bool sea = CurrentStage == Stage.Sea;
+        float radius = Field.Grid.Radius;
+        switch (casting)
+        {
+            case -1:
+                lightning?.Strike(Field.Top(struck), radius);
+                Walls?.Raise(struck);
+                break;
+            case PantherSpirit:
+                lightning?.Strike(Field.Top(struck), radius, MouseTrapMarks.PantherBlue);
+                if (sea) Marks?.AddReef(struck);
+                else if (Island.CanSink(struck)) Island.Sink(struck);
+                else walls?.Raise(struck);
+                break;
+            case IguanaSpirit:
+                Marks?.Throw(LanternPosition, struck, StrikeDelay);
+                break;
+            case OrcaSpirit:
+                if (!sea)
+                {
+                    Marks?.SetGuarded(Board.Guarded);
+                    break;
+                }
+                Marks?.Breach(struck);
+                Hex from = Board.Mouse;
+                if (Board.Push(BreachPush) > 0)
+                {
+                    hopPath.Clear();
+                    leap = false;
+                    hopPath.Add(MouseRest(from));
+                    foreach (Hex hex in Board.Pushed) hopPath.Add(MouseRest(hex));
+                    Roll(hopPath[hopPath.Count - 1] - hopPath[hopPath.Count - 2]);
+                    Enter(Phase.MouseMoving);
+                }
+                break;
+            case AntelopeSpirit:
+                if (sea)
+                {
+                    LastRoll = powerDice.Next(1, 4);
+                    Enter(Phase.Rolling);
+                    break;
+                }
+                Board.SuggestStrike(out Hex best, ForesightStrikes, SpawnReach, SpawnBreadth, ForesightBudget);
+                Board.Foresee();
+                Foresight = best;
+                break;
+        }
+    }
+
+    // After the power has landed, he takes his turn, unless it cost none (the bolt on the island,
+    // the breach, foresight) or free walls are still to place.
+    private void Resolve()
+    {
+        bool sea = CurrentStage == Stage.Sea;
+        switch (casting)
+        {
+            case -1:
+                if (FreeWalls > 0 && --FreeWalls > 0) Enter(Phase.Aiming);
+                else MouseTurn();
+                break;
+            case PantherSpirit:
+                if (sea) MouseTurn();
+                else Enter(Phase.Aiming);
+                break;
+            case IguanaSpirit:
+                Marks?.SetSticky(Board.Sticky);
+                MouseTurn();
+                break;
+            case OrcaSpirit:
+                if (sea) Enter(Phase.Aiming);
+                else MouseTurn();
+                break;
+            default:
+                Enter(Phase.Aiming);
+                break;
+        }
+    }
+
+    // The antelope's die has shown its face: on a 1 he simply goes on; on a 2 or a 3 that many walls
+    // of light go up before he moves.
+    private void AfterRoll()
+    {
+        if (LastRoll <= 1)
+        {
+            ShowNotice(DratText);
+            MouseTurn();
+            return;
+        }
+        FreeWalls = LastRoll;
+        Enter(Phase.Aiming);
+    }
+
+    private void ShowNotice(string text)
+    {
+        notice = text;
+        noticeTime = NoticeTime;
     }
 
     private void MouseTurn()
     {
         MouseTrapBoard.Step step = Board.MouseTurn();
-        hopFrom = MouseRest(step.From);
+        AfterHisTurn();
+        hopPath.Clear();
+        leap = false;
         switch (step.Kind)
         {
             case MouseTrapBoard.StepKind.Moved:
-                hopTo = MouseRest(step.To);
-                Roll(hopTo - hopFrom);
-                Island.KnockDown(hopFrom, hopTo);
+                hopPath.Add(MouseRest(step.Start));
+                if (step.Gusted) hopPath.Add(MouseRest(step.Via));
+                hopPath.Add(MouseRest(step.To));
+                AfterHop();
                 Enter(Phase.MouseMoving);
                 break;
             case MouseTrapBoard.StepKind.Escaped:
-                hopTo = Island.WaterBeyond(step.From, step.Direction) + Vector3.up * (MouseSize * 0.2f);
-                Roll(hopTo - hopFrom);
-                Island.KnockDown(hopFrom, hopTo);
+                hopPath.Add(MouseRest(step.Start));
+                if (step.Gusted) hopPath.Add(MouseRest(step.Via));
+                hopPath.Add(Beyond(step));
+                leap = true;
+                AfterHop();
                 escaped = true;
                 message = EscapedText;
                 Enter(Phase.Escaped);
+                break;
+            case MouseTrapBoard.StepKind.Stuck:
+                ShowNotice(StuckText);
+                Enter(Phase.Aiming);
+                break;
+            case MouseTrapBoard.StepKind.Waited:
+                Enter(Phase.Aiming);
                 break;
             default:
                 message = CaughtText;
                 Enter(Phase.Caught);
                 break;
         }
+    }
+
+    // Whatever his turn changed: walls of light fading on the water, the slick spreading, the patrol
+    // leaving, the foresight spent.
+    private void AfterHisTurn()
+    {
+        foreach (Hex hex in Board.Faded) Walls?.Lower(hex);
+        MouseTrapMarks marks = Marks;
+        marks?.SetSticky(Board.Sticky);
+        marks?.SetGuarded(Board.Guarded);
+        marks?.ShowForesight(null, null, null);
+        Foresight = null;
+        marksShown = false;
+    }
+
+    // The fences he runs through fall (on the island), and his boat turns the way he goes.
+    private void AfterHop()
+    {
+        if (CurrentStage == Stage.Island)
+            for (int i = 1; i < hopPath.Count; i++) Island.KnockDown(hopPath[i - 1], hopPath[i]);
+        Vector3 last = hopPath[hopPath.Count - 1] - hopPath[hopPath.Count - 2];
+        Roll(last);
+        last.y = 0f;
+        if (last.sqrMagnitude > 0.01f) heading = last.normalized;
+    }
+
+    // Where he lands getting away: out on the water off the island's shore, or past the sea's rim.
+    private Vector3 Beyond(MouseTrapBoard.Step step)
+    {
+        if (CurrentStage == Stage.Island) return Island.WaterBeyond(step.From, step.Direction) + Vector3.up * (MouseSize * 0.2f);
+        Vector2 c = Sea.Grid.Centre(step.To);
+        return new Vector3(c.x, Sea.SeaLevel + deckLift + MouseSize * 0.5f, c.y);
+    }
+
+    // How long his hop takes, all its legs together.
+    private float HopDuration
+    {
+        get
+        {
+            int legs = Mathf.Max(0, hopPath.Count - 1);
+            if (legs == 0) return 0f;
+            return leap ? (legs - 1) * HopTime + EscapeHopTime : legs * HopTime;
+        }
+    }
+
+    // Where he is along his hop at a time into it, and how far he leans into it.
+    private Vector3 HopPoint(float time, out float lean)
+    {
+        lean = 0f;
+        if (hopPath.Count < 2) return MouseRest(Board.Mouse);
+        for (int i = 1; i < hopPath.Count; i++)
+        {
+            bool last = i == hopPath.Count - 1;
+            bool far = leap && last;
+            float length = far ? EscapeHopTime : HopTime;
+            if (time > length && !last)
+            {
+                time -= length;
+                continue;
+            }
+            float t = Mathf.Clamp01(time / length);
+            lean = Mathf.Sin(t * Mathf.PI) * (far ? 6f : 12f);
+            return Vector3.Lerp(hopPath[i - 1], hopPath[i], t) + Vector3.up * Mathf.Sin(t * Mathf.PI) * (far ? 7f : 3f);
+        }
+        return hopPath[hopPath.Count - 1];
     }
 
     private void Roll(Vector3 towards)
@@ -618,6 +1038,91 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         Enter(Phase.Lost);
     }
 
+    // Debug (the debug menu's button): wins the game outright from wherever it is, straight to the
+    // winning line, the credits and home. False before the island is set up or once the ending has
+    // begun.
+    public bool DebugComplete()
+    {
+        if (active != this || Island == null) return false;
+        if (CurrentPhase == Phase.Ending || CurrentPhase == Phase.Credits || CurrentPhase == Phase.Home) return false;
+        escaped = false;
+        hopPath.Clear();
+        leap = false;
+        BeginEnding();
+        return true;
+    }
+
+    // Stage one is over, either way: he takes to the sea. Shut in, he dives off his hex for the
+    // boat; got away, he is already out on the water, EscapeLead hexes further out. The spirits are
+    // renewed, the island's seams and walls fade, the view pulls out over the sea (EaglePose frames
+    // the sea's board now) and the sea's outlines ripple out from the coast (TickStageBreak).
+    private void BeginStageBreak(bool caught)
+    {
+        CaughtOnIsland = caught;
+        breakFrom = mouse != null ? mouse.transform.position : MouseRest(IslandBoard.Mouse);
+        Vector3 feet = breakFrom - Vector3.up * (MouseSize * 0.5f);
+        Hex start = Sea.Nearest(feet);
+        if (!caught) start = OutToSea(start, EscapeLead);
+        SeaStart = start;
+        SeaBoard.Reset(start);
+        CurrentStage = Stage.Sea;
+        escaped = false;
+        message = null;
+        RefillPowers();
+        islandMarks?.Clear();
+        hopPath.Clear();
+        leap = false;
+        Aim = AimBeside(start);
+        hasLine = false;
+        beamPlaced = false;
+        queuedMove = Vector2Int.zero;
+        Vector3 away = Sea.Surface(start) - Island.BoardBounds.center;
+        away.y = 0f;
+        if (away.sqrMagnitude > 0.01f) heading = away.normalized;
+        ThinFog();
+        Enter(Phase.StageBreak);
+    }
+
+    private void TickStageBreak()
+    {
+        float gone = Mathf.Clamp01(phaseTime / SeamFadeTime);
+        if (seam != null) seam.SetColor("_Color", new Color(seamColour.r, seamColour.g, seamColour.b, seamColour.a * (1f - gone)));
+        walls?.SetAlpha(1f - gone);
+        if (gone >= 1f && !islandPutAway)
+        {
+            // Whole again: every sunk hex back up and the island's walls of light gone.
+            islandPutAway = true;
+            Island.Raise();
+            walls?.Clear();
+            if (walls != null && walls.Root != null) walls.Root.gameObject.SetActive(false);
+        }
+        if (Sea != null) Sea.Reveal = Mathf.Clamp01((phaseTime - RevealStart) / RevealTime);
+        if (phaseTime >= StageBreakTime) Enter(Phase.Aiming);
+    }
+
+    // From a sea hex, up to steps hexes further out (each to the deepest water beside it, the
+    // furthest from the island on a tie), never as far as the rim.
+    private Hex OutToSea(Hex hex, int steps)
+    {
+        for (int s = 0; s < steps; s++)
+        {
+            Hex best = hex;
+            int depth = Sea.Depth(hex);
+            float far = float.MinValue;
+            for (int d = 0; d < 6; d++)
+            {
+                Hex next = hex.Neighbour(d);
+                int nextDepth = Sea.Depth(next);
+                if (!Sea.IsWater(next) || nextDepth <= depth || nextDepth >= Sea.MaxDepth - 1) continue;
+                float out_ = (Sea.Grid.Centre(next) - Sea.Grid.Origin).sqrMagnitude;
+                if (out_ > far) { far = out_; best = next; }
+            }
+            if (best == hex) break;
+            hex = best;
+        }
+        return hex;
+    }
+
     // TRY AGAIN: fades out, raises the island back and starts over (false until it can be
     // pressed, a moment after the lost screen comes up).
     public bool Retry()
@@ -629,13 +1134,30 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     // Everything back as the game began: the walls of light down, the fences standing, him on a new
     // random start, the aim beside him, no lightning about.
+    // Everything back as this stage began, for another go: on the island the walls of light down, the
+    // fences standing and him on a new random start; on the sea the walls and the spirits' marks
+    // gone and him back where he took to the water. The spirits are renewed either way.
     private void ResetRound()
     {
         Retries++;
-        Board.Reset(PickSpawn());
-        Island.Raise();
-        walls?.Clear();
+        if (CurrentStage == Stage.Sea)
+        {
+            SeaBoard.Reset(SeaStart);
+            seaWalls?.Clear();
+            seaMarks?.Clear();
+            Vector3 away = Sea.Surface(SeaStart) - Island.BoardBounds.center;
+            away.y = 0f;
+            if (away.sqrMagnitude > 0.01f) heading = away.normalized;
+        }
+        else
+        {
+            IslandBoard.Reset(PickSpawn());
+            Island.Raise();
+            walls?.Clear();
+            islandMarks?.Clear();
+        }
         lightning?.Clear();
+        RefillPowers();
         escaped = false;
         message = null;
         Ending = null;
@@ -647,6 +1169,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         queuedMove = Vector2Int.zero;
         heldMove = Vector2Int.zero;
         hasLine = false;
+        hopPath.Clear();
+        leap = false;
         Aim = AimBeside(Board.Mouse);
         beamPlaced = false;
         PoseMouse();
@@ -658,8 +1182,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     {
         var open = new List<Hex>();
         foreach (Hex hex in Spawns)
-            if (Board.IsOpen(hex)) open.Add(hex);
-        return open.Count > 0 ? open[spawnDice.Next(open.Count)] : Board.Start;
+            if (IslandBoard.IsOpen(hex)) open.Add(hex);
+        return open.Count > 0 ? open[spawnDice.Next(open.Count)] : IslandBoard.Start;
     }
 
     // The villain's open neighbour nearest the lighthouse, where the aim starts.
@@ -671,10 +1195,68 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         {
             Hex next = hex.Neighbour(d);
             if (!Board.Contains(next)) continue;
-            float distance = (Island.Surface(next) - Eye).sqrMagnitude + (Board.IsOpen(next) ? 0f : 1e6f);
+            float distance = (Field.Surface(next) - Eye).sqrMagnitude + (Board.IsOpen(next) ? 0f : 1e6f);
             if (distance < nearest) { nearest = distance; aim = next; }
         }
         return aim;
+    }
+
+    // While aiming, what the chosen spirit's power would cover shows at the aim (in its colour, or red
+    // where it can't go), and while the antelope's foresight lasts its arrow follows the aim, showing
+    // where he would run if the light struck there. Redrawn only when any of that changes.
+    private void UpdateMarks()
+    {
+        MouseTrapMarks marks = Marks;
+        MouseTrapBoard current = Board;
+        if (marks == null || current == null) return;
+        bool aiming = CurrentPhase == Phase.Aiming;
+        int power = aiming ? (FreeWalls > 0 ? -1 : Selected) : -2;
+        var now = (power, Aim, CurrentStage, current.Mouse, Foresight, FreeWalls);
+        if (marksShown && now.Equals(shownFor)) return;
+        shownFor = now;
+        marksShown = true;
+        marks.SetPreview(PowerReach(power, Aim), CanCast(power, Aim) ? SpiritColour(power) : RefusedRed);
+        if (Foresight.HasValue)
+            marks.ShowForesight(Foresight, current.Mouse, current.PredictStep(aiming && current.CanStrike(Aim) ? Aim : (Hex?)null));
+    }
+
+    // The hexes a power would cover cast at the hex (none for the light, which has its own beam, or
+    // for the antelope, who needs no aim).
+    private List<Hex> PowerReach(int power, Hex hex)
+    {
+        var reach = new List<Hex>();
+        MouseTrapBoard current = Board;
+        bool sea = CurrentStage == Stage.Sea;
+        switch (power)
+        {
+            case PantherSpirit:
+                reach.Add(hex);
+                break;
+            case IguanaSpirit:
+                if (sea) { reach.Add(hex); break; }
+                foreach (Hex cell in current.Cells)
+                    if (Hex.Distance(cell, hex) <= PuddleRadius && !current.IsWall(cell)) reach.Add(cell);
+                break;
+            case OrcaSpirit:
+                reach.Add(hex);
+                if (sea || !current.IsShore(hex)) break;
+                for (int d = 0; d < 6; d++)
+                    if (current.IsShore(hex.Neighbour(d))) reach.Add(hex.Neighbour(d));
+                break;
+        }
+        return reach;
+    }
+
+    public static Color SpiritColour(int spirit)
+    {
+        switch (spirit)
+        {
+            case OrcaSpirit: return MouseTrapMarks.OrcaTeal;
+            case PantherSpirit: return MouseTrapMarks.PantherBlue;
+            case IguanaSpirit: return MouseTrapMarks.IguanaGreen;
+            case AntelopeSpirit: return MouseTrapMarks.AntelopeGold;
+            default: return Gold;
+        }
     }
 
     // After the winning line: the end credits, then home to the title screen.
@@ -707,10 +1289,17 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         cone = MaterialFrom("MouseTrap/SightCone");
         Island = MouseTrapIsland.Build(gameObject.scene, hexRadius, IslandSeed, seam, copies);
         if (Island == null || Island.Cells.Count == 0) return false;
-        Board = new MouseTrapBoard(Island.Cells, Island.Walls, seed);
+        CurrentStage = Stage.Island;
+        IslandBoard = new MouseTrapBoard(Island.Cells, Island.Walls, seed);
         spawnDice = new System.Random(seed ^ 0x5EED);
-        Board.Reset(PickSpawn());
-        if (!Board.IsOpen(Board.Mouse) || !Board.CanReachShore()) return false;
+        powerDice = new System.Random(seed ^ 0xD1CE);
+        IslandBoard.Reset(PickSpawn());
+        if (!IslandBoard.IsOpen(IslandBoard.Mouse) || !IslandBoard.CanReachShore()) return false;
+        if (seam != null) seamColour = seam.GetColor("_Color");
+        // Stage two's sea, built now while the screen is black, its outlines hidden till then.
+        Sea = MouseTrapSea.Build(gameObject.scene, Island, hexRadius * SeaHexScale, SeaRings, seam);
+        if (Sea != null && Sea.Exits.Count > 0)
+            SeaBoard = new MouseTrapBoard(Sea.Cells, Sea.Walls, seed ^ 0x5EA) { StrikeLife = SeaWallTurns, GustEvery = SeaGustEvery };
 
         Renderer lookoutRenderer = lookout.GetComponent<Renderer>();
         Eye = lookoutRenderer != null ? lookoutRenderer.bounds.center : lookout.position;
@@ -738,9 +1327,16 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         view.transform.SetPositionAndRotation(eagleAt, eagleTurn);
         steadyView = eagleTurn;
 
-        Aim = AimBeside(Board.Mouse);
+        Aim = AimBeside(IslandBoard.Mouse);
         lightning = new MouseTrapLightning(gameObject.scene, view, seed);
-        walls = new MouseTrapWalls(gameObject.scene, Island, Board.Walls, seam);
+        walls = new MouseTrapWalls(gameObject.scene, Island, IslandBoard.Walls, seam);
+        islandMarks = new MouseTrapMarks(gameObject.scene, Island, view, seam);
+        if (SeaBoard != null)
+        {
+            seaWalls = new MouseTrapWalls(gameObject.scene, Sea, null, seam);
+            seaMarks = new MouseTrapMarks(gameObject.scene, Sea, view, seam);
+            MakeBoat();
+        }
 
         mouse = CreateVillain(out mouseMaterial);
         SceneManager.MoveGameObjectToScene(mouse, gameObject.scene);
@@ -840,10 +1436,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         atmosphereHeld = true;
         Vector3 across = Island.BoardBounds.center - LanternPosition;
         float distance = across.magnitude;
-        // Thin enough for the farthest of the lantern and the eagle's view.
-        EaglePose(out Vector3 eagleAt, out _);
-        float seen = Mathf.Max(distance, Vector3.Distance(eagleAt, Island.BoardBounds.center) + Island.BoardBounds.extents.magnitude);
-        RenderSettings.fogDensity = TitleScreen.TitleFogDensity(fogDensity, seen * 1.25f);
+        ThinFog();
         if (moon == null) return;
         moonRotation = moon.transform.rotation;
         moonIntensity = moon.intensity;
@@ -852,6 +1445,48 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         // Tipped down from level by the fall angle, still heading away from the lighthouse.
         moon.transform.rotation = Quaternion.LookRotation(Quaternion.AngleAxis(fall, Vector3.Cross(Vector3.up, flat)) * flat);
         moon.intensity = moonIntensity * TitleScreen.TitleMoonBoost;
+    }
+
+    // The fog thinned just enough for the farthest of the lantern and the eagle's view over this
+    // stage's board (thinner again over the sea).
+    private void ThinFog()
+    {
+        if (!atmosphereHeld) return;
+        Bounds bounds = Field.BoardBounds;
+        float distance = (bounds.center - LanternPosition).magnitude;
+        EaglePose(out Vector3 eagleAt, out _);
+        float seen = Mathf.Max(distance, Vector3.Distance(eagleAt, bounds.center) + bounds.extents.magnitude);
+        RenderSettings.fogDensity = TitleScreen.TitleFogDensity(fogDensity, seen * 1.25f);
+    }
+
+    // His boat for the sea: the starting boat's model (made under a sleeping holder, so none of its
+    // own behaviour wakes, then stripped of it and of its colliders), BoatLengthShare of a sea hex
+    // long, hidden until he takes to the water. deckLift: how high its aft bench stands above the sea.
+    private void MakeBoat()
+    {
+        GameObject model = Resources.Load<GameObject>("WorldModels/StartingBoat");
+        if (model == null) return;
+        var holder = new GameObject("Villain's boat holder");
+        holder.SetActive(false);
+        boat = Instantiate(model, holder.transform);
+        boat.name = "Villain's boat";
+        foreach (MonoBehaviour behaviour in boat.GetComponentsInChildren<MonoBehaviour>(true)) DestroyNow(behaviour);
+        BoxCollider hull = boat.GetComponent<BoxCollider>();
+        float length = hull != null ? hull.size.z * Mathf.Abs(boat.transform.lossyScale.z) : 0f;
+        float grow = length > 0.01f ? Sea.Grid.Width * BoatLengthShare / length : 1f;
+        boat.transform.localScale *= grow;
+        float depth = hull != null ? hull.size.y * Mathf.Abs(boat.transform.lossyScale.y) : 0f;
+        Renderer bench = BoatFit.RidingBench(boat);
+        Bounds seat = bench != null ? BoatFit.LocalBounds(boat.transform, bench) : new Bounds(Vector3.zero, Vector3.zero);
+        boatBench = new Vector3(seat.center.x, seat.max.y, seat.center.z);
+        foreach (Collider c in boat.GetComponentsInChildren<Collider>(true)) DestroyNow(c);
+        boat.transform.SetParent(null, false);
+        DestroyNow(holder);
+        SceneManager.MoveGameObjectToScene(boat, gameObject.scene);
+        // Afloat as the opening's boat rides: its middle Freeboard (grown with it) above half its depth down.
+        boat.transform.SetPositionAndRotation(new Vector3(0f, Sea.SeaLevel + Freeboard * grow - depth * 0.5f, 0f), Quaternion.identity);
+        deckLift = boat.transform.TransformPoint(boatBench).y - Sea.SeaLevel;
+        boat.SetActive(false);
     }
 
     // Leaves the game without its ending, putting everything back (tests, or the component going
@@ -864,6 +1499,20 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         lightning = null;
         walls?.Dispose();
         walls = null;
+        seaWalls?.Dispose();
+        seaWalls = null;
+        islandMarks?.Dispose();
+        islandMarks = null;
+        seaMarks?.Dispose();
+        seaMarks = null;
+        Sea?.Dispose();
+        Sea = null;
+        SeaBoard = null;
+        if (boat != null) DestroyNow(boat);
+        boat = null;
+        if (dieFaces != null)
+            foreach (Texture2D face in dieFaces) if (face != null) DestroyNow(face);
+        dieFaces = null;
         spyglass?.Dispose();
         spyglass = null;
         if (halo != null) DestroyNow(halo);
@@ -872,7 +1521,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         Sightline = null;
         Island?.Dispose();
         Island = null;
-        Board = null;
+        IslandBoard = null;
+        CurrentStage = Stage.Island;
         if (mouse != null) DestroyNow(mouse);
         if (lights != null) DestroyNow(lights);
         if (beacon != null) DestroyNow(beacon);
@@ -998,20 +1648,26 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return entry != null ? entry.sprite : null;
     }
 
-    private Vector3 MouseRest(Hex hex) => Island.Surface(hex) + Vector3.up * (MouseSize * 0.5f);
+    // Where he stands on a hex: on the island's ground, or on the sea on his boat's aft bench.
+    private Vector3 MouseRest(Hex hex)
+    {
+        Vector3 at = Field.Surface(hex);
+        if (CurrentStage == Stage.Sea && Sea != null) at.y = Sea.SeaLevel + deckLift;
+        return at + Vector3.up * (MouseSize * 0.5f);
+    }
 
     private void PoseMouse()
     {
         if (mouse == null || Board == null) return;
         Vector3 position = MouseRest(Board.Mouse);
         Quaternion rotation = mouseTurn;
+        float lean = 0f;
         switch (CurrentPhase)
         {
             case Phase.MouseMoving:
             {
-                float t = Mathf.Clamp01(phaseTime / HopTime);
-                position = Vector3.Lerp(hopFrom, hopTo, t) + Vector3.up * Mathf.Sin(t * Mathf.PI) * 3f;
-                rotation = Quaternion.AngleAxis(90f * t, rollAxis) * mouseTurn;
+                position = HopPoint(phaseTime, out lean);
+                rotation = Quaternion.AngleAxis(90f * Mathf.Clamp01(phaseTime / Mathf.Max(0.01f, HopDuration)), rollAxis) * mouseTurn;
                 break;
             }
             case Phase.Caught:
@@ -1021,38 +1677,52 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 position += new Vector3(Mathf.Sin(phaseTime * 61f), 0f, Mathf.Sin(phaseTime * 47f)) * shake;
                 break;
             }
+            case Phase.StageBreak:
+            {
+                // Off to the sea: a high dive when he broke free, a glide out when already afloat.
+                float t = Mathf.Clamp01(phaseTime / DiveTime);
+                position = Vector3.Lerp(breakFrom, MouseRest(SeaStart), t) + Vector3.up * Mathf.Sin(t * Mathf.PI) * (CaughtOnIsland ? 14f : 2f);
+                lean = Mathf.Sin(t * Mathf.PI) * 12f;
+                break;
+            }
         }
         if (escaped)
         {
-            float t = CurrentPhase == Phase.Escaped ? Mathf.Clamp01(phaseTime / EscapeHopTime) : 1f;
-            if (t < 1f)
-            {
-                position = Vector3.Lerp(hopFrom, hopTo, t) + Vector3.up * Mathf.Sin(t * Mathf.PI) * 7f;
-                rotation = Quaternion.AngleAxis(180f * t, rollAxis) * mouseTurn;
-            }
+            if (CurrentPhase == Phase.Escaped && phaseTime < HopDuration) position = HopPoint(phaseTime, out lean);
             else
             {
                 // Off on the water, bobbing away.
                 float bob = Time.time;
-                position = hopTo + Vector3.up * (Mathf.Sin(bob * 2.1f) * 0.35f);
-                rotation = Quaternion.AngleAxis(180f, rollAxis) * mouseTurn * Quaternion.Euler(Mathf.Sin(bob * 1.7f) * 6f, 0f, Mathf.Sin(bob * 1.3f) * 6f);
+                position = (hopPath.Count > 0 ? hopPath[hopPath.Count - 1] : position) + Vector3.up * (Mathf.Sin(bob * 2.1f) * 0.35f);
+                lean = Mathf.Sin(bob * 1.7f) * 6f;
             }
         }
         // A sprite can't roll: it faces the camera and leans into its hops instead.
         if (mouse.GetComponentInChildren<SpriteRenderer>() != null && view != null)
-        {
-            float lean = CurrentPhase == Phase.MouseMoving ? Mathf.Sin(Mathf.Clamp01(phaseTime / HopTime) * Mathf.PI) * 12f :
-                escaped ? Mathf.Sin(Time.time * 1.7f) * 6f : 0f;
             rotation = Quaternion.Euler(0f, view.transform.eulerAngles.y, lean);
-        }
         mouse.transform.SetPositionAndRotation(position, rotation);
         PoseBeacon(position - Vector3.up * (MouseSize * 0.5f));
+        PoseBoat(position - Vector3.up * (MouseSize * 0.5f));
         if (outlineMaterial != null)
         {
             // Red, pulsing a little.
             float pulse = 0.85f + 0.15f * Mathf.Sin(Time.realtimeSinceStartup * 5f);
             outlineMaterial.SetColor("_Solid", new Color(OutlineRed.r * pulse, OutlineRed.g * pulse, OutlineRed.b * pulse, 1f));
         }
+    }
+
+    // His boat under his feet on the sea (from the moment his dive lands), pointing the way he
+    // goes, rocking a little.
+    private void PoseBoat(Vector3 feet)
+    {
+        if (boat == null) return;
+        bool afloat = CurrentStage == Stage.Sea && (CurrentPhase != Phase.StageBreak || phaseTime >= DiveTime);
+        if (boat.activeSelf != afloat) boat.SetActive(afloat);
+        if (!afloat) return;
+        float clock = Time.time;
+        Quaternion turn = Quaternion.LookRotation(heading, Vector3.up) * Quaternion.Euler(Mathf.Sin(clock * 1.3f) * 2.5f, 0f, Mathf.Sin(clock * 1.7f) * 4f);
+        boat.transform.rotation = turn;
+        boat.transform.position = feet - boat.transform.TransformVector(boatBench);
     }
 
     // The red beacon over the villain: a door beacon's column of light in red, standing at his
@@ -1135,12 +1805,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // and slid across so the board sits in the middle of the picture.
     private void EaglePose(out Vector3 position, out Quaternion rotation)
     {
-        Bounds bounds = Island.BoardBounds;
+        Bounds bounds = Field.BoardBounds;
         Vector3 flat = bounds.center - LanternPosition;
         flat.y = 0f;
         if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
         flat.Normalize();
-        rotation = Quaternion.LookRotation(Quaternion.AngleAxis(EaglePitch, Vector3.Cross(Vector3.up, flat)) * flat);
+        rotation = Quaternion.LookRotation(Quaternion.AngleAxis(CurrentStage == Stage.Sea ? SeaPitch : EaglePitch, Vector3.Cross(Vector3.up, flat)) * flat);
         Vector3 right = rotation * Vector3.right, up = rotation * Vector3.up, forward = rotation * Vector3.forward;
         float tanV = Mathf.Tan(EagleFov * 0.5f * Mathf.Deg2Rad) / EagleMargin;
         float aspect = view != null && view.aspect > 0.01f ? view.aspect : 16f / 9f;
@@ -1186,9 +1856,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     {
         // The beam shines while the player aims and strikes, and stays on the struck hex while the
         // villain moves. On a new aim it swings across.
-        bool lit = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving;
+        bool lit = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving || CurrentPhase == Phase.Rolling;
         beamStrength = Mathf.MoveTowards(beamStrength, lit ? 1f : 0f, deltaTime * 2.5f);
-        Vector3 target = Island.Top(Aim);
+        IHexField field = Field;
+        Vector3 target = field.Top(Aim);
         if (!beamPlaced)
         {
             beamPoint = target;
@@ -1211,8 +1882,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             Vector2 slide = new Vector2(beamPoint.x - target.x, beamPoint.z - target.z);
             for (int i = 0; i < 6; i++)
             {
-                Vector2 corner = Island.Grid.Corner(Aim, i) + slide;
-                footprint[i] = new Vector3(corner.x, Island.LitHeight(corner.x, corner.y), corner.y);
+                Vector2 corner = field.Grid.Corner(Aim, i) + slide;
+                footprint[i] = new Vector3(corner.x, field.LitHeight(corner.x, corner.y), corner.y);
             }
             if (beam != null)
             {
@@ -1222,7 +1893,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             }
             if (pool != null)
             {
-                LayPool(Island.Grid.Centre(Aim) + slide);
+                LayPool(field.Grid.Centre(Aim) + slide);
                 poolMaterial.SetColor("_Color", colour * (PoolBrightness * beamStrength * (1f + 2.5f * glow)));
             }
         }
@@ -1338,7 +2009,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 {
                     float r = rings[ring];
                     Vector2 p = centre + (ring == 0 ? Vector2.zero : Vector2.Lerp(a, b, along / (float)ring) * r);
-                    positions.Add(new Vector3(p.x, Island.LitHeight(p.x, p.y) + 0.3f, p.y));
+                    positions.Add(new Vector3(p.x, Field.LitHeight(p.x, p.y) + 0.3f, p.y));
                     colours.Add(new Color(1f, 1f, 1f, r >= 0.94f ? 1f : r >= 0.88f ? 0.75f : 0.42f));
                 }
             for (int ring = 0; ring < Steps; ring++)
@@ -1362,8 +2033,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     private void OnGUI()
     {
-        if (Event.current.type != EventType.Repaint) return;
+        // Set on every event, not only on repaint: Unity sorts the GUI scripts by it.
         GUI.depth = -60;
+        if (Event.current.type != EventType.Repaint) return;
         if (active != this)
         {
             if (active == null && entrance != null && IsUnlocked)
@@ -1373,16 +2045,36 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         int p = Mathf.Max(1, Mathf.RoundToInt(3f * InteractPrompt.UIScale()));
         if (!PauseMenu.IsPaused) Sightline?.Draw();
         bool playing = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving ||
-            CurrentPhase == Phase.Splitting;
-        // The controls, up top for the whole game.
-        if (playing && !PauseMenu.IsPaused) Centred(22f, "[WASD] AIM    [SPACE] OR [E] STRIKE", p, Color.white);
+            CurrentPhase == Phase.Rolling || CurrentPhase == Phase.Splitting;
+        float line = (PixelFont.CapHeight + 5) * p;
+        // The controls up top for the whole game, the stage under them, and on the sea a warning the
+        // turn before the wind fills his sail.
+        if ((playing || CurrentPhase == Phase.StageBreak) && !PauseMenu.IsPaused)
+        {
+            Centred(22f, "[WASD] AIM    [SPACE] OR [E] STRIKE    [1-4] SPIRITS", p, Color.white);
+            Centred(22f + line, StageNames[CurrentStage == Stage.Sea ? 1 : 0], p, Gold);
+            if (CurrentStage == Stage.Sea && playing && Board != null && Board.GustNext)
+            {
+                float pulse = 0.7f + 0.3f * Mathf.Sin(Time.realtimeSinceStartup * 6f);
+                Centred(22f + line * 2f, GustText, p, new Color(1f, 0.5f, 0.35f, pulse));
+            }
+        }
         if (message != null && (CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped))
             Centred(Screen.height * 0.3f, message, p * 2, Gold);
+        if (CurrentPhase == Phase.StageBreak)
+        {
+            float show = Mathf.Clamp01(phaseTime / 0.4f) * Mathf.Clamp01((StageBreakTime - phaseTime) / 0.4f);
+            Centred(Screen.height * 0.3f, CaughtOnIsland ? BrokeFreeText : TookToSeaText, p * 2, new Color(Gold.r, Gold.g, Gold.b, show));
+            if (phaseTime >= DiveTime) Centred(Screen.height * 0.3f + line * 2.4f, AfterHimText, p * 2, new Color(1f, 1f, 1f, show));
+        }
+        if (Notice != null && playing) Centred(Screen.height * 0.36f, Notice, p * 2, new Color(Gold.r, Gold.g, Gold.b, Mathf.Clamp01(noticeTime / 0.4f)));
+        if (CurrentPhase == Phase.Rolling) DrawDie(p);
         bool watched = playing || CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped || CurrentPhase == Phase.Lost ||
-            CurrentPhase == Phase.Retrying;
+            CurrentPhase == Phase.Retrying || CurrentPhase == Phase.StageBreak;
         if (watched && !PauseMenu.IsPaused)
         {
             DrawSpirits(p);
+            if (playing) DrawPower(p);
             spyglass?.Draw(p, 1f - fade);
         }
         if (fade > 0f)
@@ -1408,6 +2100,59 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         }
     }
 
+    // What the light, or the spirit called on, will do this turn: its name in its colour over the
+    // spirits, and a line on what it does under that (red for a moment when the aim won't take it).
+    private void DrawPower(int p)
+    {
+        float edge = 14f * InteractPrompt.UIScale();
+        int stage = CurrentStage == Stage.Sea ? 1 : 0;
+        int power = FreeWalls > 0 ? -1 : Selected;
+        string title, hint;
+        Color colour;
+        if (FreeWalls > 0)
+        {
+            title = "FREE WALLS: " + FreeWalls;
+            hint = "HE WAITS WHILE YOU PLACE THEM";
+            colour = MouseTrapMarks.AntelopeGold;
+        }
+        else if (power < 0)
+        {
+            title = "LIGHTHOUSE: WALL OF LIGHT";
+            hint = stage == 1 ? "ON THE WATER IT FADES AFTER " + SeaWallTurns + " TURNS" : "OR CALL ON A SPIRIT WITH [1-4]";
+            colour = Gold;
+        }
+        else
+        {
+            title = SpiritNames[power] + ": " + PowerNames[power, stage];
+            hint = PowerHints[power, stage];
+            colour = SpiritColour(power);
+        }
+        Color hintColour = refused > 0f ? RefusedRed : new Color(1f, 1f, 1f, 0.85f);
+        float line = (PixelFont.CapHeight + 5) * p;
+        // Over the spirits' row (their keys stand just above their heads).
+        float top = Screen.height - edge - 22f * p - 7f * p - (PixelFont.CapHeight + 6) * p - 9f * p - line * 2f;
+        Color shadow = new Color(0f, 0f, 0f, 0.9f);
+        PixelFont.Draw(new Vector2(Mathf.Round(edge), Mathf.Round(top)), title, p, colour, shadow);
+        PixelFont.Draw(new Vector2(Mathf.Round(edge), Mathf.Round(top + line)), hint, p, hintColour, shadow);
+    }
+
+    // The antelope's three-sided die, big in the middle: tumbling through its faces, then showing
+    // the one it landed on, with what that means under it.
+    private void DrawDie(int p)
+    {
+        if (dieFaces == null || dieFaces.Length != 3 || dieFaces[0] == null)
+            dieFaces = new[] { TwentyOneDieArt.Create(1), TwentyOneDieArt.Create(2), TwentyOneDieArt.Create(3) };
+        bool landed = phaseTime >= RollTime;
+        int face = landed ? Mathf.Clamp(LastRoll, 1, 3) : 1 + Mathf.FloorToInt(phaseTime / 0.08f) % 3;
+        float size = 32f * p * 2f;
+        float wobble = landed ? 0f : Mathf.Sin(phaseTime * 40f) * 6f * p;
+        var box = new Rect(Mathf.Round((Screen.width - size) * 0.5f + wobble), Mathf.Round(Screen.height * 0.42f - size * 0.5f), size, size);
+        GUI.DrawTexture(box, dieFaces[face - 1]);
+        if (!landed) return;
+        string said = LastRoll <= 1 ? DratText : LastRoll + " FREE WALLS!";
+        Centred(box.yMax + 6f * p, said, p * 2, LastRoll <= 1 ? RefusedRed : MouseTrapMarks.AntelopeGold);
+    }
+
     // TRY AGAIN, as a button under the losing line, with the keys that press it.
     private void DrawTryAgain(float y, int p, float alpha)
     {
@@ -1430,6 +2175,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // The guardians' spirits, bottom-left. They hover there through the game in a faint halo; when
     // a hex is locked in they charge up one after another (lifting, trembling and brightening as
     // the halo grows, motes rising off them) until the lightning goes, then flash and settle back.
+    // The guardians' spirits, bottom-left, each with its key over it and a pip for each time it can
+    // still be called on this stage under it. They hover there through the game in a faint halo; the
+    // one called on lifts and glows in its own colour; a spent one is dim. When the light is locked
+    // in they all charge up one after another (lifting, trembling and brightening as the halo grows,
+    // motes rising off them) until the lightning goes, then flash and settle back; a spirit's own
+    // power charges just that spirit.
     private void DrawSpirits(int p)
     {
         if (halo == null) halo = MakeHalo();
@@ -1438,19 +2189,28 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         float charge = Charge;
         float flash = impacted && CurrentPhase == Phase.Striking ? Mathf.Clamp01(1f - (phaseTime - impactTime) / SpiritFlashTime) : 0f;
         float clock = Time.realtimeSinceStartup;
+        float rowY = Screen.height - edge - size - 7f * p;
+        Color shadow = new Color(0f, 0f, 0f, 0.9f);
         Color previous = GUI.color;
         for (int i = 0; i < Spirits.Length; i++)
         {
             Portrait art = DialoguePortraits.Get(Spirits[i]);
             if (!art.IsValid) continue;
-            float own = Mathf.Clamp01((charge - i * SpiritStagger) / (1f - (Spirits.Length - 1) * SpiritStagger));
-            float power = Mathf.Max(own, flash);
+            float own = casting < 0
+                ? Mathf.Clamp01((charge - i * SpiritStagger) / (1f - (Spirits.Length - 1) * SpiritStagger))
+                : casting == i ? charge : 0f;
+            float power = Mathf.Max(own, casting < 0 || casting == i ? flash : 0f);
+            bool chosen = Selected == i && FreeWalls == 0;
+            bool spent = UsesLeft(i) <= 0;
+            float lift = chosen ? 5f * p : 0f;
             float x = edge + i * (size + gap) + own * p * Mathf.Sin(clock * 70f + i * 2.1f);
-            float y = Screen.height - edge - size + Mathf.Sin(clock * 2.2f + i * 1.3f) * p - own * 4f * p;
+            float y = rowY + Mathf.Sin(clock * 2.2f + i * 1.3f) * p - own * 4f * p - lift;
             var box = new Rect(Mathf.Round(x), Mathf.Round(y), size, size);
             // A faint halo even at rest, so the dark Panther reads against the night sea.
-            float grow = size * (1.1f + 0.4f * power + 0.06f * power * Mathf.Sin(clock * 30f + i));
-            GUI.color = new Color(SpiritGlow.r, SpiritGlow.g, SpiritGlow.b, 0.22f + 0.63f * power);
+            float glow = Mathf.Max(power, chosen ? 0.6f : 0f);
+            float grow = size * (1.1f + 0.4f * glow + 0.06f * power * Mathf.Sin(clock * 30f + i));
+            Color tint = chosen ? SpiritColour(i) : SpiritGlow;
+            GUI.color = new Color(tint.r, tint.g, tint.b, (spent ? 0.08f : 0.22f) + 0.63f * glow);
             GUI.DrawTexture(new Rect(Mathf.Round(box.center.x - grow * 0.5f), Mathf.Round(box.center.y - grow * 0.5f), grow, grow), halo);
             // The head, its trimmed art fitted to the box on its bottom edge: its own colours at
             // rest, up to twice as bright charged (Graphics.DrawTexture's neutral colour is 0.5).
@@ -1458,8 +2218,19 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             Rect fit = aspect >= 1f
                 ? new Rect(box.x, box.yMax - box.height / aspect, box.width, box.height / aspect)
                 : new Rect(box.center.x - box.width * aspect * 0.5f, box.y, box.width * aspect, box.height);
-            float bright = Mathf.Lerp(0.5f, 1f, power);
-            Graphics.DrawTexture(fit, art.Texture, art.UV, 0, 0, 0, 0, new Color(bright, bright, bright, Mathf.Lerp(0.44f, 0.5f, power)));
+            float bright = spent ? 0.22f : Mathf.Lerp(0.5f, 1f, Mathf.Max(power, chosen ? 0.5f : 0f));
+            Graphics.DrawTexture(fit, art.Texture, art.UV, 0, 0, 0, 0, new Color(bright, bright, bright, spent ? 0.3f : Mathf.Lerp(0.44f, 0.5f, power)));
+            // Its key over it, and its pips under it.
+            string key = (i + 1).ToString();
+            Color keyColour = chosen ? SpiritColour(i) : new Color(1f, 1f, 1f, spent ? 0.3f : 0.85f);
+            PixelFont.Draw(new Vector2(Mathf.Round(box.center.x - PixelFont.Measure(key) * p * 0.5f), Mathf.Round(rowY - lift - (PixelFont.CapHeight + 4) * p)), key, p, keyColour, shadow);
+            int most = PowerUses[i], left = UsesLeft(i);
+            for (int k = 0; k < most; k++)
+            {
+                GUI.color = k < left ? SpiritColour(i) : new Color(1f, 1f, 1f, 0.18f);
+                float px = box.center.x + (k - (most - 1) * 0.5f) * 4f * p - p;
+                GUI.DrawTexture(new Rect(Mathf.Round(px), Mathf.Round(rowY + size + 3f * p), 2f * p, 2f * p), Texture2D.whiteTexture);
+            }
             if (own <= 0.01f) continue;
             for (int m = 0; m < 4; m++)
             {

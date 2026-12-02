@@ -41,14 +41,21 @@ public sealed class MouseTrapWalls : IDisposable
 
     private sealed class Wall
     {
+        public Hex Hex;
         public GameObject Owner;
         public Mesh Sides;
         public Mesh Floor;
+        public Color[] FloorColours;
         public Vector3[] Feet;
         public float Age;
+        // While lowering: the height it started from, and how far down it has come (seconds).
+        public float StartHeight;
+        public float LowerAge;
     }
 
-    private readonly MouseTrapIsland island;
+    private readonly IHexField field;
+    private readonly List<Wall> lowering = new List<Wall>();
+    private readonly Dictionary<Material, Color> baseColours = new Dictionary<Material, Color>();
     private readonly Transform root;
     private readonly Material wallMaterial;
     private readonly Material wallFloorMaterial;
@@ -66,9 +73,9 @@ public sealed class MouseTrapWalls : IDisposable
     public Material HouseMaterial => houseMaterial;
 
     // glowTemplate: the island's seam material (Orca/Mouse Trap Glow), copied for the floors.
-    public MouseTrapWalls(Scene scene, MouseTrapIsland island, IEnumerable<Hex> houseHexes, Material glowTemplate)
+    public MouseTrapWalls(Scene scene, IHexField field, IEnumerable<Hex> houseHexes, Material glowTemplate)
     {
-        this.island = island;
+        this.field = field;
         root = new GameObject("Mouse trap walls").transform;
         if (scene.IsValid() && scene.isLoaded) SceneManager.MoveGameObjectToScene(root.gameObject, scene);
         Shader light = Resources.Load<Shader>("ClueMap/ClueGridLight");
@@ -83,6 +90,8 @@ public sealed class MouseTrapWalls : IDisposable
             houseWallMaterial = new Material(wallMaterial) { name = "House walls" };
             houseWallMaterial.SetColor("_Color", HouseLight * 1.8f);
             houseWallMaterial.SetFloat("_Intensity", 2f);
+            baseColours[wallMaterial] = SpiritLight * 1.6f;
+            baseColours[houseWallMaterial] = HouseLight * 1.8f;
         }
         if (glowTemplate != null)
         {
@@ -90,6 +99,9 @@ public sealed class MouseTrapWalls : IDisposable
             houseMaterial = Added(glowTemplate, "House hexes", HouseLight * 1.6f);
             houseOutlineMaterial = Added(glowTemplate, "House hex outlines", HouseLight * 0.5f);
             houseOutlineMaterial.SetFloat("_ZTest", (float)CompareFunction.Always);
+            baseColours[wallFloorMaterial] = SpiritLight * 1.2f;
+            baseColours[houseMaterial] = HouseLight * 1.6f;
+            baseColours[houseOutlineMaterial] = HouseLight * 0.5f;
         }
         if (houseHexes == null) return;
         foreach (Hex hex in houseHexes) houses.Add(hex);
@@ -132,7 +144,28 @@ public sealed class MouseTrapWalls : IDisposable
         return material;
     }
 
+    // Scales every material this class owns (walls, floors, houses) from its base colour, to fade
+    // the lot out (0) and back in (1).
+    public void SetAlpha(float alpha)
+    {
+        alpha = Mathf.Clamp01(alpha);
+        foreach (KeyValuePair<Material, Color> pair in baseColours)
+            if (pair.Key != null) pair.Key.SetColor("_Color", pair.Value * alpha);
+    }
+
     public bool Has(Hex hex) => walls.ContainsKey(hex);
+    public bool IsLowering(Hex hex) => lowering.Exists(wall => wall.Hex == hex);
+
+    // Takes the hex's standing wall down: it sinks back to the ground over RiseTime, its floor fading,
+    // and is then released. The hex is no longer Has from now on.
+    public void Lower(Hex hex)
+    {
+        if (!walls.TryGetValue(hex, out Wall wall)) return;
+        walls.Remove(hex);
+        wall.StartHeight = HeightAt(wall.Age);
+        wall.LowerAge = 0f;
+        lowering.Add(wall);
+    }
     public bool IsRising(Hex hex) => walls.TryGetValue(hex, out Wall wall) && wall.Age < RiseTime;
 
     // How tall the hex's wall stands now (0 without one).
@@ -149,7 +182,7 @@ public sealed class MouseTrapWalls : IDisposable
     public void Raise(Hex hex)
     {
         if (walls.ContainsKey(hex)) return;
-        var wall = new Wall { Owner = new GameObject("Light wall " + hex) };
+        var wall = new Wall { Hex = hex, Owner = new GameObject("Light wall " + hex) };
         wall.Owner.transform.SetParent(root, false);
         var feet = new List<Vector3>();
         for (int side = 0; side < 6; side++)
@@ -164,6 +197,7 @@ public sealed class MouseTrapWalls : IDisposable
         if (wallFloorMaterial != null)
         {
             wall.Floor = Floor(hex, WallFloor, "Light wall floor " + hex);
+            wall.FloorColours = wall.Floor.colors;
             Draw("Floor", wall.Owner.transform, wall.Floor, wallFloorMaterial);
         }
         walls[hex] = wall;
@@ -174,11 +208,35 @@ public sealed class MouseTrapWalls : IDisposable
     {
         foreach (Wall wall in walls.Values) Release(wall);
         walls.Clear();
+        foreach (Wall wall in lowering) Release(wall);
+        lowering.Clear();
     }
 
     public void Tick(float deltaTime)
     {
         deltaTime = Mathf.Max(0f, deltaTime);
+        for (int i = lowering.Count - 1; i >= 0; i--)
+        {
+            Wall wall = lowering[i];
+            wall.LowerAge += deltaTime;
+            float t = Mathf.Clamp01(wall.LowerAge / RiseTime);
+            if (t >= 1f)
+            {
+                Release(wall);
+                lowering.RemoveAt(i);
+                continue;
+            }
+            float ease = t * t * (3f - 2f * t);
+            SetHeight(wall.Sides, wall.Feet, wall.StartHeight * (1f - ease));
+            if (wall.Floor == null) continue;
+            var faded = new Color[wall.FloorColours.Length];
+            for (int c = 0; c < faded.Length; c++)
+            {
+                faded[c] = wall.FloorColours[c];
+                faded[c].a *= 1f - ease;
+            }
+            wall.Floor.colors = faded;
+        }
         foreach (Wall wall in walls.Values)
         {
             if (wall.Age >= RiseTime) continue;
@@ -190,11 +248,11 @@ public sealed class MouseTrapWalls : IDisposable
     // A hex's corner, pulled a little in towards its middle.
     private Vector2 Inward(Hex hex, int corner)
     {
-        Vector2 middle = island.Grid.Centre(hex);
-        return middle + (island.Grid.Corner(hex, corner % 6) - middle) * Inset;
+        Vector2 middle = field.Grid.Centre(hex);
+        return middle + (field.Grid.Corner(hex, corner % 6) - middle) * Inset;
     }
 
-    private Vector3 Ground(Vector2 p, float lift) => new Vector3(p.x, island.LitHeight(p.x, p.y) + lift, p.y);
+    private Vector3 Ground(Vector2 p, float lift) => new Vector3(p.x, field.LitHeight(p.x, p.y) + lift, p.y);
 
     // A strip of wall through the feet, each post height tall: UV y 0 at the foot and 1 at the top
     // for the light-wall shader, UV x 0.5 so it runs on unbroken.
@@ -242,7 +300,7 @@ public sealed class MouseTrapWalls : IDisposable
     // as brightness says from the middle out to the rim.
     private Mesh Floor(Hex hex, float[] brightness, string name)
     {
-        Vector2 middle = island.Grid.Centre(hex);
+        Vector2 middle = field.Grid.Centre(hex);
         int steps = Rings.Length - 1;
         var positions = new List<Vector3>();
         var colours = new List<Color>();

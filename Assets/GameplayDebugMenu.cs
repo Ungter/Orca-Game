@@ -104,6 +104,18 @@ public sealed class GameplayDebugMenu : MonoBehaviour
         return completed;
     }
 
+    // Wins the lighthouse's final game outright while it runs: straight to the winning line, the
+    // credits and home. The window closes so the ending plays.
+    public bool CompleteFinalGame()
+    {
+        if (!isActiveAndEnabled || PauseMenu.IsPaused) return false;
+        LighthouseMouseTrap trap = FindInScene<LighthouseMouseTrap>();
+        bool completed = trap != null && trap.DebugComplete();
+        Status = completed ? "Final game won." : "Start the final game at the lighthouse first.";
+        if (completed) SetOpen(false);
+        return completed;
+    }
+
     private T FindInScene<T>() where T : Component
     {
         foreach (GameObject root in gameObject.scene.GetRootGameObjects())
@@ -160,6 +172,12 @@ public sealed class GameplayDebugMenu : MonoBehaviour
             if (GUILayout.Button("Finish", GUILayout.Width(100f), GUILayout.Height(30f))) CompleteMinigame((Minigame)i);
             GUILayout.EndHorizontal();
         }
+        GUI.enabled = enabledBefore;
+        GUILayout.Space(16f);
+        GUILayout.Label("FINAL GAME", heading);
+        GUILayout.Label("While the lighthouse game runs: skip straight to the win, the credits and home.", body);
+        GUI.enabled = LighthouseMouseTrap.IsOpen && !PauseMenu.IsPaused;
+        if (GUILayout.Button("Win the final game", GUILayout.Height(30f))) CompleteFinalGame();
         GUI.enabled = enabledBefore;
         GUILayout.Space(8f);
         GUILayout.Label(TitleScreen.IsOpen ? "Start the game to use these tools." : Status, body);
