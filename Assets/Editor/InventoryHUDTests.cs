@@ -98,6 +98,29 @@ public class InventoryHUDTests
         Assert.IsFalse(hud.IsExpanded, "...then folds back into the backpack.");
     }
 
+    // Only as many slots show as there are items (at least one): the row grows with each pickup and
+    // shrinks as items are handed in. No INVENTORY x/5 banner sits over it.
+    [Test]
+    public void TheRowShowsOneSlotPerItemAndGrowsWithEachPickup()
+    {
+        Assert.AreEqual(1, hud.VisibleSlots, "An empty bag still shows its first slot.");
+        inventory.TryAdd(PlayerLantern.ItemName);
+        Assert.AreEqual(1, hud.VisibleSlots, "The lantern alone: one slot.");
+        float oneWide = PanelRect().width;
+        inventory.TryAdd("Clue");
+        Assert.AreEqual(2, hud.VisibleSlots);
+        Rect panel = PanelRect();
+        Assert.Greater(panel.width, oneWide, "The row grows.");
+        Assert.AreEqual(1, hud.SlotAt(new Vector2(panel.xMax - 2f, panel.y + 2f)), "The new slot is at the end of the row.");
+        for (int i = 0; i < 5; i++) inventory.TryAdd("Filler " + i);
+        Assert.AreEqual(inventory.SlotCount(), hud.VisibleSlots, "Never more slots than the bag holds.");
+        Assert.IsTrue(inventory.TryRemove("Clue"));
+        Assert.AreEqual(inventory.SlotCount() - 1, hud.VisibleSlots, "It shrinks as items go.");
+        Assert.IsNull(typeof(InventoryHUD).GetMethod("DrawHeader", PrivateInstance), "No INVENTORY x/5 banner.");
+    }
+
+    private Rect PanelRect() => (Rect)typeof(InventoryHUD).GetMethod("PanelRect", PrivateInstance).Invoke(hud, null);
+
     [Test]
     public void TheWandFlipBookLoopsThroughItsFrames()
     {

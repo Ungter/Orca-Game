@@ -164,13 +164,19 @@ GUI.matrix = Matrix4x4.TRS(panelTopLeft, Quaternion.identity, new Vector3(p, p, 
 ```
 
 where `p` is a **whole number** (`pixelSize * UIScale()`, rounded; 3 at 720p). After that,
-one GUI unit is one art pixel, so every layout number is in art pixels (slot 32x26, gap 2,
-banner 14 tall) and every art pixel lands on an exact `p x p` block of screen pixels.
+one GUI unit is one art pixel, so every layout number is in art pixels (slot 32x26, gap 2)
+and every art pixel lands on an exact `p x p` block of screen pixels.
 The panel origin is rounded to whole screen pixels first.
 
-Per frame, in order: banner + title (`PixelFont`), slot frames, the item's own sprite fitted
-into the well (`DrawTextureWithTexCoords` with the sprite's texture rect), gold slot number,
-item name wrapped to two lines under the slot. Fading is just `GUI.color.a`.
+Per frame, in order: slot frames, the item's own sprite fitted into the well
+(`DrawTextureWithTexCoords` with the sprite's texture rect), gold slot number, item name wrapped
+to two lines under the slot. Fading is just `GUI.color.a`. There is no "INVENTORY x/5" banner.
+
+**Elastic row:** only `VisibleSlots` show - one per item carried, at least one, at most
+`SlotCount` (5) - so a new game shows just the lantern's slot. A float `grown` eases towards that
+count at one slot per `SlideDuration`, and each slot's slide-out is capped by `grown - i`: a slot
+for a new pickup slides out of the backpack after the others, and an emptied one tucks back in.
+`PanelRect`, `SlotAt` and the hover-to-keep-open area all use the visible count.
 
 A selected item (`InventorySystem.IsInUse`: the lantern held up, the clue letter held) draws
 exactly like any other slot: no lift, no gold rim, no light-yellow halo. It only keeps the bar open.
@@ -1187,6 +1193,13 @@ cascades, plus a full re-render for SSAO's depth-normals prepass.
 - **Afterwards:** he stays where he stopped outside the door and E talks to him again, with the
   usual side-on shot. Without the door in the scene (tests), knocking just starts the
   conversation where he stands.
+- **His art** (Antelope's spirit; the class keeps Al Cachud's name): `Assets/Sprites/Antelope_Sprite.png`,
+  two 256 px frames stacked, sliced tight to the antelope (164x204, pivot at his hooves) as
+  `Antelope_Sprite_0` (upper, used everywhere) and `_1`. The scene's sprite, his dialogue portrait
+  (`DialoguePortraits` entry, a sprite instead of the old gazelle tile ghost head), the twenty-one
+  table's opponent and the fourth spirit in the lighthouse game all use it. At the table
+  (`TwentyOneTable`) he is scaled to `OpponentHeight` (1.75 m) and stands 0.3 m up on the chair,
+  so above the table he shows from his back up, horns and all.
 
 ---
 
@@ -1584,8 +1597,8 @@ from the island's edge down into the sea, all the way round (about 1 km).
 `Assets/Resources/ClueMap/ClueGridLight.shader` (reused for the walls of light)
 
 - **Charging:** Space/E locks the aimed hex in. The three ghost heads bottom-left (Orca, Panther,
-  Iguana: `LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`; Antelope's portrait is a
-  tile, not a ghost head) hover in a faint halo and charge over `ChargeTime` (0.9 s), each
+  Iguana), then Antelope's sprite (`LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`)
+  hover in a faint halo and charge over `ChargeTime` (0.9 s), each
   starting 20% of the charge after the one before: they lift 4 art pixels, tremble, and brighten
   up to 2x as their three-ring pixel halo grows, while white motes rise off them. `Graphics.DrawTexture`'s neutral colour is 0.5, so 1.0 doubles the art's
   brightness without a second texture. The lit hex and the aim beam glow brighter with the charge.
@@ -1608,17 +1621,22 @@ from the island's edge down into the sea, all the way round (about 1 km).
   added light), the rim again drawn through the house itself (that shader's new `_ZTest`, set to
   Always), and a 4 m yellow light wall round the outside of each house's hexes, so the board's walls
   read before the first strike.
-- **The spirits hold him** (`HeadStartTurns`, one free wall per spirit): as the game (or another
-  go) starts, a card says THE SPIRITS HOLD THE STRANGER / they let you raise 3 walls of light
-  before he runs, placed top or bottom, wherever he isn't. A pixel hex token over each spirit's
-  head is lit while its wall is still to come (pulsing while it charges, hollow once spent), "N FREE
-  WALLS" sits beside them, and a pulsing ring of their light (`MouseTrapWalls.Bind`) stands round
-  his feet. When the last free wall is in, the ring fades and THE SPIRITS LET GO - HE RUNS! shows
-  for 3 s.
+- **No free walls, random but winnable starts:** the head start (the spirits' card, hex tokens,
+  "N FREE WALLS" and the ring round his feet) is gone; he runs from the first strike. Each go
+  (and each TRY AGAIN) he starts on a random hex of `LighthouseMouseTrap.Spawns`, the hexes from
+  which `MouseTrapBoard.StrikesToTrap` finds strikes sure to shut him in however he breaks ties
+  along the shortest way (blunders only lose him time). The search keeps its own numbered copy of
+  the board (array BFS to the shore, transposition table keyed by Zobrist hashes of the sunk hexes),
+  tries the `SpawnBreadth` (10) strikes within `SpawnReach` (3) that push the shore furthest from
+  him, then leave him the fewest ways on, and gives up after `SpawnBudget` (8000) positions, so a
+  `true` is a proof and a `false` only "not found". Searching every open hex of the island this way
+  found only three, in the lee of the west house: (-2,1), (-1,1), (-2,2), caught in 6-8 strikes.
+  Anywhere else, with no head start, he outruns the walls. The world tests prove each start again
+  and play the found strikes out against the real rules.
 - **Seeing him:** he stands `VillainHeight` (2.8) x `MouseSize` tall and leans back `VillainLean`
   (30°) about his feet, so the 62° eagle's view sees him nearly face-on instead of squashed. A flat
   copy of his sprite 1.2x his size just behind him (`Orca/Villain Figure` with `_Solid`) outlines
-  his dark suit: the spirits' blue while held, red once loose. The **spyglass**
+  his dark suit in red. The **spyglass**
   (`MouseTrapSpyglass`) is a round lens top-right: a second camera 30 m off him on the eagle's
   heading, 35° down, renders 256x256 point-filtered; `Orca/Spyglass Lens` cuts it round in OnGUI
   under a pixel brass ring. A copy of his sprite with no depth test is switched on only while that
@@ -1627,7 +1645,7 @@ from the island's edge down into the sea, all the way round (about 1 km).
   camera past his leant-back head so his sprite draws in front of it) and a pulsing red point
   light, at his feet through every hop and his escape.
 - **A clean screen:** no sponsor box and no "TRAP THE STRANGER..." goal line; the controls line
-  up top, the spirits and their free walls bottom-left, the spyglass top-right. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
+  up top, the spirits bottom-left, the spyglass top-right. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
   `ClueMinigame`'s `BeginBoard`/`SetBoard`/`EndBoard` are gone), so `EaglePose` fits the
   island in the whole picture, in the middle.
 

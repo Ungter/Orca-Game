@@ -2,12 +2,15 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // A bottom-left, pixel-art inventory. A backpack (Resources/Inventory/Backpack.png) sits in the
-// corner all through gameplay; opening it slides the wooden slots under their parchment banner out
-// of it. Tab, I, clicking the backpack, a slot's number key or picking something up opens it, and
-// it folds back into the backpack a few seconds after the last interaction - unless an item is in
-// use (the lantern held up, the clue letter's map held: InventorySystem.IsInUse). Then it stays
-// out, its slots drawn like any other, until the item is put away, when it folds away again. Hidden on the title screen, while inspecting an item and during conversations,
-// encounters and cutscenes (Interactables.Busy). Art lives in InventoryPixelArt; text uses PixelFont.
+// corner all through gameplay; opening it slides the wooden slots out of it. Only as many slots as
+// there are items show (at least one), so the row grows as things are picked up - the new slot
+// slides out of the bag - and shrinks back as they are handed in. Tab, I, clicking the backpack, a
+// slot's number key or picking something up opens it, and it folds back into the backpack a few
+// seconds after the last interaction - unless an item is in use (the lantern held up, the clue
+// letter's map held: InventorySystem.IsInUse). Then it stays out, its slots drawn like any other,
+// until the item is put away, when it folds away again. Hidden on the title screen, while
+// inspecting an item and during conversations, encounters and cutscenes (Interactables.Busy). Art
+// lives in InventoryPixelArt; text uses PixelFont.
 [RequireComponent(typeof(InventorySystem), typeof(InventoryInspection))]
 public class InventoryHUD : MonoBehaviour
 {
@@ -34,18 +37,13 @@ public class InventoryHUD : MonoBehaviour
     private const int SlotWidth = 32;
     private const int SlotHeight = 26;
     private const int SlotGap = 2;
-    private const int BannerHeight = 14;
-    private const int RowGap = 3;
     private const int NameGap = 2;
     private const int LineHeight = PixelFont.CapHeight + 1;
-    private const int PanelHeight = BannerHeight + RowGap + SlotHeight + NameGap + LineHeight * 2;
+    private const int PanelHeight = SlotHeight + NameGap + LineHeight * 2;
 
-    private static readonly Color Ink = new Color32(59, 36, 22, 255);
-    private static readonly Color InkShadow = new Color32(200, 168, 114, 140);
     private static readonly Color Parchment = new Color32(233, 214, 168, 255);
     private static readonly Color ParchmentDim = new Color32(200, 168, 114, 255);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
-    private static readonly Color Blood = new Color32(196, 52, 40, 255);
     private static readonly Color Outline = new Color32(26, 15, 10, 220);
 
     private InventorySystem inventory;
@@ -54,14 +52,18 @@ public class InventoryHUD : MonoBehaviour
     private bool backpackHovered;
     private float collapseAt;
     private float openAmount;
+    // How many slots are out of the bag along the row, easing towards VisibleSlots.
+    private float grown = 1f;
     private GUIStyle slotStyle;
     private GUIStyle slotFilledStyle;
-    private GUIStyle bannerStyle;
 
     // The slots are out of the backpack (or on their way out).
     public bool IsExpanded => expanded;
     // 0 folded into the backpack, 1 all the way out.
     public float OpenAmount => openAmount;
+
+    // The slots the row shows: one for each item carried, and at least one.
+    public int VisibleSlots => inventory == null ? 1 : Mathf.Clamp(inventory.ItemCount(), 1, Mathf.Max(1, inventory.SlotCount()));
 
     // Nothing of the inventory is drawn (or clickable) on the title screen, while an item is
     // inspected, or during conversations, encounters and cutscenes.
@@ -122,6 +124,8 @@ public class InventoryHUD : MonoBehaviour
         if (!inUse && expanded && now >= collapseAt) expanded = false;
 
         openAmount = Mathf.MoveTowards(openAmount, expanded ? 1f : 0f, Time.unscaledDeltaTime / SlideDuration);
+        // A slot for a new item slides out after the others; one emptied slides back in.
+        grown = Mathf.MoveTowards(grown, VisibleSlots, Time.unscaledDeltaTime / SlideDuration);
     }
 
     private void HandleInput(float now)
@@ -179,7 +183,7 @@ public class InventoryHUD : MonoBehaviour
 
     private int PanelWidth()
     {
-        int slots = inventory.SlotCount();
+        int slots = VisibleSlots;
         return slots * SlotWidth + Mathf.Max(0, slots - 1) * SlotGap;
     }
 
@@ -195,11 +199,11 @@ public class InventoryHUD : MonoBehaviour
         Rect panel = PanelRect();
         int p = PixelScale();
         float x = (point.x - panel.x) / p;
-        float y = (point.y - panel.y) / p - (BannerHeight + RowGap);
+        float y = (point.y - panel.y) / p;
         if (y < 0f || y >= SlotHeight || x < 0f) return -1;
         int slot = Mathf.FloorToInt(x / (SlotWidth + SlotGap));
         bool inGap = x - slot * (SlotWidth + SlotGap) >= SlotWidth;
-        return slot < inventory.SlotCount() && !inGap ? slot : -1;
+        return slot < VisibleSlots && !inGap ? slot : -1;
     }
 
     // True when a screen point (IMGUI top-left origin) is on the backpack.
@@ -227,7 +231,7 @@ public class InventoryHUD : MonoBehaviour
         return new Rect(corner.x, corner.y - size.y * p, size.x * p, size.y * p);
     }
 
-    // Banner and slots, once out: right of the backpack, sharing its bottom edge. Screen pixels
+    // The slots and their names, once out: right of the backpack, sharing its bottom edge. Screen pixels
     // (IMGUI top-left origin), snapped to whole pixels.
     private Rect PanelRect()
     {
@@ -238,11 +242,12 @@ public class InventoryHUD : MonoBehaviour
     }
 
     // How far slot i is out of the backpack, eased 0..1. Each slot leaves a little after the one
-    // before it, and the last one goes back in first.
+    // before it, and the last one goes back in first; a slot only just added (or emptied) is on
+    // its own way out (or in).
     private float SlotProgress(int slot)
     {
-        float span = 1f + SlideStagger * Mathf.Max(0, inventory.SlotCount() - 1);
-        float raw = Mathf.Clamp01(openAmount * span - SlideStagger * slot);
+        float span = 1f + SlideStagger * Mathf.Max(0, VisibleSlots - 1);
+        float raw = Mathf.Min(Mathf.Clamp01(openAmount * span - SlideStagger * slot), Mathf.Clamp01(grown - slot));
         return raw * raw * (3f - 2f * raw);
     }
 
@@ -269,13 +274,7 @@ public class InventoryHUD : MonoBehaviour
         // Slots start out tucked behind the middle of the backpack.
         float tucked = bagX + bag.x * 0.5f - SlotWidth * 0.5f;
 
-        if (openAmount > 0f)
-        {
-            float bannerOut = SlotProgress(0);
-            GUI.color = new Color(1f, 1f, 1f, alpha * bannerOut);
-            DrawHeader(Mathf.Round(Mathf.Lerp(tucked, 0f, bannerOut)));
-            DrawSlots(tucked, alpha);
-        }
+        if (openAmount > 0f) DrawSlots(tucked, alpha);
 
         // The backpack goes on top, so the slots seem to come out of it. It hops a pixel when pointed at.
         GUI.color = new Color(1f, 1f, 1f, alpha);
@@ -287,7 +286,7 @@ public class InventoryHUD : MonoBehaviour
 
     private void DrawSlots(float tucked, float alpha)
     {
-        int top = BannerHeight + RowGap;
+        const int top = 0;
         for (int i = 0; i < inventory.SlotCount(); i++)
         {
             float out01 = SlotProgress(i);
@@ -331,20 +330,6 @@ public class InventoryHUD : MonoBehaviour
         var uv = new Rect((float)source.x / texture.width, (float)source.y / texture.height,
             (float)source.width / texture.width, (float)source.height / texture.height);
         GUI.DrawTextureWithTexCoords(target, texture, uv);
-    }
-
-    private void DrawHeader(float x)
-    {
-        string title = "INVENTORY " + inventory.ItemCount() + "/" + inventory.SlotCount();
-        int titleWidth = PixelFont.Measure(title);
-        int bannerWidth = InventoryPixelArt.BannerBorder.horizontal + titleWidth + 6;
-        bannerStyle.Draw(new Rect(x, 0f, bannerWidth, BannerHeight), false, false, false, false);
-        PixelFont.Draw(x + InventoryPixelArt.BannerBorder.left + 3, 4f, title, Ink, InkShadow);
-
-        if (inventory.IsFull())
-        {
-            PixelFont.Draw(x + bannerWidth + 3, 5f, "FULL", Blood, Outline);
-        }
     }
 
     private static void DrawIcon(Rect well, Sprite sprite)
@@ -406,6 +391,5 @@ public class InventoryHUD : MonoBehaviour
 
         slotStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.SlotTexture, InventoryPixelArt.SlotBorder);
         slotFilledStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.SlotFilledTexture, InventoryPixelArt.SlotBorder);
-        bannerStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.BannerTexture, InventoryPixelArt.BannerBorder);
     }
 }

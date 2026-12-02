@@ -116,15 +116,21 @@ public class PlayerLanternTests
         player.AddComponent<InventoryInspection>();
         InventoryHUD hud = player.AddComponent<InventoryHUD>();
         Call(hud, "Awake");
-        var panel = (Rect)typeof(InventoryHUD).GetMethod("PanelRect", PrivateInstance).Invoke(hud, null);
         int p = (int)typeof(InventoryHUD).GetMethod("PixelScale", PrivateInstance).Invoke(hud, null);
+        Rect Panel() => (Rect)typeof(InventoryHUD).GetMethod("PanelRect", PrivateInstance).Invoke(hud, null);
+        inventory.TryAdd(PlayerLantern.ItemName);
+        Rect panel = Panel();
+        Assert.AreEqual(0, hud.SlotAt(new Vector2(panel.x + 16 * p, panel.y + 13 * p)), "The lantern's slot.");
+        Assert.AreEqual(-1, hud.SlotAt(new Vector2(panel.x + (34 + 16) * p, panel.y + 13 * p)), "No second slot until a second item.");
+        for (int i = 1; i < inventory.SlotCount(); i++) inventory.TryAdd("Item " + i);
+        panel = Panel();
         for (int i = 0; i < inventory.SlotCount(); i++)
         {
-            var centre = new Vector2(panel.x + (i * 34 + 16) * p, panel.y + (14 + 3 + 13) * p);
+            var centre = new Vector2(panel.x + (i * 34 + 16) * p, panel.y + 13 * p);
             Assert.AreEqual(i, hud.SlotAt(centre));
         }
-        Assert.AreEqual(-1, hud.SlotAt(new Vector2(panel.x + 4 * p, panel.y + 4 * p)), "The banner is not a slot.");
-        Assert.AreEqual(-1, hud.SlotAt(new Vector2(panel.x + 32.5f * p, panel.y + 30 * p)), "Nor the gap between slots.");
+        Assert.AreEqual(-1, hud.SlotAt(new Vector2(panel.x + 16 * p, panel.y + 30 * p)), "The name under a slot is not a slot.");
+        Assert.AreEqual(-1, hud.SlotAt(new Vector2(panel.x + 32.5f * p, panel.y + 13 * p)), "Nor the gap between slots.");
     }
 
     [Test]
