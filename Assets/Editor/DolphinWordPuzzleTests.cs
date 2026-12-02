@@ -238,6 +238,105 @@ public class DolphinWordPuzzleTests
         Assert.IsFalse(inventory.HasRevealedWord(null));
     }
 
+    // ---- Keyboard ------------------------------------------------------------------------------
+
+    [Test]
+    public void TypingTheAnswerSolvesItAndEachLetterLocksIn()
+    {
+        RevealAll();
+        puzzle.Begin();
+        Assert.IsTrue(puzzle.CursorOnSlot, "The cursor starts on the answer...");
+        Assert.AreEqual(0, puzzle.CursorIndex, "...on its first slot.");
+        for (int i = 0; i < Answer.Length; i++)
+        {
+            Assert.IsTrue(puzzle.TypeLetter(char.ToLowerInvariant(Answer[i])), "Typed " + Answer[i]);
+            Assert.IsTrue(puzzle.IsLocked(i), "On its own slot it locks in.");
+        }
+        Assert.IsTrue(puzzle.IsSolved);
+        Assert.AreEqual(Answer, puzzle.ArrangedLetters);
+        Assert.AreEqual(Empty, puzzle.BankLetters);
+    }
+
+    [Test]
+    public void ArrowsMoveTheCursorAndEnterPicksUpAndPutsDown()
+    {
+        RevealAll();
+        puzzle.Begin();
+        Assert.IsTrue(puzzle.MoveCursor(0, 1), "Down to the bank.");
+        Assert.IsFalse(puzzle.CursorOnSlot);
+        Assert.IsFalse(puzzle.MoveCursor(0, 1), "Nothing below the bank.");
+        puzzle.PlaceCursor(false, 4); // the bank's A
+        Assert.IsTrue(puzzle.PressCursor(), "Enter picks the A up.");
+        Assert.IsTrue(puzzle.IsHoldingWithKeys);
+        Assert.IsTrue(puzzle.MoveCursor(0, -1), "Up to the answer, with the A in hand.");
+        Assert.IsTrue(puzzle.CursorOnSlot);
+        while (puzzle.MoveCursor(-1, 0)) { }
+        Assert.AreEqual(0, puzzle.CursorIndex, "Left stops at the first slot.");
+        Assert.IsTrue(puzzle.PressCursor(), "Enter puts it down.");
+        Assert.IsFalse(puzzle.IsDragging);
+        Assert.AreEqual('A', puzzle.ArrangedLetters[0]);
+        Assert.AreEqual('_', puzzle.BankLetters[4]);
+        Assert.IsTrue(puzzle.IsLocked(0));
+        Assert.IsFalse(puzzle.PressCursor(), "A locked letter can't be picked up.");
+        Assert.AreEqual("THAT LETTER IS LOCKED IN", puzzle.Note);
+
+        puzzle.PlaceCursor(false, 0); // the bank's L
+        Assert.IsTrue(puzzle.PressCursor());
+        puzzle.CancelDrag();
+        Assert.IsFalse(puzzle.IsDragging, "Esc puts a tile held with the keys back...");
+        Assert.AreEqual('L', puzzle.BankLetters[0], "...where it was.");
+    }
+
+    [Test]
+    public void BackspaceSendsLettersBackAndMissingLettersSaySo()
+    {
+        RevealAll();
+        puzzle.Begin();
+        Assert.IsTrue(puzzle.TypeLetter('L'), "A wrong letter still goes in...");
+        Assert.AreEqual('L', puzzle.ArrangedLetters[0]);
+        Assert.IsFalse(puzzle.IsLocked(0), "...but doesn't lock.");
+        Assert.AreEqual(1, puzzle.CursorIndex, "The cursor steps on.");
+        Assert.IsTrue(puzzle.Backspace(), "Backspace on an empty slot takes back the one before.");
+        Assert.AreEqual(0, puzzle.CursorIndex);
+        Assert.AreEqual(Empty, puzzle.ArrangedLetters);
+        Assert.AreEqual(1, puzzle.BankLetters.Split('L').Length - 1, "The L is back in the bank, once.");
+
+        Assert.IsFalse(puzzle.TypeLetter('Z'), "No Z among the clues.");
+        Assert.AreEqual("NO Z LEFT", puzzle.Note);
+        Assert.AreEqual(Empty, puzzle.ArrangedLetters);
+        Assert.IsFalse(puzzle.ReturnToBank(0, true), "Nothing to send back from an empty slot.");
+    }
+
+    [Test]
+    public void WithoutTheCluesTheKeysFindNothingToMove()
+    {
+        puzzle.Begin();
+        puzzle.PlaceCursor(false, 4);
+        Assert.IsFalse(puzzle.PressCursor());
+        Assert.AreEqual("FIND MORE CLUES FOR THESE", puzzle.Note);
+        Assert.IsFalse(puzzle.TypeLetter('A'));
+    }
+
+    [Test]
+    public void KeyboardOnlyShowsTheCursorAndNoMouse()
+    {
+        ControlMode before = ControlSettings.Mode;
+        try
+        {
+            ControlSettings.Set(ControlMode.KeyboardOnly, false);
+            Assert.IsNull(ControlSettings.Mouse, "Keyboard only: no mouse for anyone.");
+            puzzle.Begin();
+            Assert.IsTrue(puzzle.ShowsKeyCursor);
+            ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
+            puzzle.Close();
+            puzzle.Begin();
+            Assert.IsFalse(puzzle.ShowsKeyCursor, "With the mouse, only once a key is used.");
+            puzzle.MoveCursor(1, 0);
+            Assert.IsTrue(puzzle.ShowsKeyCursor);
+        }
+        finally { ControlSettings.Set(before, false); }
+    }
+
     private void RevealAll() => inventory.RevealClueWords("Loss, Air, Thing, Adegui");
 
     private static Rect TileRect(bool isSlot, int index) =>

@@ -2,10 +2,19 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // The Orca statue's anagram. The guardians' clue words (LOSS, AIR, THING, A DE GUI) supply the
-// letter bank as they are discovered; drag tiles between the bank and the answer slots to spell
+// letter bank as they are discovered; move tiles between the bank and the answer slots to spell
 // A SAILOR'S NIGHT GUIDE. A letter dropped on its right slot locks in there (it turns green and
 // can't be moved again, nor anything swapped onto it). Closing the solved statue reads the riddle
 // (StoryDirector.BeginRiddle).
+//
+// Two ways to move tiles, both always on (the mouse only with the mouse controls, ControlSettings):
+// - Mouse: drag a tile and drop it on another place (they swap).
+// - Keyboard: a gold cursor sits on a tile. The arrows move it (up and down between the answer and
+//   the bank), Enter or Space picks the tile up and puts it down where the cursor is (they swap; Esc
+//   puts it back). Typing a letter takes a tile with that letter from the bank (or a loose one from
+//   the answer) to the cursor's answer slot and steps on; Backspace sends the slot's letter (or the
+//   one before) back to the bank and Delete the slot's own. WASD would type letters here, so only
+//   the arrows move. The cursor shows with the keyboard controls, or once a key is used.
 [DefaultExecutionOrder(-50)]
 public class DolphinWordPuzzle : MonoBehaviour, IInteractable
 {
@@ -63,6 +72,22 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     private bool draggedSlot;
     private Vector2 pointer;
     private Vector2 grabOffset = Vector2.one * (TileSize * 0.5f);
+    // The keyboard cursor: which row (the answer or the bank) and which tile. keyHold: the tile in
+    // hand was picked up with the keyboard, not dragged. keyCursor: the cursor is showing.
+    private bool cursorSlot = true;
+    private int cursorIndex;
+    private bool keyHold;
+    private bool keyCursor;
+    // A short note under the tiles after a key that could do nothing ("NO X LEFT"), and its clock.
+    private string note;
+    private float noteTime;
+    public const float NoteSeconds = 1.4f;
+
+    public bool CursorOnSlot => cursorSlot;
+    public int CursorIndex => cursorIndex;
+    public bool IsHoldingWithKeys => IsDragging && keyHold;
+    public bool ShowsKeyCursor => keyCursor || !ControlSettings.UsesMouse;
+    public string Note => noteTime > 0f ? note : null;
 
     private void Awake()
     {
@@ -95,9 +120,12 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         if (IsOpen)
         {
             promptAlpha = 0f;
+            noteTime = Mathf.Max(0f, noteTime - Time.unscaledDeltaTime);
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
-                Close();
+                // Esc first puts back a tile held with the keys; then it closes.
+                if (IsHoldingWithKeys) CancelDrag();
+                else Close();
                 return;
             }
             RefreshClues();
@@ -107,13 +135,23 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
                 if (solvedFor >= SolvedHold) Close();
                 return;
             }
-            Mouse mouse = Mouse.current;
-            if (mouse == null) { CancelDrag(); return; }
+            if (keyboard != null) HandleKeys(keyboard);
+            Mouse mouse = ControlSettings.Mouse;
+            if (mouse == null)
+            {
+                if (IsDragging && !keyHold) CancelDrag();
+                return;
+            }
             int p = PixelSize();
             Vector2 screen = mouse.position.ReadValue();
             Vector2 point = (new Vector2(screen.x, Screen.height - screen.y) - PanelOrigin(p)) / p;
-            HandlePointer(point, mouse.leftButton.wasPressedThisFrame, mouse.leftButton.wasReleasedThisFrame);
-            if (IsDragging && !mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame) CancelDrag();
+            bool moved = mouse.delta.ReadValue().sqrMagnitude > 0f;
+            if (moved || mouse.leftButton.wasPressedThisFrame) keyCursor = false;
+            // A click takes over from a tile held with the keys: it goes back first.
+            if (keyHold && mouse.leftButton.wasPressedThisFrame) CancelDrag();
+            if (keyHold) pointer = point;
+            else HandlePointer(point, mouse.leftButton.wasPressedThisFrame, mouse.leftButton.wasReleasedThisFrame);
+            if (IsDragging && !keyHold && !mouse.leftButton.isPressed && !mouse.leftButton.wasPressedThisFrame) CancelDrag();
             return;
         }
 
@@ -151,6 +189,11 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         RefreshClues();
         CancelDrag();
         solvedFor = 0f;
+        noteTime = 0f;
+        keyCursor = false;
+        // The cursor starts on the first answer slot still to fill.
+        cursorSlot = true;
+        cursorIndex = Mathf.Max(0, NextOpenSlot(0, 1));
         IsOpen = true;
     }
 
@@ -246,7 +289,199 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         return true;
     }
 
-    public void CancelDrag() => dragged = -1;
+    public void CancelDrag()
+    {
+        dragged = -1;
+        keyHold = false;
+    }
+
+    // ---- Keyboard ------------------------------------------------------------------------------
+
+    // One frame of keys: the arrows move the cursor, Enter or Space picks up / puts down, letters
+    // type, Backspace and Delete send letters back.
+    private void HandleKeys(Keyboard keyboard)
+    {
+        bool used = false;
+        int dx = keyboard.leftArrowKey.wasPressedThisFrame ? -1 : keyboard.rightArrowKey.wasPressedThisFrame ? 1 : 0;
+        int dy = keyboard.upArrowKey.wasPressedThisFrame ? -1 : keyboard.downArrowKey.wasPressedThisFrame ? 1 : 0;
+        if (dx != 0 || dy != 0)
+        {
+            if (dy != 0) MoveCursor(0, dy);
+            if (dx != 0) MoveCursor(dx, 0);
+            used = true;
+        }
+        if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame)
+        {
+            PressCursor();
+            used = true;
+        }
+        if (keyboard.backspaceKey.wasPressedThisFrame)
+        {
+            Backspace();
+            used = true;
+        }
+        if (keyboard.deleteKey.wasPressedThisFrame)
+        {
+            ReturnToBank(cursorSlot ? cursorIndex : -1, true);
+            used = true;
+        }
+        for (Key key = Key.A; key <= Key.Z; key++)
+        {
+            if (!keyboard[key].wasPressedThisFrame) continue;
+            TypeLetter((char)('A' + (key - Key.A)));
+            used = true;
+        }
+        if (used) keyCursor = true;
+    }
+
+    // Moves the keyboard cursor: dx along the row, dy between the rows (up: the answer, down: the
+    // bank), onto the tile in the other row nearest above or below it. False at an edge.
+    public bool MoveCursor(int dx, int dy)
+    {
+        keyCursor = true;
+        if (dy != 0)
+        {
+            bool toSlot = dy < 0;
+            if (toSlot == cursorSlot) return false;
+            float x = TileRect(cursorIndex, cursorSlot).center.x;
+            int nearest = 0;
+            for (int i = 1; i < Answer.Length; i++)
+                if (Mathf.Abs(TileRect(i, toSlot).center.x - x) < Mathf.Abs(TileRect(nearest, toSlot).center.x - x)) nearest = i;
+            cursorSlot = toSlot;
+            cursorIndex = nearest;
+            return true;
+        }
+        int next = Mathf.Clamp(cursorIndex + dx, 0, Answer.Length - 1);
+        if (next == cursorIndex) return false;
+        cursorIndex = next;
+        return true;
+    }
+
+    // Puts the cursor straight on a tile (tests).
+    public void PlaceCursor(bool isSlot, int index)
+    {
+        cursorSlot = isSlot;
+        cursorIndex = Mathf.Clamp(index, 0, Answer.Length - 1);
+        keyCursor = true;
+    }
+
+    // Enter or Space: picks up the tile under the cursor, or puts the one in hand down there (the
+    // two swap; on its own place it simply goes back). False when nothing happened.
+    public bool PressCursor()
+    {
+        keyCursor = true;
+        if (!IsOpen || IsSolved) return false;
+        if (IsDragging)
+        {
+            if (!keyHold) return false;
+            bool dropped = DropTile(cursorSlot, cursorIndex);
+            if (!dropped) Say(cursorSlot && locked[cursorIndex] ? "THAT LETTER IS LOCKED IN" : "IT CAN'T GO THERE");
+            return dropped;
+        }
+        if (!BeginDrag(cursorSlot, cursorIndex))
+        {
+            Say(cursorSlot && locked[cursorIndex] ? "THAT LETTER IS LOCKED IN" :
+                !Usable(cursorSlot, cursorIndex) ? "FIND MORE CLUES FOR THESE" : "NOTHING TO PICK UP");
+            return false;
+        }
+        keyHold = true;
+        return true;
+    }
+
+    // Typing a letter: a tile with it from the bank (or else one not locked in elsewhere in the
+    // answer) goes to the cursor's answer slot (whatever was there swaps back), and the cursor steps
+    // on to the next slot still to fill. With the cursor in the bank it starts at the first open
+    // slot. False when there is no such tile or nowhere to put it.
+    public bool TypeLetter(char letter)
+    {
+        keyCursor = true;
+        if (!IsOpen || IsSolved || IsDragging) return false;
+        letter = char.ToUpperInvariant(letter);
+        int target = cursorSlot ? cursorIndex : NextOpenSlot(0, 1);
+        if (target >= 0 && locked[target]) target = NextOpenSlot(target, 1);
+        if (target < 0)
+        {
+            Say("NO SLOT LEFT TO FILL");
+            return false;
+        }
+        bool fromSlot = false;
+        int source = -1;
+        for (int i = 0; i < Answer.Length && source < 0; i++)
+            if (bank[i] == letter && Usable(false, i)) source = i;
+        for (int i = 0; i < Answer.Length && source < 0; i++)
+            if (i != target && slots[i] == letter && !locked[i]) { source = i; fromSlot = true; }
+        if (source < 0)
+        {
+            Say("NO " + letter + " LEFT");
+            return false;
+        }
+        cursorSlot = true;
+        cursorIndex = target;
+        if (!BeginDrag(fromSlot, source) || !DropTile(true, target)) return false;
+        if (!IsSolved)
+        {
+            int next = NextOpenSlot(target + 1, 1);
+            cursorIndex = next >= 0 ? next : target;
+        }
+        return true;
+    }
+
+    // Backspace: the letter on the cursor's slot goes back to the bank; on an empty (or locked)
+    // slot the cursor steps back to the one before and sends that letter back.
+    public bool Backspace()
+    {
+        keyCursor = true;
+        if (!IsOpen || IsSolved || IsDragging) return false;
+        if (!cursorSlot)
+        {
+            cursorSlot = true;
+            cursorIndex = Mathf.Max(0, NextOpenSlot(0, 1));
+        }
+        if (slots[cursorIndex] != '\0' && !locked[cursorIndex]) return ReturnToBank(cursorIndex, false);
+        for (int i = cursorIndex - 1; i >= 0; i--)
+        {
+            if (locked[i]) continue;
+            cursorIndex = i;
+            return slots[i] != '\0' && ReturnToBank(i, false);
+        }
+        return false;
+    }
+
+    // Sends an answer slot's letter back to the first empty place in the bank. Delete says so
+    // when there is nothing to send back.
+    public bool ReturnToBank(int slot, bool complain)
+    {
+        keyCursor = true;
+        if (!IsOpen || IsSolved || IsDragging || slot < 0 || slot >= Answer.Length) return false;
+        if (locked[slot] || slots[slot] == '\0')
+        {
+            if (complain) Say(locked[slot] ? "THAT LETTER IS LOCKED IN" : "NOTHING TO SEND BACK");
+            return false;
+        }
+        for (int i = 0; i < Answer.Length; i++)
+        {
+            if (bank[i] != '\0' || !Usable(false, i)) continue;
+            return BeginDrag(true, slot) && DropTile(false, i);
+        }
+        return false;
+    }
+
+    // The next answer slot from start on (step +1 right, -1 left) that is neither filled with its
+    // own letter nor locked: empty first, else any not locked. -1 for none.
+    private int NextOpenSlot(int start, int step)
+    {
+        for (int i = start; i >= 0 && i < Answer.Length; i += step)
+            if (!locked[i] && slots[i] == '\0') return i;
+        for (int i = start; i >= 0 && i < Answer.Length; i += step)
+            if (!locked[i]) return i;
+        return -1;
+    }
+
+    private void Say(string text)
+    {
+        note = text;
+        noteTime = NoteSeconds;
+    }
 
     // A letter on its own slot of the answer stays there.
     private void LockIfCorrect(int slot)
@@ -337,10 +572,18 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
             words += (i > 0 ? "    " : "") + (revealed[i] ? ClueLabels[i] : "????");
         DrawCentred(47, words, Paper);
         DrawCentred(66, IsSolved ? "YOU WIN" : AvailableLetterCount == 0 ?
-            "FIND CLUES TO UNLOCK TILES" : "DRAG LETTERS INTO THE ANSWER", IsSolved ? Gold : Paper);
+            "FIND CLUES TO UNLOCK TILES" : ControlSettings.UsesMouse ? "DRAG OR TYPE LETTERS INTO THE ANSWER" :
+            "TYPE OR MOVE LETTERS INTO THE ANSWER", IsSolved ? Gold : Paper);
         DrawCentred(114, "LETTER BANK", Gold);
 
         bool hovering = TileAt(pointer, out bool hoverSlot, out int hoverIndex);
+        // Held with the keys, the tile goes where the cursor is.
+        if (keyHold)
+        {
+            hovering = true;
+            hoverSlot = cursorSlot;
+            hoverIndex = cursorIndex;
+        }
         for (int i = 0; i < Answer.Length; i++)
         {
             bool slotSource = IsDragging && draggedSlot && dragged == i;
@@ -350,13 +593,24 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
             DrawTile(TileRect(i, false), bankSource ? '\0' : bank[i],
                 IsDragging && hovering && !hoverSlot && hoverIndex == i, false, !Usable(false, i), false);
         }
-        DrawCentred(158, AvailableLetterCount < Answer.Length ? "MORE CLUES ADD MORE LETTERS" :
+        if (!IsSolved && ShowsKeyCursor) DrawCursor(TileRect(cursorIndex, cursorSlot));
+        if (Note != null) DrawCentred(156, Note, Gold);
+        else DrawCentred(156, AvailableLetterCount < Answer.Length ? "MORE CLUES ADD MORE LETTERS" :
             LockedCount > 0 ? "CORRECT LETTERS LOCK IN GREEN" : "ALL CLUE LETTERS FOUND", Muted);
-        DrawCentred(177, IsSolved ? "A SAILOR'S NIGHT GUIDE" : "[DRAG] MOVE TILES    [ESC] CLOSE", Paper);
+        if (IsSolved) DrawCentred(177, "A SAILOR'S NIGHT GUIDE", Paper);
+        else
+        {
+            DrawCentred(170, ControlSettings.UsesMouse ? "[DRAG] OR [ARROWS] + [ENTER] MOVE TILES    [A-Z] TYPE" :
+                "[ARROWS] MOVE    [ENTER] PICK UP / PUT DOWN    [A-Z] TYPE", Paper);
+            DrawCentred(181, "[BACKSPACE] TAKE BACK    [ESC] CLOSE", Paper);
+        }
         if (IsDragging)
         {
             char letter = (draggedSlot ? slots : bank)[dragged];
-            DrawTile(new Rect(pointer - grabOffset, Vector2.one * TileSize), letter, true, false, false, false);
+            // In hand from the keys it floats just above the cursor; dragged, under the pointer.
+            Rect cursor = TileRect(cursorIndex, cursorSlot);
+            Vector2 at = keyHold ? new Vector2(cursor.x, cursor.y - TileSize * 0.6f) : pointer - grabOffset;
+            DrawTile(new Rect(at, Vector2.one * TileSize), letter, true, false, false, false);
         }
         GUI.matrix = previous;
         GUI.depth = previousDepth;
@@ -373,6 +627,19 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         string text = hidden ? "?" : letter.ToString();
         PixelFont.Draw(rect.x + Mathf.Floor((rect.width - PixelFont.Measure(text)) * 0.5f),
             rect.y + 5f, text, hidden ? Muted : Frame);
+    }
+
+    // The keyboard cursor: a pulsing gold frame two pixels round the tile, with a notch under it.
+    private static void DrawCursor(Rect tile)
+    {
+        float pulse = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 8f);
+        var colour = new Color(Gold.r, Gold.g, Gold.b, pulse);
+        Rect frame = new Rect(tile.x - 2f, tile.y - 2f, tile.width + 4f, tile.height + 5f);
+        Fill(new Rect(frame.x, frame.y, frame.width, 1f), colour);
+        Fill(new Rect(frame.x, frame.yMax - 1f, frame.width, 1f), colour);
+        Fill(new Rect(frame.x, frame.y, 1f, frame.height), colour);
+        Fill(new Rect(frame.xMax - 1f, frame.y, 1f, frame.height), colour);
+        Fill(new Rect(Mathf.Floor(tile.center.x) - 1f, frame.yMax, 3f, 1f), colour);
     }
 
     private static void DrawCentred(int y, string text, Color color) =>

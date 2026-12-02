@@ -4,7 +4,8 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // Real world sprites in front of the doorway, with only instructions and the reward on the HUD.
-// The player walks up to a hat and presses E to choose it. In the two-panther rounds a big pixel
+// The player walks up to a hat and presses E to choose it, or, with the mouse controls
+// (ControlSettings), points at a hat and clicks it from wherever they stand. In the two-panther rounds a big pixel
 // "1" / "2" (HatPose.order) is projected onto each lifted hat above its panther during the reveal.
 public class WorldHatStage : MonoBehaviour
 {
@@ -123,14 +124,59 @@ public class WorldHatStage : MonoBehaviour
     public void HandleInput()
     {
         int index = NearestHat();
-        game.HoverHat(index);
+        Mouse mouse = ControlSettings.Mouse;
+        int pointed = mouse != null ? HatAt(mouse.position.ReadValue()) : -1;
+        // A hat under the pointer wins over the one the player stands at.
+        game.HoverHat(pointed >= 0 ? pointed : index);
         if (index >= 0) promptHat = index;
         promptAlpha = Mathf.MoveTowards(promptAlpha, index >= 0 ? 1f : 0f, Time.unscaledDeltaTime * 8f);
+        if (PauseMenu.IsPaused || InventoryInspection.IsOpen) return;
+        if (mouse != null && mouse.leftButton.wasPressedThisFrame)
+        {
+            if (game.AcceptsGuess && pointed >= 0) game.GuessHat(pointed);
+            else if (game.CanContinue) game.ContinueRound();
+            return;
+        }
         Keyboard keyboard = Keyboard.current;
-        if (keyboard == null || !keyboard.eKey.wasPressedThisFrame || PauseMenu.IsPaused ||
-            InventoryInspection.IsOpen) return;
+        if (keyboard == null || !keyboard.eKey.wasPressedThisFrame) return;
         if (game.AcceptsGuess) game.GuessHat(index);
         else if (game.CanContinue) game.ContinueRound();
+    }
+
+    // The unrevealed hat drawn under a screen point (pixels from the bottom-left), or -1.
+    public int HatAt(Vector2 screen)
+    {
+        if (!IsShowing || !game.AcceptsGuess) return -1;
+        Camera eye = view != null ? view : Camera.main;
+        if (eye == null) return -1;
+        for (int i = 0; i < game.HatCount && i < hats.Length; i++)
+        {
+            if (hats[i] == null || !hats[i].gameObject.activeInHierarchy || game.GetHatPose(i).revealed) continue;
+            if (ScreenRect(eye, hats[i].bounds).Contains(screen)) return i;
+        }
+        return -1;
+    }
+
+    // Where a hat is drawn on screen, in pixels from the bottom-left (tests point there).
+    public Vector2 ScreenPoint(int hat)
+    {
+        Camera eye = view != null ? view : Camera.main;
+        return eye != null && hats[hat] != null ? (Vector2)eye.WorldToScreenPoint(hats[hat].bounds.center) : Vector2.zero;
+    }
+
+    private static Rect ScreenRect(Camera eye, Bounds bounds)
+    {
+        Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = bounds.center + Vector3.Scale(bounds.extents,
+                new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+            Vector3 at = eye.WorldToScreenPoint(corner);
+            if (at.z <= 0f) return Rect.zero;
+            min = Vector2.Min(min, at);
+            max = Vector2.Max(max, at);
+        }
+        return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
     }
 
     // The unrevealed hat the player stands at, measured on the ground; -1 when out of reach.

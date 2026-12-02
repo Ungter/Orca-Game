@@ -44,7 +44,7 @@ public struct DialogueInput
     {
         DialogueInput input = None;
         Keyboard keyboard = Keyboard.current;
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         if (keyboard != null)
         {
             input.Advance = keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame;

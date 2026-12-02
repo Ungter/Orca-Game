@@ -5,10 +5,12 @@ using UnityEngine.SceneManagement;
 
 // Title screen shown when the game starts. The camera circles high above the island while a
 // parchment "The Magic of Moore Isle" scroll floats over the island, the orca leaps
-// out from behind it and wooden PLAY and EXIT buttons (the pause menu's buttons) wait below.
-// PLAY flies out to the player's boat and rides with it in to the dock (OpeningVoyage); SPACE
-// jumps onto the dock, then the camera eases into gameplay and, with control handed back, the
-// CONTROLS panel is armed (ControlsHint). EXIT quits the game. It opens on every load of a
+// out from behind it and wooden PLAY, SETTINGS and EXIT buttons (the pause menu's buttons) wait
+// side by side below; A/D (arrows) pick one and Enter presses it, or the mouse clicks one. PLAY
+// flies out to the player's boat and rides with it in to the dock (OpeningVoyage); SPACE jumps onto
+// the dock, then the camera eases into gameplay and, with control handed back, the CONTROLS panel
+// is armed (ControlsHint). SETTINGS swaps the scroll and buttons for the settings page shared with
+// the pause menu (SettingsPanel); Esc or BACK goes back. EXIT quits the game. It opens on every load of a
 // gameplay scene, including the pause menu's HOME.
 // Runs after CameraFollow so LateUpdate can blend from the title view into the follow view.
 [DefaultExecutionOrder(100)]
@@ -36,8 +38,11 @@ public class TitleScreen : MonoBehaviour
     [SerializeField]
     private float flightDuration = 2.4f;
 
-    private const string Label = "PLAY";
-    private const string ExitLabel = "EXIT";
+    private static readonly string[] ButtonLabels = { "PLAY", "SETTINGS", "EXIT" };
+    public const int PlayButton = 0;
+    public const int SettingsButton = 1;
+    public const int ExitButton = 2;
+    private const int ButtonCount = 3;
     private const string MapName = "IslanddemoV3";
 
     private const float FadeInDuration = 1.2f;
@@ -57,7 +62,8 @@ public class TitleScreen : MonoBehaviour
     // Layout in art pixels below the scroll.
     private const int SectionGap = 6;
     private const int DividerHalfWidth = 40;
-    private const int ButtonGap = 3;
+    // Room between the buttons in their row: enough for the "> <" selection arrows.
+    private const int ButtonGap = 12;
 
     // From high over the island the scene's fog hid it completely and the moon left it too dark
     // to read. While the title is up, and through the flight and the crossing, the fog thins so
@@ -81,9 +87,13 @@ public class TitleScreen : MonoBehaviour
 
     private float uiOpacity;
     private float veil = 1f;
-    // 0 = PLAY, 1 = EXIT. Moved by arrows/W/S or the mouse; Enter presses it.
+    // PlayButton, SettingsButton or ExitButton. Moved by A/D (arrows) or the mouse; Enter presses it.
     private int selectedButton;
-    // Button under the mouse: 0 = PLAY, 1 = EXIT, -1 = none.
+    private readonly SettingsPanel settings = new SettingsPanel();
+    // The settings page is showing instead of the scroll and buttons.
+    public bool SettingsOpen { get; private set; }
+    public int SelectedButton => selectedButton;
+    // Button under the mouse, or -1 for none.
     private int hoveredButton = -1;
     // The button the mouse went down on and has not been released yet, or -1.
     private int pressedButton = -1;
@@ -353,15 +363,22 @@ public class TitleScreen : MonoBehaviour
         orbitYaw = Mathf.Repeat(orbitYaw + orbitSpeed * dt, 360f);
 
         Keyboard keyboard = Keyboard.current;
+        if (SettingsOpen)
+        {
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame ||
+                settings.Update(keyboard, ControlSettings.Mouse, SettingsPanel.PixelScale(ComputeLayout().Pixel)))
+                CloseSettings();
+            return;
+        }
         if (keyboard != null)
         {
-            if (keyboard.upArrowKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame)
+            if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame)
             {
-                selectedButton = 0;
+                selectedButton = Mathf.Max(0, selectedButton - 1);
             }
-            if (keyboard.downArrowKey.wasPressedThisFrame || keyboard.sKey.wasPressedThisFrame)
+            if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame)
             {
-                selectedButton = 1;
+                selectedButton = Mathf.Min(ButtonCount - 1, selectedButton + 1);
             }
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
@@ -370,7 +387,7 @@ public class TitleScreen : MonoBehaviour
             }
         }
 
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         if (mouse == null)
         {
             hoveredButton = -1;
@@ -382,9 +399,9 @@ public class TitleScreen : MonoBehaviour
         var pointer = new Vector2(position.x, Screen.height - position.y);
         Layout layout = ComputeLayout();
         hoveredButton = -1;
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < ButtonCount; i++)
         {
-            if (ArtToScreen(layout, new Rect(ButtonX(), ButtonTop(layout, i), PixelButton.Width, PixelButton.Height)).Contains(pointer))
+            if (ArtToScreen(layout, new Rect(ButtonX(i), layout.ButtonTop, PixelButton.Width, PixelButton.Height)).Contains(pointer))
             {
                 hoveredButton = i;
             }
@@ -410,16 +427,30 @@ public class TitleScreen : MonoBehaviour
         }
     }
 
-    private void Press(int button)
+    // Presses a button (tests press them too).
+    public void Press(int button)
     {
-        if (button == 0)
+        if (button == PlayButton)
         {
             Begin();
+        }
+        else if (button == SettingsButton)
+        {
+            SettingsOpen = true;
+            settings.Open();
+            hoveredButton = pressedButton = -1;
         }
         else
         {
             QuitGame();
         }
+    }
+
+    public void CloseSettings()
+    {
+        SettingsOpen = false;
+        selectedButton = SettingsButton;
+        hoveredButton = pressedButton = -1;
     }
 
     private void LateUpdate()
@@ -527,7 +558,7 @@ public class TitleScreen : MonoBehaviour
 
         // Orca, scroll, divider and buttons are centred as one block, so the scroll sits mid-screen.
         float orcaRise = TitleBanner.OrcaRise;
-        float below = SectionGap + InventoryPixelArt.Gem.Length + SectionGap + PixelButton.Height * 2 + ButtonGap;
+        float below = SectionGap + InventoryPixelArt.Gem.Length + SectionGap + PixelButton.Height;
         float blockHeight = orcaRise + layout.BannerHeight + below;
         layout.BannerTop = Mathf.Round((layout.Bottom - blockHeight) * 0.5f) + orcaRise;
         layout.DividerTop = layout.BannerTop + layout.BannerHeight + SectionGap;
@@ -535,14 +566,18 @@ public class TitleScreen : MonoBehaviour
         return layout;
     }
 
-    private static float ButtonTop(Layout layout, int button)
+    // The buttons stand in one row, centred.
+    private static float ButtonX(int button)
     {
-        return layout.ButtonTop + button * (PixelButton.Height + ButtonGap);
+        float row = ButtonCount * PixelButton.Width + (ButtonCount - 1) * ButtonGap;
+        return Mathf.Floor(-row * 0.5f) + button * (PixelButton.Width + ButtonGap);
     }
 
-    private static float ButtonX()
+    // Where a button sits on screen (IMGUI, top-left origin; tests click there).
+    public Rect ButtonRect(int button)
     {
-        return Mathf.Floor(-PixelButton.Width * 0.5f);
+        Layout layout = ComputeLayout();
+        return ArtToScreen(layout, new Rect(ButtonX(button), layout.ButtonTop, PixelButton.Width, PixelButton.Height));
     }
 
     private static Rect ArtToScreen(Layout layout, Rect art)
@@ -575,18 +610,26 @@ public class TitleScreen : MonoBehaviour
 
             DrawShade(layout);
             DrawCorners(layout);
-            DrawOrca(layout, time, sway);
-            DrawBanner(layout, artMatrix, sway);
-            GUI.matrix = artMatrix;
-            DrawDivider(layout);
-
-            GUI.color = new Color(1f, 1f, 1f, uiOpacity);
-            for (int i = 0; i < 2; i++)
+            if (SettingsOpen)
             {
-                bool held = pressedButton == i && hoveredButton == i;
-                PixelButton.Draw(ButtonX(), ButtonTop(layout, i), i == 0 ? Label : ExitLabel, selectedButton == i, held);
+                GUI.matrix = previousMatrix;
+                settings.Draw(SettingsPanel.PixelScale(p), uiOpacity);
             }
-            PixelButton.DrawSelection(ButtonX(), ButtonTop(layout, selectedButton));
+            else
+            {
+                DrawOrca(layout, time, sway);
+                DrawBanner(layout, artMatrix, sway);
+                GUI.matrix = artMatrix;
+                DrawDivider(layout);
+
+                GUI.color = new Color(1f, 1f, 1f, uiOpacity);
+                for (int i = 0; i < ButtonCount; i++)
+                {
+                    bool held = pressedButton == i && hoveredButton == i;
+                    PixelButton.Draw(ButtonX(i), layout.ButtonTop, ButtonLabels[i], selectedButton == i, held);
+                }
+                PixelButton.DrawSelection(ButtonX(selectedButton), layout.ButtonTop);
+            }
         }
 
         if (starting && opening != null)

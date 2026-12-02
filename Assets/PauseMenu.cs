@@ -2,13 +2,14 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
-// Esc pauses the game: the scene dims behind a parchment "PAUSED" banner, MAX FPS and BRIGHTNESS
-// sliders and wooden KEYBINDS and HOME buttons, drawn with the inventory HUD's pixel art and
-// PixelFont. W/S (arrows) walk the selection up through the buttons into the sliders and A/D
-// move the selected slider (MAX FPS when a button is selected); the mouse clicks or drags either.
-// BRIGHTNESS applies live while it moves (BrightnessSetting). KEYBINDS swaps the menu for a list
-// of every control; HOME reloads the scene onto the title screen.
-// Runs before InventoryInspection so Esc closes an open inspection instead of pausing.
+// Esc pauses the game: the scene dims behind a parchment "PAUSED" banner and wooden RESUME,
+// SETTINGS, KEYBINDS and HOME buttons, drawn with the inventory HUD's pixel art and PixelFont.
+// W/S (arrows) pick a button and Enter presses it; the mouse (with the mouse controls) clicks one.
+// SETTINGS opens the settings page shared with the title screen (SettingsPanel: MAX FPS,
+// BRIGHTNESS, CONTROLS, MOUSE SENSITIVITY, TURN SPEED); KEYBINDS swaps the menu for a list of every
+// control (for the controls chosen); Esc or BACK goes back from either. HOME reloads the scene onto
+// the title screen. Runs before InventoryInspection so Esc closes an open inspection instead of
+// pausing.
 [DefaultExecutionOrder(-200)]
 public class PauseMenu : MonoBehaviour
 {
@@ -21,60 +22,56 @@ public class PauseMenu : MonoBehaviour
     [SerializeField, Range(0f, 1f)]
     private float dimAlpha = 0.65f;
 
-    private enum View { Main, Keybinds }
+    public enum View { Main, Settings, Keybinds }
 
     private const float FadeDuration = 0.15f;
     private const string Title = "PAUSED";
     private const string KeybindsTitle = "KEYBINDS";
-    private const string KeybindsLabel = "KEYBINDS";
-    private const string HomeLabel = "HOME";
     private const string BackLabel = "BACK";
-    private const string FrameRateTitle = "MAX FPS";
-    private const string BrightnessTitle = "BRIGHTNESS";
-    private const int FrameRateSlider = 0;
-    private const int BrightnessSlider = 1;
-    private const int SliderCount = 2;
-    private const string FrameRateKey = "PauseMenu.MaxFps";
-    private const int Unlimited = -1;
+    private static readonly string[] MainButtons = { "RESUME", "SETTINGS", "KEYBINDS", "HOME" };
+    private const int ResumeButton = 0;
+    private const int SettingsButton = 1;
+    private const int KeybindsButton = 2;
+    private const int HomeButton = 3;
 
-    // Slider stops, lowest first. Unlimited matches Application.targetFrameRate's "no cap".
-    private static readonly int[] FrameRateStops = { 30, 45, 60, 75, 90, 120, 144, 165, 240, Unlimited };
-
-    // Every control in the game: key on the left, what it does on the right.
-    private static readonly string[,] Keybinds =
+    private static string[,] Keybinds
     {
-        { "[WASD]", "MOVE" },
-        { "[SPACE]", "JUMP / STACK LIGHTHOUSE" },
-        { "[J] [L]", "TURN CAMERA" },
-        { "[I]", "SHOW INVENTORY" },
-        { "[E]", "INTERACT / TALK" },
-        { "[ENTER]", "CONTINUE TALKING" },
-        { "[DRAG]", "ARRANGE DOLPHIN LETTERS" },
-        { "[1-5]", "OPEN ITEM" },
-        { "[H]", "SHOW CONTROLS" },
-        { "[ESC]", "PAUSE" },
-        { "[`]", "DEBUG TOOLS" },
-    };
+        get
+        {
+            bool mouse = ControlSettings.UsesMouse;
+            var rows = new System.Collections.Generic.List<(string key, string action)>
+            {
+                ("[WASD]", "MOVE"),
+                ("[SPACE]", "JUMP / STACK LIGHTHOUSE"),
+                mouse ? ("[MOUSE] [J] [L]", "LOOK AROUND / TURN CAMERA") : ("[J] [L]", "TURN CAMERA"),
+                ("[I]", "SHOW INVENTORY"),
+                ("[E]", "INTERACT / TALK"),
+                ("[ENTER]", "CONTINUE TALKING"),
+                (mouse ? "[DRAG] [A-Z]" : "[ARROWS] [A-Z]", "ARRANGE STATUE LETTERS"),
+                ("[1-5]", "OPEN ITEM"),
+                (mouse ? "[WHEEL] [Z] [X]" : "[Z] [X]", "ZOOM FROM THE LIGHTHOUSE"),
+            };
+            if (mouse)
+            {
+                rows.Add(("[CLICK]", "PICK HATS / BUTTONS / CHOICES"));
+                rows.Add(("[ALT]", "FREE THE CURSOR"));
+            }
+            rows.Add(("[H]", "SHOW CONTROLS"));
+            rows.Add(("[ESC]", "PAUSE"));
+            rows.Add(("[`]", "DEBUG TOOLS"));
+            var binds = new string[rows.Count, 2];
+            for (int i = 0; i < rows.Count; i++) { binds[i, 0] = rows[i].key; binds[i, 1] = rows[i].action; }
+            return binds;
+        }
+    }
 
-    // Layout in art pixels, measured down from the menu origin. Track and knob sizes
-    // match InventoryPixelArt.SliderTrack and SliderKnob.
+    // Layout in art pixels, measured down from the menu origin.
     private const int BannerHeight = 14;
     private const int SectionGap = 6;
-    private const int SliderWidth = 79;
-    private const int TrackHeight = 6;
-    private const int KnobWidth = 7;
-    private const int KnobHeight = 10;
     private const int ButtonWidth = PixelButton.Width;
     private const int ButtonHeight = PixelButton.Height;
     private const int ButtonGap = 3;
-    private const int SliderTop = BannerHeight + SectionGap;
-    // Sliders stack this far apart: label, knob, then a small gap before the next label.
-    private const int SliderGap = 4;
-    private const int SliderPitch = PixelFont.CapHeight + 3 + KnobHeight + SliderGap;
-    private const int KeybindsButtonTop = SliderTop + SliderCount * SliderPitch - SliderGap + SectionGap;
-    private const int HomeButtonTop = KeybindsButtonTop + ButtonHeight + ButtonGap;
-    private const int MenuHeight = HomeButtonTop + ButtonHeight;
-
+    private const int ButtonsTop = BannerHeight + SectionGap;
     private const int ListTop = BannerHeight + SectionGap;
     private const int RowHeight = PixelFont.CapHeight + 4;
     private const int ColumnGap = 6;
@@ -85,24 +82,18 @@ public class PauseMenu : MonoBehaviour
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
     private static readonly Color Outline = new Color32(26, 15, 10, 220);
 
+    private readonly SettingsPanel settings = new SettingsPanel();
     private float previousTimeScale = 1f;
     private float opacity;
-    private View view;
     // Index into the current view's buttons; arrows/W/S or the mouse move it, Enter presses it.
     private int selectedButton;
     // Index into the current view's buttons, or -1.
     private int hoveredButton = -1;
     // The button the mouse went down on and has not been released yet, or -1.
     private int pressedButton = -1;
-    // Slider under the mouse, being dragged, or holding the keyboard selection; -1 for none.
-    private int hoveredSlider = -1;
-    private int draggingSlider = -1;
-    private int focusedSlider = -1;
-    private int frameRateStop;
-    private int brightnessStop;
     private GUIStyle bannerStyle;
-    private GUIStyle trackStyle;
-    private GUIStyle fillStyle;
+
+    public View CurrentView { get; private set; }
 
     // Every scene gets a pause menu without having to place one by hand.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -116,10 +107,9 @@ public class PauseMenu : MonoBehaviour
 
     private void Awake()
     {
-        frameRateStop = NearestStop(PlayerPrefs.GetInt(FrameRateKey, Unlimited));
-        ApplyFrameRate();
+        FrameRateSetting.Load();
         BrightnessSetting.Load();
-        brightnessStop = BrightnessSetting.NearestStop(BrightnessSetting.Value);
+        ControlSettings.Load();
     }
 
     private void OnDisable()
@@ -134,7 +124,7 @@ public class PauseMenu : MonoBehaviour
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
         {
-            if (IsPaused && view == View.Keybinds)
+            if (IsPaused && CurrentView != View.Main)
             {
                 ShowView(View.Main);
             }
@@ -150,57 +140,32 @@ public class PauseMenu : MonoBehaviour
             {
                 Pause();
             }
+            return;
         }
 
         opacity = Mathf.MoveTowards(opacity, IsPaused ? 1f : 0f, Time.unscaledDeltaTime / FadeDuration);
 
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         if (!IsPaused)
         {
             hoveredButton = -1;
             pressedButton = -1;
-            hoveredSlider = -1;
-            draggingSlider = -1;
             return;
         }
 
-        if (keyboard != null && view == View.Main)
+        if (CurrentView == View.Settings)
         {
-            // A/D move the selected slider, or MAX FPS while a button holds the selection.
-            int slider = focusedSlider >= 0 ? focusedSlider : FrameRateSlider;
-            if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame)
-            {
-                SetSliderStop(slider, CurrentStop(slider) - 1);
-            }
-            if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame)
-            {
-                SetSliderStop(slider, CurrentStop(slider) + 1);
-            }
+            if (settings.Update(keyboard, mouse, SettingsPanel.PixelScale(PixelScale()))) ShowView(View.Main);
+            return;
         }
 
         if (keyboard != null)
         {
-            // Up from the first button climbs into the sliders; down from the last slider drops back.
             if (keyboard.upArrowKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame)
-            {
-                if (focusedSlider >= 0) focusedSlider = Mathf.Max(0, focusedSlider - 1);
-                else if (view == View.Main && selectedButton == 0) focusedSlider = SliderCount - 1;
-                else selectedButton = Mathf.Max(0, selectedButton - 1);
-            }
+                selectedButton = Mathf.Max(0, selectedButton - 1);
             if (keyboard.downArrowKey.wasPressedThisFrame || keyboard.sKey.wasPressedThisFrame)
-            {
-                if (focusedSlider >= 0)
-                {
-                    focusedSlider++;
-                    if (focusedSlider >= SliderCount)
-                    {
-                        focusedSlider = -1;
-                        selectedButton = 0;
-                    }
-                }
-                else selectedButton = Mathf.Min(ButtonCount() - 1, selectedButton + 1);
-            }
-            if (focusedSlider < 0 && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame))
+                selectedButton = Mathf.Min(ButtonCount() - 1, selectedButton + 1);
+            if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
                 Click(selectedButton);
                 return;
@@ -217,85 +182,58 @@ public class PauseMenu : MonoBehaviour
         Vector2 position = mouse.position.ReadValue();
         var pointer = new Vector2(position.x, Screen.height - position.y);
         hoveredButton = -1;
-        int buttons = ButtonCount();
-        for (int i = 0; i < buttons; i++)
+        for (int i = 0; i < ButtonCount(); i++)
         {
             if (ArtToScreen(new Rect(ButtonX(), ButtonTop(i), ButtonWidth, ButtonHeight)).Contains(pointer))
-            {
                 hoveredButton = i;
-            }
         }
         // Only a moving or clicking mouse takes the selection, so a parked cursor never fights the keys.
         if (hoveredButton >= 0 && (mouse.delta.ReadValue().sqrMagnitude > 0f || mouse.leftButton.wasPressedThisFrame))
-        {
             selectedButton = hoveredButton;
-            focusedSlider = -1;
-        }
-        hoveredSlider = -1;
-        for (int i = 0; view == View.Main && i < SliderCount; i++)
-        {
-            if (SliderRect(i).Contains(pointer))
-            {
-                hoveredSlider = i;
-            }
-        }
-        if (mouse.leftButton.wasPressedThisFrame)
-        {
-            pressedButton = hoveredButton;
-            draggingSlider = hoveredSlider;
-            if (hoveredSlider >= 0) focusedSlider = hoveredSlider;
-        }
-
-        if (draggingSlider >= 0)
-        {
-            // Clicking the track jumps to the nearest stop; holding drags the knob between stops.
-            SetSliderStop(draggingSlider, StopAt(draggingSlider, pointer.x));
-            if (!mouse.leftButton.isPressed) draggingSlider = -1;
-        }
-
+        if (mouse.leftButton.wasPressedThisFrame) pressedButton = hoveredButton;
         if (mouse.leftButton.wasReleasedThisFrame)
         {
             // Like any button, it fires on release and only if the press started on it.
             int clicked = pressedButton >= 0 && pressedButton == hoveredButton ? pressedButton : -1;
             pressedButton = -1;
-            if (clicked >= 0)
-            {
-                Click(clicked);
-            }
+            if (clicked >= 0) Click(clicked);
         }
     }
 
-    private void Click(int button)
+    // Presses a button of the view showing (tests press them too).
+    public void Click(int button)
     {
-        if (view == View.Keybinds)
+        if (CurrentView == View.Keybinds)
         {
             ShowView(View.Main);
+            return;
         }
-        else if (button == 0)
+        switch (button)
         {
-            ShowView(View.Keybinds);
-        }
-        else
-        {
-            GoHome();
+            case ResumeButton: Resume(); break;
+            case SettingsButton: ShowView(View.Settings); break;
+            case KeybindsButton: ShowView(View.Keybinds); break;
+            case HomeButton: GoHome(); break;
         }
     }
 
     private void ShowView(View next)
     {
-        view = next;
-        selectedButton = 0;
+        int from = (int)CurrentView;
+        CurrentView = next;
+        // Back on the main menu, the button that led away stays picked.
+        selectedButton = next != View.Main ? 0 : from == (int)View.Settings ? SettingsButton : from == (int)View.Keybinds ? KeybindsButton : 0;
         hoveredButton = -1;
         pressedButton = -1;
-        hoveredSlider = -1;
-        draggingSlider = -1;
-        focusedSlider = -1;
+        if (next == View.Settings) settings.Open();
     }
 
     private void Pause()
     {
         IsPaused = true;
+        CurrentView = View.Main;
         ShowView(View.Main);
+        selectedButton = ResumeButton;
         previousTimeScale = Time.timeScale;
         Time.timeScale = 0f;
         AudioListener.pause = true;
@@ -321,83 +259,6 @@ public class PauseMenu : MonoBehaviour
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
-    private void SetFrameRateStop(int stop)
-    {
-        stop = Mathf.Clamp(stop, 0, FrameRateStops.Length - 1);
-        if (stop == frameRateStop)
-        {
-            return;
-        }
-        frameRateStop = stop;
-        PlayerPrefs.SetInt(FrameRateKey, FrameRateStops[stop]);
-        ApplyFrameRate();
-    }
-
-    private void SetBrightnessStop(int stop)
-    {
-        stop = Mathf.Clamp(stop, 0, BrightnessSetting.StopCount - 1);
-        if (stop == brightnessStop)
-        {
-            return;
-        }
-        brightnessStop = stop;
-        // Saved and applied straight away, so dragging previews the brightness live.
-        BrightnessSetting.Set(BrightnessSetting.StopValue(stop));
-    }
-
-    private void SetSliderStop(int slider, int stop)
-    {
-        if (slider == BrightnessSlider) SetBrightnessStop(stop);
-        else SetFrameRateStop(stop);
-    }
-
-    private int CurrentStop(int slider)
-    {
-        return slider == BrightnessSlider ? brightnessStop : frameRateStop;
-    }
-
-    private static int StopCount(int slider)
-    {
-        return slider == BrightnessSlider ? BrightnessSetting.StopCount : FrameRateStops.Length;
-    }
-
-    private static string BrightnessText(float brightness)
-    {
-        return Mathf.RoundToInt(brightness * 100f) + "%";
-    }
-
-    private void ApplyFrameRate()
-    {
-        // Any vsync count overrides targetFrameRate, so the cap only holds with vsync off.
-        QualitySettings.vSyncCount = 0;
-        Application.targetFrameRate = FrameRateStops[frameRateStop];
-    }
-
-    // Saved rates that are no longer a stop snap to the closest one.
-    private static int NearestStop(int frameRate)
-    {
-        if (frameRate <= 0)
-        {
-            return FrameRateStops.Length - 1;
-        }
-
-        int nearest = 0;
-        for (int i = 1; i < FrameRateStops.Length; i++)
-        {
-            int stop = FrameRateStops[i];
-            if (stop > 0 && Mathf.Abs(stop - frameRate) < Mathf.Abs(FrameRateStops[nearest] - frameRate))
-            {
-                nearest = i;
-            }
-        }
-        return nearest;
-    }
-
-    private static string FrameRateText(int frameRate)
-    {
-        return frameRate > 0 ? frameRate.ToString() : "UNLIMITED";
-    }
-
     private static float UIScale()
     {
         return Mathf.Min(Screen.width / 1280f, Screen.height / 720f);
@@ -415,30 +276,23 @@ public class PauseMenu : MonoBehaviour
 
     private int ViewHeight()
     {
-        return view == View.Main ? MenuHeight : BackButtonTop() + ButtonHeight;
+        return CurrentView == View.Keybinds ? BackButtonTop() + ButtonHeight :
+            ButtonsTop + MainButtons.Length * (ButtonHeight + ButtonGap) - ButtonGap;
     }
 
     private int ButtonCount()
     {
-        return view == View.Main ? 2 : 1;
+        return CurrentView == View.Main ? MainButtons.Length : CurrentView == View.Keybinds ? 1 : 0;
     }
 
     private float ButtonTop(int button)
     {
-        if (view == View.Keybinds)
-        {
-            return BackButtonTop();
-        }
-        return button == 0 ? KeybindsButtonTop : HomeButtonTop;
+        return CurrentView == View.Keybinds ? BackButtonTop() : ButtonsTop + button * (ButtonHeight + ButtonGap);
     }
 
     private string ButtonLabel(int button)
     {
-        if (view == View.Keybinds)
-        {
-            return BackLabel;
-        }
-        return button == 0 ? KeybindsLabel : HomeLabel;
+        return CurrentView == View.Keybinds ? BackLabel : MainButtons[button];
     }
 
     // Top-centre of the menu in screen pixels (IMGUI top-left origin), snapped to whole pixels.
@@ -453,47 +307,6 @@ public class PauseMenu : MonoBehaviour
     private static float ButtonX()
     {
         return Mathf.Floor(-ButtonWidth * 0.5f);
-    }
-
-    private static float SliderX()
-    {
-        return Mathf.Floor(-SliderWidth * 0.5f);
-    }
-
-    // Top of a slider's label, knob and groove, in art pixels.
-    private static float SliderLabelTop(int slider)
-    {
-        return SliderTop + slider * SliderPitch;
-    }
-
-    private static float KnobTop(int slider)
-    {
-        return SliderLabelTop(slider) + PixelFont.CapHeight + 3;
-    }
-
-    private static float TrackTop(int slider)
-    {
-        return KnobTop(slider) + (KnobHeight - TrackHeight) / 2;
-    }
-
-    // Left edge of the knob at a stop, in art pixels.
-    private static float KnobX(int slider, int stop)
-    {
-        return SliderX() + Mathf.Round(stop * (SliderWidth - KnobWidth) / (float)(StopCount(slider) - 1));
-    }
-
-    // Nearest stop to a screen x position.
-    private int StopAt(int slider, float screenX)
-    {
-        float artX = (screenX - MenuOrigin().x) / PixelScale();
-        float t = (artX - SliderX() - KnobWidth * 0.5f) / (SliderWidth - KnobWidth);
-        return Mathf.RoundToInt(Mathf.Clamp01(t) * (StopCount(slider) - 1));
-    }
-
-    // Hit areas in screen pixels, matching where OnGUI draws them.
-    private Rect SliderRect(int slider)
-    {
-        return ArtToScreen(new Rect(SliderX(), KnobTop(slider), SliderWidth, KnobHeight));
     }
 
     private Rect ArtToScreen(Rect art)
@@ -518,6 +331,14 @@ public class PauseMenu : MonoBehaviour
 
         GUI.color = new Color(0f, 0f, 0f, dimAlpha * opacity);
         GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = previousColor;
+
+        if (CurrentView == View.Settings)
+        {
+            settings.Draw(SettingsPanel.PixelScale(PixelScale()), previousColor.a * opacity);
+            GUI.color = previousColor;
+            return;
+        }
 
         int p = PixelScale();
         Vector2 origin = MenuOrigin();
@@ -525,12 +346,7 @@ public class PauseMenu : MonoBehaviour
         GUI.matrix = Matrix4x4.TRS(new Vector3(origin.x, origin.y, 0f), Quaternion.identity, new Vector3(p, p, 1f));
         GUI.color = new Color(1f, 1f, 1f, previousColor.a * opacity);
 
-        if (view == View.Main)
-        {
-            DrawBanner(Title);
-            DrawSlider(FrameRateSlider, FrameRateTitle, FrameRateText(FrameRateStops[frameRateStop]));
-            DrawSlider(BrightnessSlider, BrightnessTitle, BrightnessText(BrightnessSetting.StopValue(brightnessStop)));
-        }
+        if (CurrentView == View.Main) DrawBanner(Title);
         else
         {
             DrawBanner(KeybindsTitle);
@@ -540,12 +356,9 @@ public class PauseMenu : MonoBehaviour
         for (int i = 0; i < ButtonCount(); i++)
         {
             bool held = pressedButton == i && hoveredButton == i;
-            PixelButton.Draw(ButtonX(), ButtonTop(i), ButtonLabel(i), focusedSlider < 0 && selectedButton == i, held);
+            PixelButton.Draw(ButtonX(), ButtonTop(i), ButtonLabel(i), selectedButton == i, held);
         }
-        if (focusedSlider < 0)
-        {
-            PixelButton.DrawSelection(ButtonX(), ButtonTop(selectedButton));
-        }
+        PixelButton.DrawSelection(ButtonX(), ButtonTop(selectedButton));
 
         GUI.color = previousColor;
         GUI.matrix = previousMatrix;
@@ -560,45 +373,17 @@ public class PauseMenu : MonoBehaviour
         PixelFont.Draw(x + InventoryPixelArt.BannerBorder.left + 3, 4f, title, Ink, InkShadow);
     }
 
-    // A title ("MAX FPS", "BRIGHTNESS") and its value over a groove; gold fills it up to the knob.
-    // The keyboard-selected slider gets a gold title, a ">" marker and a lit knob.
-    private void DrawSlider(int slider, string title, string value)
-    {
-        float x = SliderX();
-        float top = SliderLabelTop(slider);
-        bool focused = focusedSlider == slider;
-        if (focused)
-        {
-            PixelFont.Draw(x - PixelFont.Measure(">") - 2, top, ">", Gold, Outline);
-        }
-        PixelFont.Draw(x, top, title, focused ? Gold : Parchment, Outline);
-        PixelFont.Draw(x + SliderWidth - PixelFont.Measure(value), top, value, Gold, Outline);
-
-        float trackTop = TrackTop(slider);
-        trackStyle.Draw(new Rect(x, trackTop, SliderWidth, TrackHeight), false, false, false, false);
-        float knobX = KnobX(slider, CurrentStop(slider));
-        float fillWidth = knobX - x + Mathf.Ceil(KnobWidth * 0.5f);
-        // At the first stop the fill is narrower than its own end caps and hides under the knob.
-        if (fillWidth >= InventoryPixelArt.SliderBorder.horizontal)
-        {
-            fillStyle.Draw(new Rect(x, trackTop, fillWidth, TrackHeight), false, false, false, false);
-        }
-
-        bool lit = focused || hoveredSlider == slider || draggingSlider == slider;
-        Texture2D knob = lit ? InventoryPixelArt.SliderKnobLitTexture : InventoryPixelArt.SliderKnobTexture;
-        GUI.DrawTexture(new Rect(knobX, KnobTop(slider), KnobWidth, KnobHeight), knob);
-    }
-
     // Two columns centred as a block: gold keys right-aligned against parchment actions.
     private static void DrawKeybinds()
     {
-        int rows = Keybinds.GetLength(0);
+        string[,] binds = Keybinds;
+        int rows = binds.GetLength(0);
         int keyWidth = 0;
         int actionWidth = 0;
         for (int i = 0; i < rows; i++)
         {
-            keyWidth = Mathf.Max(keyWidth, PixelFont.Measure(Keybinds[i, 0]));
-            actionWidth = Mathf.Max(actionWidth, PixelFont.Measure(Keybinds[i, 1]));
+            keyWidth = Mathf.Max(keyWidth, PixelFont.Measure(binds[i, 0]));
+            actionWidth = Mathf.Max(actionWidth, PixelFont.Measure(binds[i, 1]));
         }
 
         float left = Mathf.Floor(-(keyWidth + ColumnGap + actionWidth) * 0.5f);
@@ -606,9 +391,9 @@ public class PauseMenu : MonoBehaviour
         for (int i = 0; i < rows; i++)
         {
             float y = ListTop + i * RowHeight;
-            string key = Keybinds[i, 0];
+            string key = binds[i, 0];
             PixelFont.Draw(left + keyWidth - PixelFont.Measure(key), y, key, Gold, Outline);
-            PixelFont.Draw(actionX, y, Keybinds[i, 1], Parchment, Outline);
+            PixelFont.Draw(actionX, y, binds[i, 1], Parchment, Outline);
         }
     }
 
@@ -620,7 +405,5 @@ public class PauseMenu : MonoBehaviour
         }
 
         bannerStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.BannerTexture, InventoryPixelArt.BannerBorder);
-        trackStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.SliderTrackTexture, InventoryPixelArt.SliderBorder);
-        fillStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.SliderFillTexture, InventoryPixelArt.SliderBorder);
     }
 }

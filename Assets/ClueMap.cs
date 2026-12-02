@@ -22,11 +22,15 @@ public sealed class ClueMap
     // farthest one, so they spread over the whole island.
     private const int MinSeparation = 4;
     private const float SpreadShare = 0.65f;
-    // The budget is the shortest route through every potion plus this share, at least MinSlack.
-    // Walking isn't stepping: corners get cut and borders crossed twice, so it is roomier than
-    // the paper board's 10%.
-    private const float BudgetSlack = 0.25f;
-    private const int MinSlack = 4;
+    // The budget (BudgetFor): a fair route, plus a little for walking. A fair route is the
+    // nearest-potion-first one (what a player picking the closest potion each time walks), but
+    // never more than FairShare over the best order, so a poor nearest-first order isn't paid for.
+    // Walking isn't stepping (a border crossed and crossed back, a corner clipped), so WalkSlack of
+    // the best route, at least MinSlack, comes on top. A semi-optimal route fits; a wandering one
+    // doesn't.
+    public const float FairShare = 0.15f;
+    public const float WalkSlack = 0.08f;
+    public const int MinSlack = 3;
 
     // The player's capsule (CharacterController radius 0.5, height 1.82, step offset 0.3).
     private const float Radius = 0.45f;
@@ -326,8 +330,8 @@ public sealed class ClueMap
     }
 
     // Places count potions around the island for a hunt starting at the start spot, each in a
-    // cell of its own, open to the sky, roomy and walkable to from the start. The budget is the
-    // fewest cells crossed to collect them all in the best order, plus slack.
+    // cell of its own, open to the sky, roomy and walkable to from the start. The budget
+    // (BudgetFor) allows a fair route to collect them all, plus a little for walking.
     public bool PlanHunt(int start, int count, System.Random random, List<int> potions, out int budget)
     {
         potions.Clear();
@@ -361,9 +365,39 @@ public sealed class ClueMap
             Distances(pick, field);
             fields.Add(field);
         }
-        int best = ShortestRoute(fields, potions);
-        budget = best + Mathf.Max(MinSlack, Mathf.CeilToInt(best * BudgetSlack));
+        budget = BudgetFor(ShortestRoute(fields, potions), NearestFirstRoute(fields, potions));
         return true;
+    }
+
+    // The steps a hunt allows: the nearest-first route, capped at FairShare over the best, then
+    // walking's slack.
+    public static int BudgetFor(int best, int nearestFirst)
+    {
+        int fair = Mathf.Clamp(nearestFirst, best, Mathf.CeilToInt(best * (1f + FairShare)));
+        return fair + Mathf.Max(MinSlack, Mathf.CeilToInt(best * WalkSlack));
+    }
+
+    // Cells crossed from the start (fields[0]) always going on to the nearest potion not yet found
+    // (ties to the first in the list); Unreachable when one can't be walked to.
+    public static int NearestFirstRoute(List<int[]> fields, List<int> potions)
+    {
+        var used = new bool[potions.Count];
+        int at = 0, length = 0;
+        for (int step = 0; step < potions.Count; step++)
+        {
+            int pick = -1, nearest = Unreachable;
+            for (int k = 0; k < potions.Count; k++)
+            {
+                if (used[k] || fields[at][potions[k]] >= nearest) continue;
+                nearest = fields[at][potions[k]];
+                pick = k;
+            }
+            if (pick < 0) return Unreachable;
+            used[pick] = true;
+            length += nearest;
+            at = pick + 1;
+        }
+        return length;
     }
 
     // The fewest cells crossed from the start (fields[0]) through every potion, in the best order.

@@ -43,6 +43,10 @@ using UnityEngine.SceneManagement;
 // away: the losing line shows with TRY AGAIN (E, Space, Enter or a click), which starts the sea
 // again from where it began, the spirits renewed.
 //
+// The view can zoom in on the aimed hex and back out: the mouse wheel, or Z (in) and X (out). With
+// the mouse controls (ControlSettings) the mouse plays too: pointing at a hex aims the light
+// there, a click strikes it, and a click on a spirit's head calls on that spirit.
+//
 // While it runs, the moonlight is turned to fall from the lighthouse, the lighthouse's turning
 // beam is put out, and the aim is a six-sided shaft from the lantern whose foot lights exactly the
 // aimed hex, glowing brighter as the spirits charge. The villain stands tall and leans back to the
@@ -72,6 +76,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float TextFadeTime = 1.2f;
     private const float TextHoldTime = 4.5f;
     public const string TryAgainText = "TRY AGAIN";
+    // The controls up top, for the controls chosen.
+    public const string KeysControlsLine = "[WASD] AIM    [SPACE] OR [E] STRIKE    [1-4] SPIRITS    [Z] [X] ZOOM";
+    public const string MouseControlsLine = "[MOUSE/WASD] AIM   [CLICK/SPACE] STRIKE   [1-4] SPIRITS   [WHEEL] ZOOM";
     // Where the villain may start, one picked at random each go: hexes of the island's board five or
     // six steps from the shore from which the search below (MouseTrapBoard.StrikesToTrap) finds
     // strikes sure to shut him in however he runs by the shortest way, the first SpawnFreeStrikes of
@@ -113,6 +120,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float EagleNear = 1f;
     private const float EagleFar = 2500f;
     private const float EagleFollow = 3f;
+    // Zooming in: at full zoom the camera is ZoomNear of the eagle's distance from the aimed hex,
+    // looking at it from the same side. One wheel notch (or press) moves the zoom by ZoomStep,
+    // a held key ZoomKeySpeed a second; the view eases there at ZoomFollow.
+    public const float ZoomNear = 0.35f;
+    public const float ZoomStep = 0.25f;
+    private const float ZoomKeySpeed = 1.6f;
+    private const float ZoomFollow = 8f;
     // A strike's shake of the view, in degrees at its strongest.
     private const float ShakeAngle = 0.9f;
     // Seen from high up the shaft and the lit hex are a little denser and brighter.
@@ -271,6 +285,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public float Charge => CurrentPhase == Phase.Striking && !impacted ? Mathf.Clamp01(phaseTime / ChargeTime) : 0f;
     // Retries so far this game.
     public int Retries { get; private set; }
+    // How far the view is zoomed in on the aimed hex (0: the whole board, 1: all the way), and
+    // where it is heading.
+    public float ZoomLevel => zoom;
+    public float ZoomTarget => zoomTarget;
 
     private DolphinWordPuzzle anagram;
     private Transform visitor;
@@ -286,6 +304,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private float impactTime;
     // The dice for where he starts each go.
     private System.Random spawnDice;
+    private float zoom, zoomTarget;
     // The eagle's view without its shake, and the shake's clock.
     private Quaternion steadyView = Quaternion.identity;
     private float shakeClock;
@@ -446,14 +465,22 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             // TRY AGAIN also takes Enter or a click.
             if (CurrentPhase == Phase.Lost)
                 strike |= keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) ||
-                          UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame;
+                          ControlSettings.Mouse != null && ControlSettings.Mouse.leftButton.wasPressedThisFrame;
             if (keyboard != null)
             {
                 // 1 to 4 call on a spirit (again: back to the light); Q goes round them.
                 for (int i = 0; i < Spirits.Length; i++)
                     if (keyboard[Key.Digit1 + i].wasPressedThisFrame || keyboard[Key.Numpad1 + i].wasPressedThisFrame) Select(Selected == i ? -1 : i);
                 if (keyboard.qKey.wasPressedThisFrame) CycleSpirit();
+                // Z zooms in, X out (and + / -).
+                bool zoomIn = keyboard.zKey.isPressed || keyboard.equalsKey.isPressed || keyboard.numpadPlusKey.isPressed;
+                bool zoomOut = keyboard.xKey.isPressed || keyboard.minusKey.isPressed || keyboard.numpadMinusKey.isPressed;
+                if (zoomIn != zoomOut) ZoomBy((zoomIn ? 1f : -1f) * ZoomKeySpeed * Time.unscaledDeltaTime);
             }
+            UnityEngine.InputSystem.Mouse pointer = ControlSettings.Mouse;
+            if (pointer != null && CurrentPhase != Phase.Lost)
+                strike |= HandlePointer(pointer.position.ReadValue(), pointer.delta.ReadValue().sqrMagnitude > 0f,
+                    pointer.leftButton.wasPressedThisFrame, pointer.scroll.ReadValue().y);
             Tick(Time.deltaTime, ReadMove(keyboard, Time.deltaTime), strike);
             return;
         }
@@ -517,6 +544,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         message = null;
         Ending = null;
         Retries = 0;
+        zoom = zoomTarget = 0f;
         CaughtOnIsland = false;
         islandPutAway = false;
         RefillPowers();
@@ -737,6 +765,72 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (!best.HasValue) return false;
         Aim = best.Value;
         return true;
+    }
+
+    // Zooms in (positive) or out by amount, between the whole board and ZoomNear.
+    public void ZoomBy(float amount) => zoomTarget = Mathf.Clamp01(zoomTarget + amount);
+
+    // The mouse at a screen point (pixels from the bottom-left): the wheel (scroll, notches up for
+    // in) zooms; a click on a spirit's head calls on it (again: back to the light); while aiming,
+    // pointing at a hex of the board aims there (only when the mouse moves, so a parked cursor
+    // never fights WASD) and a click strikes it. True when that click should strike.
+    public bool HandlePointer(Vector2 screen, bool moved, bool clicked, float scroll)
+    {
+        if (active != this) return false;
+        if (scroll != 0f) ZoomBy(Mathf.Sign(scroll) * ZoomStep);
+        if (clicked)
+        {
+            int spirit = SpiritAt(new Vector2(screen.x, Screen.height - screen.y));
+            if (spirit >= 0)
+            {
+                Select(Selected == spirit ? -1 : spirit);
+                return false;
+            }
+        }
+        if (CurrentPhase != Phase.Aiming || !(moved || clicked) || !HexAt(screen, out Hex hex)) return false;
+        if (hex != Aim) AimAt(hex);
+        return clicked;
+    }
+
+    // The board's hex under a screen point (pixels from the bottom-left), on the ground where the
+    // ray from the camera meets it.
+    public bool HexAt(Vector2 screen, out Hex hex)
+    {
+        hex = default;
+        IHexField field = Field;
+        if (view == null || field == null || Board == null) return false;
+        Ray ray = view.ScreenPointToRay(screen);
+        if (ray.direction.y > -1e-3f) return false;
+        // First on the board's middle height, then again on the height of the hex that found.
+        float height = field.BoardBounds.center.y;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float t = (height - ray.origin.y) / ray.direction.y;
+            Vector3 at = ray.origin + ray.direction * t;
+            hex = field.Grid.At(at.x, at.z);
+            if (!Board.Contains(hex)) return false;
+            height = field.Top(hex).y;
+        }
+        return true;
+    }
+
+    // The spirit whose head (with its key and pips) is at a GUI point (top-left origin), or -1;
+    // laid out as DrawSpirits draws them.
+    public int SpiritAt(Vector2 gui)
+    {
+        for (int i = 0; i < Spirits.Length; i++)
+            if (SpiritRect(i).Contains(gui)) return i;
+        return -1;
+    }
+
+    // Where a spirit's head, its key over it and its pips under it are drawn (GUI, top-left origin).
+    public static Rect SpiritRect(int spirit)
+    {
+        int p = Mathf.Max(1, Mathf.RoundToInt(3f * InteractPrompt.UIScale()));
+        float edge = 14f * InteractPrompt.UIScale();
+        float size = 22f * p, gap = 9f * p;
+        float rowY = Screen.height - edge - size - 7f * p;
+        return new Rect(edge + spirit * (size + gap), rowY - (PixelFont.CapHeight + 9) * p, size, size + (PixelFont.CapHeight + 14) * p);
     }
 
     // Puts the aim straight on a hex of the board (tests).
@@ -1059,6 +1153,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private void BeginStageBreak(bool caught)
     {
         CaughtOnIsland = caught;
+        // The view pulls all the way out over the sea.
+        zoomTarget = 0f;
         breakFrom = mouse != null ? mouse.transform.position : MouseRest(IslandBoard.Mouse);
         Vector3 feet = breakFrom - Vector3.up * (MouseSize * 0.5f);
         Hex start = Sea.Nearest(feet);
@@ -1781,12 +1877,15 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (beaconLight != null) beaconLight.intensity = 6f + 2f * Mathf.Sin(Time.realtimeSinceStartup * 7.5f);
     }
 
-    // The eagle's view: settles onto its pose over the whole island and shakes a little as each
-    // bolt of lightning strikes.
+    // The eagle's view: settles onto its pose over the whole island (or, zoomed in, closer to the
+    // aimed hex from the same side) and shakes a little as each bolt of lightning strikes.
     private void AimCamera(float deltaTime)
     {
         if (view == null || mouse == null || CurrentPhase == Phase.Ending || CurrentPhase == Phase.Home || CurrentPhase == Phase.Credits) return;
         EaglePose(out Vector3 at, out Quaternion want);
+        zoom = Mathf.Lerp(zoom, zoomTarget, 1f - Mathf.Exp(-Mathf.Max(0f, deltaTime) * ZoomFollow));
+        if (Mathf.Abs(zoom - zoomTarget) < 1e-3f) zoom = zoomTarget;
+        at = ZoomedPose(at, want, zoom);
         float follow = 1f - Mathf.Exp(-deltaTime * EagleFollow);
         view.transform.position = Vector3.Lerp(view.transform.position, at, follow);
         Quaternion steady = Quaternion.Slerp(steadyView, want, follow);
@@ -1798,6 +1897,17 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             Mathf.Sin(shakeClock * 41f + 1.3f) * ShakeAngle * shake * shake,
             Mathf.Sin(shakeClock * 67f + 2.1f) * ShakeAngle * 0.5f * shake * shake);
         view.transform.rotation = steady * jolt;
+    }
+
+    // The eagle's pose at eagle, moved in towards the aimed hex by zoom (0 to 1): at full zoom it
+    // looks at the hex from ZoomNear of the eagle's distance to the board, same angle.
+    public Vector3 ZoomedPose(Vector3 eagle, Quaternion rotation, float amount)
+    {
+        if (amount <= 0f || Field == null) return eagle;
+        Vector3 forward = rotation * Vector3.forward;
+        float distance = Mathf.Max(1f, Vector3.Dot(Field.BoardBounds.center - eagle, forward));
+        Vector3 close = Field.Top(Aim) - forward * (distance * ZoomNear);
+        return Vector3.Lerp(eagle, close, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(amount)));
     }
 
     // Looking steeply down (EaglePitch) from the lighthouse's side of the island, as far back as it
@@ -2051,7 +2161,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         // turn before the wind fills his sail.
         if ((playing || CurrentPhase == Phase.StageBreak) && !PauseMenu.IsPaused)
         {
-            Centred(22f, "[WASD] AIM    [SPACE] OR [E] STRIKE    [1-4] SPIRITS", p, Color.white);
+            Centred(22f, ControlSettings.UsesMouse ? MouseControlsLine : KeysControlsLine, p, Color.white);
             Centred(22f + line, StageNames[CurrentStage == Stage.Sea ? 1 : 0], p, Gold);
             if (CurrentStage == Stage.Sea && playing && Board != null && Board.GustNext)
             {

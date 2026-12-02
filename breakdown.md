@@ -30,6 +30,8 @@ Each section names the files involved, so you can jump straight to the code.
 - [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`, `MouseTrapWalls.cs`, `MouseTrapSpyglass.cs`
 - [25. The final game in two stages: the spirits' powers and the sea](#25-the-final-game-in-two-stages-the-spirits-powers-and-the-sea) - `LighthouseMouseTrap.cs`, `MouseTrapBoard.cs`, `MouseTrapSea.cs`, `MouseTrapMarks.cs`
 - [26. End credits](#26-end-credits) - `EndCredits.cs`, `TitleBanner.cs`
+- [27. Controls: mouse + keys or keyboard only](#27-controls-mouse--keys-or-keyboard-only) - `ControlSettings.cs`, `CameraFollow.cs`, `ShellMinigame.cs`, `WorldHatStage.cs`, `DolphinWordPuzzle.cs`
+- [28. Menus and settings](#28-menus-and-settings) - `SettingsPanel.cs`, `TitleScreen.cs`, `PauseMenu.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -358,9 +360,12 @@ island: the letter holds a map of it, and the hunt is walked.
   scores its distance (in cells) to the start and the potions so far, and one is drawn at
   random from those scoring at least 65% of the best, in a cell of its own and at least 4 cells
   from the rest (relaxed if the island runs out of room). They spread over the whole island.
-- **Budget:** the shortest route from the start through all five in the best order (all 120
-  orders tried), plus 25% (at least 4). Walking isn't stepping, so it's roomier than the paper
-  board's 10%.
+- **Budget** (`ClueMap.BudgetFor`): a fair route plus a little for walking. The fair route is the
+  nearest-potion-first one (what a player picking the closest potion each time walks), capped at
+  15% (`FairShare`) over the best order (all 120 orders tried), so a poor nearest-first order isn't
+  paid for; then 8% of the best (`WalkSlack`, at least 3) for crossing a border and back. Measured
+  over 38 hunts on the island: best route 47 steps on average, nearest-first 50, the old budget
+  (best + 25%) 60, the new one about 54. A semi-optimal route fits; a wandering one doesn't.
 - **Playing:** `R` with the letter up starts a hunt where the player stands (refused off
   the ground, on the pier or in the sea). A cell only counts as left 0.6 m past its border, so
   walking along a line doesn't eat steps; crossing with no steps left burns the letter (see 5,
@@ -1759,6 +1764,65 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   at 11.5% in from each side and 20/50/80% down, each at its own slant (-11° to 12°) under a soft
   black copy of itself, and are slapped on one after another from 0.6 s, 0.35 s apart, landing from
   1.6x their size with a little overshoot (ease-out-back).
+
+---
+
+## 27. Controls: mouse + keys or keyboard only
+
+**Files:** `Assets/ControlSettings.cs`, `Assets/CameraFollow.cs`, `Assets/ShellMinigame.cs`,
+`Assets/WorldHatStage.cs`, `Assets/DolphinWordPuzzle.cs`, `Assets/LighthouseMouseTrap.cs`
+
+- **The setting** (`ControlSettings.Mode`, PlayerPrefs `Settings.Controls`, default MOUSE+KEYS): the
+  CONTROLS row of SETTINGS (section 28), a pair of buttons KEYBOARD / MOUSE+KEYS. KEYBINDS and the
+  landing CONTROLS panel list the bindings for the mode chosen.
+- **Keyboard only:** `ControlSettings.Mouse` is null, and every mouse handler (pause menu, title,
+  dialogue choices, inventory, 21 table, credits, final game, hats, statue) reads the mouse through
+  it, so none reacts; the cursor stays hidden and locked.
+- **Mouse + keys:** a manager running last (`DefaultExecutionOrder(1000)`) locks and hides the cursor
+  while the player roams free (`ControlSettings.Roaming`: no title, pause, conversation, minigame or
+  inspection) and the window has focus, and frees it whenever something wants the pointer or Alt is
+  held (for the backpack). From the frame after it locks (`IsLooking`), `CameraFollow.Look` turns the
+  view 0.12° per pixel of mouse movement times MOUSE SENSITIVITY: left/right orbits the player,
+  up/down tilts the view between 8° up (`MinPitch`) and 35° down (`MaxPitch`); steeper than that the
+  upright sprites looked flat. The camera orbits at the same distance down to 3° above the head
+  (`CameraFloor`); looking further up it stays there and the view tilts up instead, so it never goes
+  into the ground. J/L still turn it, times TURN SPEED. The debug menu keeps its own cursor.
+- **The final game with the mouse:** pointing at a hex aims the light there (the ray from the
+  camera meets the board's middle height, then again the found hex's top), a click strikes it, and
+  a click on a spirit's head (`SpiritRect`, as DrawSpirits lays them out) calls on it. The wheel,
+  or Z / X (and + / -) with the keys, zooms: `ZoomedPose` slides the eagle's pose towards the aimed
+  hex, same angle, down to 35% of its distance (`ZoomNear`), easing there; the sea's stage starts
+  zoomed out.
+- **Hats with the mouse:** in the window the pointer picks the hat still down under it (only when
+  it moves, so a parked cursor never fights A/D), a click lifts it, and a click on NEXT ROUND /
+  RETRY ROUND presses it (`RectTransformUtility` on the overlay canvas). Outdoors a click on a hat's
+  projected bounds chooses it from anywhere.
+- **The statue with the keyboard:** a pulsing gold cursor sits on a tile; the arrows move it (up and
+  down to the nearest tile in the other row), Enter or Space picks the tile up (it floats above the
+  cursor) and puts it down where the cursor is (they swap; Esc puts it back). Typing a letter moves
+  a bank tile with it (or a loose one from the answer) onto the cursor's slot and steps to the next
+  slot to fill; Backspace sends back the slot's letter (or the one before), Delete the slot's own.
+  WASD would type letters there, so only the arrows move. A short gold note says why a key did
+  nothing ("NO Z LEFT", "THAT LETTER IS LOCKED IN"). Mouse dragging works alongside.
+
+---
+
+## 28. Menus and settings
+
+**Files:** `Assets/SettingsPanel.cs` (with `FrameRateSetting`), `Assets/TitleScreen.cs`, `Assets/PauseMenu.cs`
+
+- **Title:** PLAY, SETTINGS and EXIT side by side under the scroll, 12 art pixels apart (room for
+  the "> <" arrows); A/D (arrows) pick, Enter presses, the mouse clicks. SETTINGS swaps the orca,
+  scroll and buttons for the settings page; Esc or BACK comes back with SETTINGS picked.
+- **Pause:** PAUSED over RESUME, SETTINGS, KEYBINDS and HOME (W/S, Enter, or clicks). SETTINGS
+  and KEYBINDS swap in their page; Esc or BACK goes back to the buttons, Esc there resumes.
+- **The settings page** (`SettingsPanel`, one class both menus own): a dark wooden board under a
+  parchment SETTINGS banner, 136 x 192 art pixels at the biggest whole-number scale that fits
+  (3x at 720p). MAX FPS (`FrameRateSetting`, the old pause-menu key and stops), BRIGHTNESS
+  (`BrightnessSetting`), MOUSE SENSITIVITY (25%-300%) and TURN SPEED (50%-200%) are sliders;
+  CONTROLS is two buttons, the chosen one studded and gold. W/S pick a row (gold title, ">"),
+  A/D change it, Enter flips CONTROLS or presses BACK; the mouse drags sliders and clicks buttons.
+  Everything applies and saves at once.
 
 ---
 

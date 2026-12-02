@@ -136,7 +136,7 @@ public class InventoryHUD : MonoBehaviour
             Toggle();
         }
 
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         if (mouse == null)
         {
             backpackHovered = false;

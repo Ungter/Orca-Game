@@ -100,8 +100,23 @@ public class ClueMinigameTests
             fields.Add(field);
         }
         int best = ClueMap.ShortestRoute(fields, potions);
+        int nearest = ClueMap.NearestFirstRoute(fields, potions);
         Assert.Greater(best, 0);
-        Assert.GreaterOrEqual(budget, best + 4, "The budget leaves room over the best route.");
+        Assert.GreaterOrEqual(nearest, best);
+        Assert.AreEqual(ClueMap.BudgetFor(best, nearest), budget);
+        Assert.GreaterOrEqual(budget, best + ClueMap.MinSlack, "The budget leaves a little room over the best route.");
+    }
+
+    // A fair (nearest-first) route fits with a little to spare; a poor one past FairShare over the
+    // best isn't paid for, and walking's slack is small.
+    [Test]
+    public void TheBudgetFitsAFairRouteButNotAWanderingOne()
+    {
+        Assert.AreEqual(50 + 4, ClueMap.BudgetFor(50, 50), "The best route, plus 8% for walking.");
+        Assert.AreEqual(56 + 4, ClueMap.BudgetFor(50, 56), "A nearest-first route a little longer is allowed.");
+        Assert.AreEqual(58 + 4, ClueMap.BudgetFor(50, 70), "A nearest-first route far off the best is capped at 15% over.");
+        Assert.AreEqual(20 + ClueMap.MinSlack, ClueMap.BudgetFor(20, 20), "At least MinSlack for walking.");
+        Assert.Less(ClueMap.BudgetFor(50, 50), 50 + Mathf.CeilToInt(50 * 0.25f), "Tighter than the old 25%.");
     }
 
     [Test]

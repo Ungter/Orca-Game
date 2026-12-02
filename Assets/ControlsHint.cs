@@ -37,8 +37,22 @@ public class ControlsHint : MonoBehaviour
     private const string HideHint = "[H] HIDE";
     private const string ReminderText = "PRESS H TO SHOW CONTROLS AGAIN";
 
-    // Key on the left, what it does on the right; the same bindings as PauseMenu's KEYBINDS.
-    private static readonly string[,] Controls =
+    // Key on the left, what it does on the right; the same bindings as PauseMenu's KEYBINDS, for the
+    // controls chosen (ControlSettings).
+    private static readonly string[,] MouseControls =
+    {
+        { "[WASD]", "MOVE" },
+        { "[MOUSE]", "LOOK AROUND" },
+        { "[SPACE]", "JUMP" },
+        { "[E]", "INTERACT / TALK" },
+        { "[ENTER]", "CONTINUE TALKING" },
+        { "[I]", "INVENTORY" },
+        { "[1-5]", "OPEN ITEM" },
+        { "[CLICK]", "CHOOSE / DRAG" },
+        { "[ESC]", "PAUSE / KEYBINDS" },
+    };
+
+    private static readonly string[,] KeyboardControls =
     {
         { "[WASD]", "MOVE" },
         { "[SPACE]", "JUMP" },
@@ -47,9 +61,10 @@ public class ControlsHint : MonoBehaviour
         { "[J] [L]", "TURN CAMERA" },
         { "[I]", "INVENTORY" },
         { "[1-5]", "OPEN ITEM" },
-        { "[MOUSE]", "CLICK / DRAG" },
         { "[ESC]", "PAUSE / KEYBINDS" },
     };
+
+    private static string[,] Controls => ControlSettings.UsesMouse ? MouseControls : KeyboardControls;
 
     private static readonly Color Ink = new Color32(59, 36, 22, 255);
     private static readonly Color InkShadow = new Color32(200, 168, 114, 140);
@@ -249,7 +264,7 @@ public class ControlsHint : MonoBehaviour
                 keyboard.digit5Key.wasPressedThisFrame)
                 acted = true;
         }
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         if (mouse != null && mouse.leftButton.wasPressedThisFrame) acted = true;
     }
 

@@ -147,13 +147,49 @@ public class WorldHatStageTests
         game.StartWorldPlayback();
         Assert.AreEqual("[ESC] END", game.Controls);
         for (int i = 0; i < 2000 && !game.AcceptsGuess; i++) Call("Tick", 0.05f);
-        Call("UpdateVisuals");
-        Assert.AreEqual("[E] CHOOSE A HAT    [ESC] END", game.Controls);
-        string shown = root.GetComponent<WorldHatStage>().Hud.Find("Controls").GetComponent<PixelText>().text;
-        Assert.AreEqual(game.Controls, shown);
-        StringAssert.DoesNotContain("WASD", shown);
-        StringAssert.DoesNotContain("J/L", shown);
-        StringAssert.DoesNotContain("WALK AWAY", shown);
+        ControlMode before = ControlSettings.Mode;
+        try
+        {
+            ControlSettings.Set(ControlMode.KeyboardOnly, false);
+            Assert.AreEqual("[E] CHOOSE A HAT    [ESC] END", game.Controls);
+            ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
+            Assert.AreEqual("[E] OR [CLICK] CHOOSE A HAT    [ESC] END", game.Controls, "With the mouse a click chooses too.");
+            Call("UpdateVisuals");
+            string shown = root.GetComponent<WorldHatStage>().Hud.Find("Controls").GetComponent<PixelText>().text;
+            Assert.AreEqual(game.Controls, shown);
+            StringAssert.DoesNotContain("WASD", shown);
+            StringAssert.DoesNotContain("J/L", shown);
+            StringAssert.DoesNotContain("WALK AWAY", shown);
+        }
+        finally { ControlSettings.Set(before, false); }
+    }
+
+    // With the mouse controls a hat can be pointed at from anywhere: the pointer finds the hat drawn
+    // under it.
+    [Test]
+    public void ThePointerFindsTheHatDrawnUnderIt()
+    {
+        CreatePlayer();
+        game.PlayInWorld(null, Vector3.zero);
+        game.StartWorldPlayback();
+        WorldHatStage stage = root.GetComponent<WorldHatStage>();
+        Transform view = Camera.main.transform;
+        Vector3 position = view.position;
+        Quaternion rotation = view.rotation;
+        try
+        {
+            view.position = stage.ViewingPoint + Vector3.up * 1.6f;
+            view.LookAt(stage.Centre);
+            for (int i = 0; i < 2000 && !game.AcceptsGuess; i++) Call("Tick", 0.05f);
+            stage.Frame();
+            Assert.AreEqual(-1, stage.HatAt(new Vector2(-5000f, -5000f)));
+            for (int i = 0; i < game.HatCount; i++)
+                Assert.AreEqual(i, stage.HatAt(stage.ScreenPoint(i)), "Hat " + i + " is under its own middle.");
+            game.GuessHat(0);
+            stage.Frame();
+            Assert.AreNotEqual(0, stage.HatAt(stage.ScreenPoint(0)), "A lifted hat can't be pointed at.");
+        }
+        finally { view.SetPositionAndRotation(position, rotation); }
     }
 
     [Test]

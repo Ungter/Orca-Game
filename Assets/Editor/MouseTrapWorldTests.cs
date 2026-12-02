@@ -674,6 +674,52 @@ public class MouseTrapWorldTests
 
     // The hexes the houses stand on glow yellow from the start (floor, an outline showing through the
     // house and a low wall round the outside), so the board's walls are plain before the first strike.
+    // The view zooms in on the aimed hex (the wheel, or Z and X) and back out over the whole board;
+    // the mouse aims where it points, strikes where it clicks and calls on a spirit whose head it
+    // clicks.
+    [Test]
+    public void TheViewZoomsOnTheAimAndTheMouseAimsStrikesAndCallsSpirits()
+    {
+        Play();
+        for (int i = 0; i < 30; i++) trap.Tick(0.1f);
+        Hex target = OpenAwayFromMouse();
+        Assert.IsTrue(trap.AimAt(target));
+        Vector3 top = trap.Field.Top(target);
+        float whole = Vector3.Distance(view.transform.position, top);
+        Assert.IsFalse(trap.HandlePointer(new Vector2(-5000f, -5000f), false, false, 120f), "The wheel only zooms.");
+        Assert.AreEqual(LighthouseMouseTrap.ZoomStep, trap.ZoomTarget, 1e-4f, "One notch, one step in.");
+        trap.ZoomBy(5f);
+        Assert.AreEqual(1f, trap.ZoomTarget, "No further than all the way.");
+        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
+        Assert.AreEqual(1f, trap.ZoomLevel, 1e-3f);
+        Assert.Less(Vector3.Distance(view.transform.position, top), whole * 0.5f, "Close in on the aimed hex.");
+        Vector3 inView = view.WorldToViewportPoint(top);
+        Assert.That(inView.x, Is.InRange(0.35f, 0.65f), "The aimed hex in the middle.");
+        Assert.That(inView.y, Is.InRange(0.35f, 0.65f), "The aimed hex in the middle.");
+        trap.ZoomBy(-5f);
+        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
+        Assert.AreEqual(0f, trap.ZoomLevel, 1e-3f);
+        AssertBoardInView();
+
+        Hex other = default;
+        foreach (Hex cell in trap.Board.Cells)
+            if (cell != target && trap.Board.CanStrike(cell) && Hex.Distance(cell, trap.Board.Mouse) > 2) { other = cell; break; }
+        Vector2 at = view.WorldToScreenPoint(trap.Field.Top(other));
+        Assert.IsTrue(trap.HexAt(at, out Hex found));
+        Assert.AreEqual(other, found, "The hex under the pointer.");
+        Assert.IsFalse(trap.HandlePointer(at, true, false, 0f), "Pointing only aims...");
+        Assert.AreEqual(other, trap.Aim);
+        Assert.IsTrue(trap.HandlePointer(at, false, true, 0f), "...a click strikes there.");
+
+        Rect head = LighthouseMouseTrap.SpiritRect(1);
+        var onHead = new Vector2(head.center.x, Screen.height - head.center.y);
+        Assert.AreEqual(1, trap.SpiritAt(head.center));
+        Assert.IsFalse(trap.HandlePointer(onHead, false, true, 0f), "A click on a spirit doesn't strike...");
+        Assert.AreEqual(1, trap.Selected, "...it calls on that spirit.");
+        trap.HandlePointer(onHead, false, true, 0f);
+        Assert.AreEqual(-1, trap.Selected, "Again: back to the light.");
+    }
+
     [Test]
     public void TheHousesHexesGlowYellowFromTheStart()
     {

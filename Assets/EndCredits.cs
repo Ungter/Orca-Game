@@ -145,7 +145,7 @@ public sealed class EndCredits : MonoBehaviour
     private static bool Pressed()
     {
         Keyboard keyboard = Keyboard.current;
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         return keyboard != null && keyboard.anyKey.wasPressedThisFrame ||
                mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame);
     }

@@ -20,6 +20,7 @@ public class DolphinDragInputTests
     private InputSettings.BackgroundBehavior background;
     private InputSettings.EditorInputBehaviorInPlayMode editorInput;
     private bool runInBackground;
+    private ControlMode controls;
 
     [UnitySetUp]
     public IEnumerator SetUp()
@@ -28,6 +29,9 @@ public class DolphinDragInputTests
         yield return new EnterPlayMode();
         runInBackground = Application.runInBackground;
         Application.runInBackground = true;
+        // Dragging needs the mouse controls, whatever this machine has saved.
+        controls = ControlSettings.Mode;
+        ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
         settings = InputSystem.settings;
         background = settings.backgroundBehavior;
         editorInput = settings.editorInputBehaviorInPlayMode;
@@ -58,6 +62,7 @@ public class DolphinDragInputTests
             settings.editorInputBehaviorInPlayMode = editorInput;
         }
         Application.runInBackground = runInBackground;
+        ControlSettings.Set(controls, false);
         if (Application.isPlaying) yield return new ExitPlayMode();
     }
 

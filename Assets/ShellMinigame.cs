@@ -7,6 +7,9 @@ using UnityEngine.UI;
 // shuffle, a big pixel "1" and "2" sits on each lifted hat right above its panther (HatPose.order)
 // and the prompt reads "1: BLUE PANTHER  2: YELLOW PANTHER"; the numbers go once the hats come down.
 // Winning writes the spell "A de gui" on the reward paper and banks it as one word, ADEGUI.
+// In the window A/D pick a hat and Enter lifts it; with the mouse controls (ControlSettings) the
+// pointer picks the hat it is over and a click lifts it, and a click on NEXT ROUND / RETRY ROUND
+// presses it.
 [DefaultExecutionOrder(20)]
 public class ShellMinigame : MonoBehaviour
 {
@@ -142,7 +145,8 @@ public class ShellMinigame : MonoBehaviour
     public string Instructions => phase == Phase.Reveal ? PantherCount == 1 ? "Follow this hat through every swap." : OrderPrompt(PantherCount) :
         phase == Phase.Shuffle ? $"{ShuffleMoves - movesLeft}/{ShuffleMoves} swaps" :
         phase == Phase.Guess ? $"{targetPanther}/{PantherCount} found. " +
-            (worldMode ? "Walk up to the requested panther's hat." : "Pick the requested panther's hat with A and D.") :
+            (worldMode ? ControlSettings.UsesMouse ? "Walk up to the requested panther's hat, or click it." : "Walk up to the requested panther's hat." :
+                ControlSettings.UsesMouse ? "Click the requested panther's hat, or pick it with A and D." : "Pick the requested panther's hat with A and D.") :
         phase == Phase.Found ? $"Next, find {targetPanther + 2}: {PantherName(targetPanther + 1)}." :
         phase == Phase.RoundWon ? $"Next: {RoundHats[roundIndex + 1]} hats. Faster swaps." : "";
     public string ActionLabel => phase == Phase.RoundWon ? "NEXT ROUND" : "RETRY ROUND";
@@ -189,14 +193,16 @@ public class ShellMinigame : MonoBehaviour
     public bool ShouldClose { get; private set; }
 
     // Outdoors the player walks up to a hat and presses E; in the window A/D pick a hat and Enter
-    // (or Space or E) lifts it.
+    // (or Space or E) lifts it. With the mouse controls a click does either.
     public string Controls
     {
         get
         {
-            string act = worldMode ? "[E]" : "[ENTER]";
+            bool mouse = ControlSettings.UsesMouse;
+            string act = (worldMode ? "[E]" : "[ENTER]") + (mouse ? " OR [CLICK]" : "");
             string close = worldMode ? "[ESC] END" : "[ESC] CLOSE";
-            return phase == Phase.Guess ? (worldMode ? $"{act} CHOOSE A HAT    {close}" : $"[A/D] PICK A HAT    {act} LIFT IT    {close}") :
+            string pick = mouse ? "[A/D] OR [MOUSE] PICK A HAT" : "[A/D] PICK A HAT";
+            return phase == Phase.Guess ? (worldMode ? $"{act} CHOOSE A HAT    {close}" : $"{pick}    {act} LIFT IT    {close}") :
                 phase == Phase.RoundWon ? $"{act} NEXT ROUND    {close}" :
                 phase == Phase.Lost ? $"{act} RETRY ROUND    {close}" : close;
         }
@@ -334,7 +340,58 @@ public class ShellMinigame : MonoBehaviour
                 keyboard.spaceKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame;
             HandleKeys(left ? -1 : right ? 1 : 0, confirm);
         }
+        Mouse mouse = ControlSettings.Mouse;
+        if (mouse != null && !PauseMenu.IsPaused)
+            HandlePointer(mouse.position.ReadValue(), mouse.delta.ReadValue().sqrMagnitude > 0f, mouse.leftButton.wasPressedThisFrame);
         UpdateVisuals();
+    }
+
+    // The window's mouse: the pointer picks the hat still down under it (only when it moves, so a
+    // parked cursor never fights A/D), a click lifts the hat under it, and once the result has shown
+    // a click on the round button goes on. screen: pixels from the bottom-left, as the mouse gives.
+    // True when the click did something.
+    public bool HandlePointer(Vector2 screen, bool moved, bool clicked)
+    {
+        if (worldMode || surface == null || !surface.gameObject.activeInHierarchy) return false;
+        if (phase == Phase.Guess)
+        {
+            int hat = HatAt(screen);
+            if (hat >= 0 && (moved || clicked)) hoveredHat = hat;
+            if (!clicked || hat < 0) return false;
+            ChooseHat(hat);
+            return true;
+        }
+        if (!clicked || !CanContinue || roundAction == null || !roundAction.gameObject.activeInHierarchy) return false;
+        if (!RectTransformUtility.RectangleContainsScreenPoint(roundAction.rectTransform, screen, CanvasCamera())) return false;
+        ContinueRound();
+        return true;
+    }
+
+    // The hat still down under a screen point, or -1.
+    public int HatAt(Vector2 screen)
+    {
+        if (worldMode || surface == null) return -1;
+        Camera eye = CanvasCamera();
+        for (int i = 0; i < ActiveHatCount; i++)
+        {
+            if (hats[i].revealed || hats[i].image == null || !hats[i].image.gameObject.activeInHierarchy) continue;
+            if (RectTransformUtility.RectangleContainsScreenPoint(hats[i].image.rectTransform, screen, eye)) return i;
+        }
+        return -1;
+    }
+
+    // Where a hat or the round button sits on screen in pixels (tests click there): its middle.
+    public Vector2 ScreenPoint(int hat) => ScreenCentre(hats[hat].image.rectTransform);
+    public Vector2 RoundButtonScreenPoint => ScreenCentre(roundAction.rectTransform);
+
+    private Vector2 ScreenCentre(RectTransform rect) =>
+        RectTransformUtility.WorldToScreenPoint(CanvasCamera(), rect.TransformPoint(rect.rect.center));
+
+    // An overlay canvas draws without a camera; any other through its own.
+    private Camera CanvasCamera()
+    {
+        Canvas canvas = surface != null ? surface.GetComponentInParent<Canvas>() : null;
+        return canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
     }
 
     // The window's controls: A/D (or the arrows) move between the hats still down, and Enter, Space

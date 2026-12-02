@@ -215,6 +215,45 @@ public class ShellMinigameTests
         Assert.AreEqual("RoundWon", Phase);
     }
 
+    // With the mouse controls the pointer picks the hat under it, a click lifts it, and a click on
+    // the round button goes on; with the keyboard only the controls say nothing of the mouse.
+    [Test]
+    public void TheMousePointsAtAHatClicksItAndClicksTheRoundButton()
+    {
+        ControlMode before = ControlSettings.Mode;
+        ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
+        try
+        {
+            FinishShuffle();
+            StringAssert.Contains("[A/D]", game.Controls, "The keys still work with the mouse.");
+            int winner = Winner();
+            int other = winner == 0 ? 1 : 0;
+            Assert.AreEqual(other, game.HatAt(game.ScreenPoint(other)));
+            Assert.AreEqual(-1, game.HatAt(new Vector2(-5000f, -5000f)), "Off the hats.");
+            Assert.IsFalse(game.HandlePointer(game.ScreenPoint(other), true, false), "Pointing only picks...");
+            Assert.AreEqual(other, game.SelectedHat, "...the hat under the pointer.");
+            Assert.IsFalse(game.HandlePointer(new Vector2(-5000f, -5000f), false, true), "A click off the hats does nothing.");
+            Assert.AreEqual("Guess", Phase);
+            StringAssert.Contains("[CLICK]", game.Controls);
+            Assert.IsTrue(game.HandlePointer(game.ScreenPoint(winner), false, true), "A click lifts the hat under it.");
+            Assert.IsTrue(game.GetHatPose(winner).revealed);
+            Assert.AreEqual("RoundWon", Phase);
+            Call("Tick", 1f);
+            Call("UpdateVisuals");
+            Assert.IsTrue(game.CanContinue);
+            Assert.IsFalse(game.HandlePointer(new Vector2(-5000f, -5000f), false, true), "Only the button goes on.");
+            Assert.IsTrue(game.HandlePointer(game.RoundButtonScreenPoint, false, true));
+            Assert.AreEqual(3, game.HatCount, "On to round 2.");
+
+            ControlSettings.Set(ControlMode.KeyboardOnly, false);
+            FinishShuffle();
+            StringAssert.Contains("[A/D]", game.Controls);
+            StringAssert.DoesNotContain("[CLICK]", game.Controls);
+            StringAssert.DoesNotContain("Click", game.Instructions);
+        }
+        finally { ControlSettings.Set(before, false); }
+    }
+
     [Test]
     public void ADMoveThePickAlongTheHatsOnScreenSkippingLiftedOnesAndEnterLiftsIt()
     {

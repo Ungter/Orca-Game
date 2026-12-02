@@ -105,7 +105,7 @@ public class TwentyOneGame : MonoBehaviour
         if (GameplayDebugMenu.BlocksInput) return;
         if (active != this || PauseMenu.IsPaused) return;
         Keyboard keyboard = Keyboard.current;
-        Mouse mouse = Mouse.current;
+        Mouse mouse = ControlSettings.Mouse;
         if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
         {
             Close();
