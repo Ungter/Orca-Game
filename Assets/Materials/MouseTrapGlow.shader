@@ -2,7 +2,8 @@
 // along (blended), or added light. Unlit, double-sided, drawn just above the ground (depth offset) and
 // thinned by the scene's fog like everything else at that distance. Vertex alpha shapes each
 // ribbon across its width. _SrcBlend/_DstBlend pick added light (One One) or blending
-// (SrcAlpha OneMinusSrcAlpha).
+// (SrcAlpha OneMinusSrcAlpha). _ZTest Always draws a mark through whatever stands on it (the
+// houses' hex outlines).
 Shader "Orca/Mouse Trap Glow"
 {
     Properties
@@ -10,6 +11,7 @@ Shader "Orca/Mouse Trap Glow"
         [HDR] _Color ("Colour", Color) = (1, 0.8, 0.45, 1)
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Source Blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Destination Blend", Float) = 1
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth Test", Float) = 4
     }
 
     SubShader
@@ -22,6 +24,7 @@ Shader "Orca/Mouse Trap Glow"
             Tags { "LightMode"="SRPDefaultUnlit" }
             Blend [_SrcBlend] [_DstBlend]
             ZWrite Off
+            ZTest [_ZTest]
             Cull Off
             Offset -1, -4
 
@@ -34,7 +37,7 @@ Shader "Orca/Mouse Trap Glow"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
-                float _SrcBlend, _DstBlend;
+                float _SrcBlend, _DstBlend, _ZTest;
             CBUFFER_END
 
             struct Attributes

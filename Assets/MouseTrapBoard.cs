@@ -89,7 +89,7 @@ public readonly struct HexGrid
 
 // The rules of the lighthouse's final game, with nothing in the world: the island is a set of
 // hexes, the houses are walls from the start, and each turn the player strikes one hex with the
-// lighthouse's light (it sinks into the sea) and then the villain takes one step towards the
+// lighthouse's light (a wall of light rises round it) and then the villain takes one step towards the
 // shore by the shortest way. Standing on a shore hex (one the board does not surround on every
 // side) at his turn, he gets away into the sea; once no way to the shore is left he is trapped.
 //

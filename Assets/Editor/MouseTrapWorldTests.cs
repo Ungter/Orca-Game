@@ -218,7 +218,7 @@ public class MouseTrapWorldTests
     }
 
     [Test]
-    public void AStruckHexSinksIntoTheSeaAndThenTheVillainTakesAStepTowardsTheShore()
+    public void AStruckHexRaisesAWallOfLightAndThenTheVillainTakesAStepTowardsTheShore()
     {
         Play();
         Hex target = OpenAwayFromMouse();
@@ -231,7 +231,7 @@ public class MouseTrapWorldTests
         trap.Tick(0.05f);
         Assert.Greater(trap.Charge, 0f, "Locked in, the spirits start to charge.");
         Assert.AreEqual(0, trap.Lightning.Strikes, "The lightning waits for them.");
-        Assert.IsFalse(trap.Island.IsSinking(target), "So does the hex.");
+        Assert.IsFalse(trap.Walls.Has(target), "So does the wall.");
         Assert.AreEqual(before, trap.Board.Mouse, "And so does he.");
         float charged = trap.Charge;
         trap.Tick(0.2f);
@@ -250,8 +250,10 @@ public class MouseTrapWorldTests
         Assert.IsNotNull(trap.Lightning.Sparks, "Sparks fly.");
         Assert.Greater(trap.Lightning.Shake, 0f, "The view shakes.");
         Assert.AreEqual(0f, trap.Charge, "The spirits are spent.");
-        Assert.IsTrue(trap.Island.IsSinking(target), "Then the hex goes.");
-        Assert.AreEqual(LighthouseMouseTrap.Phase.Striking, trap.CurrentPhase, "He moves once it has dropped.");
+        Assert.IsTrue(trap.Walls.Has(target), "Then a wall of light shoots up round the hex.");
+        Assert.IsTrue(trap.Walls.IsRising(target));
+        Assert.IsFalse(trap.Island.IsSinking(target), "The hex itself stays.");
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Striking, trap.CurrentPhase, "He moves once it is up.");
         for (int i = 0; i < 14; i++) trap.Tick(0.05f);
         Assert.IsFalse(trap.Lightning.Striking, "The bolt fades in a moment...");
         Assert.IsNull(trap.Lightning.Flash, "...and so does its flash.");
@@ -260,9 +262,12 @@ public class MouseTrapWorldTests
         Assert.AreEqual(1, Hex.Distance(before, trap.Board.Mouse), "He moved one hex.");
         Assert.AreEqual(distance - 1, trap.Board.ShoreDistances()[trap.Board.Mouse], "Nearer the shore.");
         for (int i = 0; i < 40; i++) trap.Tick(0.1f);
-        Assert.AreEqual(1f, trap.Island.Sunk(target), 1e-3f, "Gone under.");
-        Assert.Less(trap.Island.Surface(target).y, trap.Island.SeaLevel - 2f, "Below the water.");
-        Assert.Greater(top, trap.Island.SeaLevel);
+        Assert.AreEqual(MouseTrapWalls.WallHeight, trap.Walls.Height(target), 1e-3f, "Settled at its height.");
+        Assert.LessOrEqual(MouseTrapWalls.WallHeight, LighthouseMouseTrap.MouseSize * LighthouseMouseTrap.VillainHeight * 0.5f,
+            "Low: no taller than half of him, so it hides neither him nor the board.");
+        Assert.AreEqual(1, trap.Walls.Count);
+        Assert.AreEqual(0f, trap.Island.Sunk(target), "Still above the water.");
+        Assert.AreEqual(top, trap.Island.Surface(target).y, 0.01f);
 
         Hex wall = default;
         foreach (Hex w in trap.Board.Walls) { wall = w; break; }
@@ -393,8 +398,8 @@ public class MouseTrapWorldTests
         AssertOverHim();
     }
 
-    // After a strike the aim stays on the struck hex, and the beam keeps lighting that hex (now
-    // water) rather than following it down, which made it land on the hex in front.
+    // After a strike the aim stays on the struck hex, and the beam keeps lighting that hex inside its
+    // wall of light.
     [Test]
     public void OnAStruckHexTheBeamKeepsLightingThatHexNotTheOneInFront()
     {
@@ -407,8 +412,8 @@ public class MouseTrapWorldTests
         RunUntil(LighthouseMouseTrap.Phase.Aiming);
         for (int i = 0; i < 40; i++) trap.Tick(0.1f);
         Assert.AreEqual(target, trap.Aim);
-        Assert.AreEqual(1f, trap.Island.Sunk(target), 1e-3f);
-        Assert.AreEqual(top, trap.Island.Top(target), "Aimed at where its top was.");
+        Assert.AreEqual(MouseTrapWalls.WallHeight, trap.Walls.Height(target), 1e-3f);
+        Assert.AreEqual(top, trap.Island.Top(target), "Aimed at its top.");
         AssertLit(target, 0.01f);
         foreach (Vector3 corner in trap.LitHex)
             Assert.GreaterOrEqual(corner.y, trap.Island.SeaLevel - 0.01f, "Lit on the water, not down in the sea.");
@@ -535,7 +540,7 @@ public class MouseTrapWorldTests
     }
 
     [Test]
-    public void TryAgainRaisesTheIslandAndPutsHimBackOnHisHex()
+    public void TryAgainTakesTheWallsDownAndPutsHimBackOnHisHex()
     {
         Play();
         Hex target = OpenAwayFromMouse();
@@ -543,7 +548,7 @@ public class MouseTrapWorldTests
         Assert.IsTrue(trap.TryStrike());
         RunUntil(LighthouseMouseTrap.Phase.Aiming);
         for (int i = 0; i < 40; i++) trap.Tick(0.1f);
-        Assert.AreEqual(1f, trap.Island.Sunk(target), 1e-3f);
+        Assert.IsTrue(trap.Walls.Has(target));
         float top = trap.Island.Top(target).y;
 
         Hex shore = default;
@@ -564,15 +569,119 @@ public class MouseTrapWorldTests
         Assert.AreEqual(LighthouseMouseTrap.Spawn, trap.Board.Mouse, "Back on his hex.");
         Assert.IsEmpty(trap.Board.Sunk, "Every hex is back.");
         Assert.AreEqual(0, trap.Board.Strikes);
-        Assert.AreEqual(0f, trap.Island.Sunk(target), "Raised out of the sea.");
-        Assert.IsFalse(trap.Island.IsSinking(target));
-        Assert.AreEqual(top, trap.Island.Surface(target).y, 0.01f, "Into its place.");
+        Assert.AreEqual(0, trap.Walls.Count, "Every wall of light is down.");
+        Assert.IsFalse(trap.Walls.Has(target));
+        Assert.AreEqual(trap.Board.Walls.Count, trap.Walls.Houses.Count, "The houses still glow.");
+        Assert.AreEqual(top, trap.Island.Surface(target).y, 0.01f, "In its place.");
+
         Assert.AreEqual(0, trap.Island.FallenPanels, "The fences stand again.");
         Assert.AreEqual(trap.Island.Surface(trap.Board.Mouse).y + LighthouseMouseTrap.MouseSize * 0.5f, trap.Mouse.position.y, 0.05f,
             "He stands on his hex again.");
         Assert.IsFalse(trap.Lightning.Striking, "No lightning left about.");
         Assert.AreEqual(0, trap.Lightning.Strikes);
         Assert.IsTrue(trap.TryStrike(), "And the game goes on.");
+    }
+
+    // The hexes the houses stand on glow yellow from the start (floor, an outline showing through the
+    // house and a low wall round the outside), so the board's walls are plain before the first strike.
+    [Test]
+    public void TheHousesHexesGlowYellowFromTheStart()
+    {
+        Play();
+        CollectionAssert.AreEquivalent(trap.Board.Walls, trap.Walls.Houses);
+        Assert.Greater(trap.Walls.HouseEdges, 6, "A wall of light runs round the outside of each house's hexes.");
+        Color yellow = trap.Walls.HouseMaterial.GetColor("_Color");
+        Assert.Greater(yellow.r, yellow.b * 3f, "Yellow.");
+        Assert.Greater(yellow.g, yellow.b * 2f, "Yellow.");
+        int outlines = 0, floors = 0;
+        foreach (MeshRenderer drawn in trap.Walls.Root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (drawn.name.StartsWith("House hex outline")) outlines++;
+            else if (drawn.name.StartsWith("House hex")) floors++;
+        }
+        Assert.AreEqual(trap.Board.Walls.Count, floors);
+        Assert.AreEqual(trap.Board.Walls.Count, outlines);
+        Color blue = trap.Walls.WallMaterial.GetColor("_Color");
+        Assert.Greater(blue.b, blue.r, "The struck hexes' walls are the spirits' blue, not the houses' yellow.");
+    }
+
+    // The spirits hold him for the first walls: a card says so as the game starts, a ring of their
+    // light stands round him and his outline is their blue; once the free walls are spent they let
+    // go: the ring fades, his outline turns red and HE RUNS shows.
+    [Test]
+    public void TheSpiritsHoldHimForThreeFreeWallsAndSaySo()
+    {
+        Play(headStart: true);
+        trap.Tick(0.5f);
+        Assert.AreEqual(1f, trap.IntroAlpha, 1e-3f, "The card is up as the game starts.");
+        StringAssert.Contains("SPIRITS", LighthouseMouseTrap.IntroTitle);
+        Assert.AreEqual(LighthouseMouseTrap.HeadStartTurns, trap.FreeStrikes);
+        Assert.AreEqual(LighthouseMouseTrap.Spirits.Length, LighthouseMouseTrap.HeadStartTurns, "One free wall for each spirit.");
+        for (int i = 0; i < 20; i++) trap.Tick(0.1f);
+        Assert.AreEqual(1f, trap.Walls.Bound, 1e-3f, "Their ring stands round him.");
+        Color held = trap.Outline.sharedMaterial.GetColor("_Solid");
+        Assert.Greater(held.b, held.r, "His outline is their blue.");
+
+        Hex spawn = trap.Board.Mouse;
+        var open = new List<Hex>();
+        for (int d = 0; d < 6; d++)
+            if (trap.Board.IsOpen(spawn.Neighbour(d))) open.Add(spawn.Neighbour(d));
+        Assert.IsTrue(trap.AimAt(open[0]));
+        Assert.IsTrue(trap.TryStrike());
+        for (int i = 0; i < 10; i++) trap.Tick(0.1f);
+        Assert.AreEqual(0f, trap.IntroAlpha, "The card goes once the first wall is in.");
+        for (int n = 1; n < LighthouseMouseTrap.HeadStartTurns; n++)
+        {
+            RunUntil(LighthouseMouseTrap.Phase.Aiming);
+            Assert.IsTrue(trap.AimAt(open[n]));
+            Assert.IsTrue(trap.TryStrike());
+        }
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(0, trap.FreeStrikes);
+        Assert.AreEqual(spawn, trap.Board.Mouse, "Held until the last free wall.");
+        for (int i = 0; i < 12; i++) trap.Tick(0.1f);
+        Assert.AreEqual(0f, trap.Walls.Bound, "The ring fades as he breaks free.");
+        Color loose = trap.Outline.sharedMaterial.GetColor("_Solid");
+        Assert.Greater(loose.r, loose.b, "His outline turns red.");
+    }
+
+    // From high over the island he is small: he stands tall, leans back to the view so the steep
+    // view doesn't squash him, and a spyglass keeps him in close-up, its copy of him drawn over
+    // anything in the way.
+    [Test]
+    public void HeStandsTallAndTheSpyglassKeepsHimInCloseUp()
+    {
+        Play();
+        for (int i = 0; i < 30; i++) trap.Tick(0.1f);
+        Renderer him = trap.Mouse.GetComponentInChildren<SpriteRenderer>();
+        Vector3 up = him.transform.up, toView = (view.transform.position - him.bounds.center).normalized;
+        Assert.Greater(Vector3.Dot(up, Vector3.up), 0.8f, "Still standing...");
+        float facing = Mathf.Min(Vector3.Angle(him.transform.forward, toView), Vector3.Angle(-him.transform.forward, toView));
+        Assert.Less(facing, 45f, "...but leant back to face the view, which looks steeply down.");
+        float height = Vector3.Dot(him.bounds.max - him.bounds.min, Vector3.up);
+        Assert.Greater(height, LighthouseMouseTrap.MouseSize * 2f, "Taller than he was.");
+        Assert.IsNotNull(trap.Outline, "His outline.");
+        Assert.Greater(trap.Outline.transform.lossyScale.x, him.transform.lossyScale.x, "A little bigger than him...");
+
+        MouseTrapSpyglass glass = trap.Spyglass;
+        Assert.IsNotNull(glass);
+        Assert.AreEqual(glass.Texture, glass.Camera.targetTexture, "It draws into its own picture.");
+        Vector3 inLens = glass.Camera.WorldToViewportPoint(him.bounds.center);
+        Assert.Greater(inLens.z, 0f);
+        Assert.That(inLens.x, Is.InRange(0.4f, 0.6f), "He is in the middle of the lens.");
+        Assert.That(inLens.y, Is.InRange(0.4f, 0.6f), "He is in the middle of the lens.");
+        Assert.AreEqual(MouseTrapSpyglass.Distance, Vector3.Distance(glass.Camera.transform.position, him.bounds.center), 1f, "Close to him.");
+        Assert.IsNotNull(glass.Copy, "His copy for the spyglass...");
+        Assert.IsFalse(glass.Copy.enabled, "...off but while the spyglass draws.");
+
+        // He hops away: the spyglass goes with him.
+        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        for (int i = 0; i < 30; i++) trap.Tick(0.1f);
+        inLens = glass.Camera.WorldToViewportPoint(him.bounds.center);
+        Assert.That(inLens.x, Is.InRange(0.4f, 0.6f), "Still in the middle after his hop.");
+        Assert.That(inLens.y, Is.InRange(0.4f, 0.6f), "Still in the middle after his hop.");
     }
 
     // The fixed start is a nook against a house where he waits out his head start: striking his

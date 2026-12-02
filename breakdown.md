@@ -27,7 +27,7 @@ Each section names the files involved, so you can jump straight to the code.
 - [21. Island terrain, rock shore and foliage](#21-island-terrain-rock-shore-and-foliage) - `Editor/IslandTerrain.cs`, `Editor/IslandScenery.cs`
 - [22. The story, the dialogue box and Orca](#22-the-story-the-dialogue-box-and-orca) - `Dialogue.cs`, `StoryDirector.cs`, `OrcaSpirit.cs`, `WandSpell.cs`
 - [23. Wind: falling leaves, flying petals, swaying plants](#23-wind-falling-leaves-flying-petals-swaying-plants) - `IslandWind.cs`
-- [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`
+- [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`, `MouseTrapWalls.cs`, `MouseTrapSpyglass.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -1578,7 +1578,10 @@ from the island's edge down into the sea, all the way round (about 1 km).
 ## 24. The lighthouse's final game: spirits and lightning
 
 **Files:** `Assets/LighthouseMouseTrap.cs`, `Assets/MouseTrapLightning.cs` (replaced
-`MouseTrapMissile.cs`), `Assets/Resources/DoorBeacon/DoorBeacon.shader` (reused for the beacon)
+`MouseTrapMissile.cs`), `Assets/MouseTrapWalls.cs`, `Assets/MouseTrapSpyglass.cs`,
+`Assets/Resources/MouseTrap/SpyglassLens.shader`, `Assets/Resources/MouseTrap/VillainFigure.shader`,
+`Assets/Resources/DoorBeacon/DoorBeacon.shader` (reused for the beacon),
+`Assets/Resources/ClueMap/ClueGridLight.shader` (reused for the walls of light)
 
 - **Charging:** Space/E locks the aimed hex in. The three ghost heads bottom-left (Orca, Panther,
   Iguana: `LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`; Antelope's portrait is a
@@ -1594,20 +1597,43 @@ from the island's edge down into the sea, all the way round (about 1 km).
   0.24 s, then it fades over 0.3 s.
 - **The burst:** a cold point light flashing with the bolt, and Unity ParticleSystems sized to
   the hex that all fade within about 1.5 s: stretched pixel sparks thrown out and falling, white arcs crackling over
-  the hex for 0.3 s, chunky embers shrinking away and a soft dust puff. The view shakes and the
-  hex sinks at that moment; the spirits flash and settle.
-- **The villain's beacon:** a red column of light (the door beacon's shader, pushed `MouseSize`
-  away from the camera so his sprite draws in front of it) and a pulsing red point light, at his
-  feet through every hop and his escape.
-- **A clean screen:** no sponsor box, no "TRAP THE STRANGER..." goal line and no "HE HASN'T SEEN
-  YOU YET" counter (the three free strikes, `HeadStartTurns`, are still there); only the controls
-  line up top. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
+  the hex for 0.3 s, chunky embers shrinking away and a soft dust puff. The view shakes and a wall
+  of light shoots up round the hex at that moment; the spirits flash and settle.
+- **Walls of light** (`MouseTrapWalls`): a struck hex no longer sinks. A ring of light walls stands
+  on its six edges (the potion hunt's `Orca/Clue Grid Light`, additive, bright at the foot and
+  fading upwards, in the spirits' pale blue) with its floor lit faintly inside. It shoots up over
+  `RiseTime` (0.4 s) a little past `WallHeight` (5 m, under half the villain's height) and settles: low,
+  so it hides neither him nor the board. TRY AGAIN takes them all down (`Clear`).
+- **The houses' hexes** glow yellow from the start: floor and bright rim (`Orca/Mouse Trap Glow`,
+  added light), the rim again drawn through the house itself (that shader's new `_ZTest`, set to
+  Always), and a 4 m yellow light wall round the outside of each house's hexes, so the board's walls
+  read before the first strike.
+- **The spirits hold him** (`HeadStartTurns`, one free wall per spirit): as the game (or another
+  go) starts, a card says THE SPIRITS HOLD THE STRANGER / they let you raise 3 walls of light
+  before he runs, placed top or bottom, wherever he isn't. A pixel hex token over each spirit's
+  head is lit while its wall is still to come (pulsing while it charges, hollow once spent), "N FREE
+  WALLS" sits beside them, and a pulsing ring of their light (`MouseTrapWalls.Bind`) stands round
+  his feet. When the last free wall is in, the ring fades and THE SPIRITS LET GO - HE RUNS! shows
+  for 3 s.
+- **Seeing him:** he stands `VillainHeight` (2.8) x `MouseSize` tall and leans back `VillainLean`
+  (30°) about his feet, so the 62° eagle's view sees him nearly face-on instead of squashed. A flat
+  copy of his sprite 1.2x his size just behind him (`Orca/Villain Figure` with `_Solid`) outlines
+  his dark suit: the spirits' blue while held, red once loose. The **spyglass**
+  (`MouseTrapSpyglass`) is a round lens top-right: a second camera 30 m off him on the eagle's
+  heading, 35° down, renders 256x256 point-filtered; `Orca/Spyglass Lens` cuts it round in OnGUI
+  under a pixel brass ring. A copy of his sprite with no depth test is switched on only while that
+  camera draws (`RenderPipelineManager.beginCameraRendering`), so houses never hide him there.
+- **The villain's beacon:** a red column of light (the door beacon's shader, pushed away from the
+  camera past his leant-back head so his sprite draws in front of it) and a pulsing red point
+  light, at his feet through every hop and his escape.
+- **A clean screen:** no sponsor box and no "TRAP THE STRANGER..." goal line; the controls line
+  up top, the spirits and their free walls bottom-left, the spyglass top-right. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
   `ClueMinigame`'s `BeginBoard`/`SetBoard`/`EndBoard` are gone), so `EaglePose` fits the
   island in the whole picture, in the middle.
 
 ---
 
-## Shared rules for crisp pixel art## Shared rules for crisp pixel art
+## Shared rules for crisp pixel art
 
 These apply to the font, inventory, prompt and burn:
 
