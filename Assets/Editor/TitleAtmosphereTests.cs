@@ -26,8 +26,7 @@ public class TitleAtmosphereTests
     [Test]
     public void TheTitleScrollReadsTheMagicOfMooreIsle()
     {
-        Assert.AreEqual("The Magic of Moore Isle", typeof(TitleScreen)
-            .GetField("Title", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetRawConstantValue());
+        Assert.AreEqual("The Magic of Moore Isle", TitleBanner.Title);
         foreach (char c in "The Magic of Moore Isle") Assert.IsTrue(PixelFont.HasGlyph(c), "No pixel glyph for '" + c + "'");
     }
 }

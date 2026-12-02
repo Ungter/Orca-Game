@@ -36,10 +36,8 @@ public class TitleScreen : MonoBehaviour
     [SerializeField]
     private float flightDuration = 2.4f;
 
-    private const string Title = "The Magic of Moore Isle";
     private const string Label = "PLAY";
     private const string ExitLabel = "EXIT";
-    private const string OrcaPath = "TitleScreen/Orca Sprite";
     private const string MapName = "IslanddemoV3";
 
     private const float FadeInDuration = 1.2f;
@@ -49,16 +47,6 @@ public class TitleScreen : MonoBehaviour
     private const int MaxTitleScale = 3;
     private const int CornerScale = 2;
     private const int CornerMargin = 3;
-
-    // The orca sheet is two 64x64 frames stacked vertically, drawn 4 texels per art pixel.
-    // Content spans rows 8-56 of a frame and is centred 27 pixels from its left edge.
-    private const int OrcaFrameSize = 64;
-    private const int OrcaContentTop = 8;
-    private const int OrcaContentBottom = 56;
-    private const int OrcaContentCentre = 27;
-    // The tail tucks this far behind the top of the scroll.
-    private const int OrcaOverlap = 5;
-    private const float OrcaFrameRate = 3f;
 
     // The scroll drifts at most this many art pixels either side of centre, once
     // there and back every SwayPeriod seconds. It moves in whole screen pixels, not art pixels,
@@ -78,8 +66,6 @@ public class TitleScreen : MonoBehaviour
     public const float TitleFogReach = 0.45f;
     public const float TitleMoonBoost = 1.8f;
 
-    private static readonly Color Ink = new Color32(59, 36, 22, 255);
-    private static readonly Color InkShadow = new Color32(200, 168, 114, 140);
     private static readonly Color Gold = new Color32(212, 160, 42, 255);
     private static readonly Color Outline = new Color32(26, 15, 10, 220);
     private static readonly Color GoldHighlight = new Color32(255, 206, 84, 255);
@@ -87,8 +73,6 @@ public class TitleScreen : MonoBehaviour
     private readonly List<Behaviour> frozen = new List<Behaviour>();
     private readonly List<Behaviour> cameraRigs = new List<Behaviour>();
     private Camera cam;
-    private Texture2D orca;
-    private GUIStyle bannerStyle;
 
     private Vector3 islandCentre;
     private float orbitDistance;
@@ -179,11 +163,6 @@ public class TitleScreen : MonoBehaviour
         Freeze<InventoryInspection>(frozen);
         Freeze<PickupItem>(frozen);
 
-        orca = Resources.Load<Texture2D>(OrcaPath);
-        if (orca != null)
-        {
-            orca.filterMode = FilterMode.Point;
-        }
         FrameIsland();
         orbitYaw = cam.transform.eulerAngles.y;
         originalFarClip = cam.farClipPlane;
@@ -539,15 +518,15 @@ public class TitleScreen : MonoBehaviour
         layout.Bottom = Mathf.Floor(Screen.height / (float)p);
 
         // The scroll is as large a whole-number multiple as fits within the side margins.
-        layout.BannerArtWidth = InventoryPixelArt.BannerBorder.horizontal + PixelFont.Measure(Title) + 6;
+        layout.BannerArtWidth = TitleBanner.ScrollWidth;
         float screenArtWidth = layout.Right - layout.Left;
         layout.TitleScale = Mathf.Clamp(Mathf.FloorToInt(screenArtWidth * 0.8f / layout.BannerArtWidth), 1, MaxTitleScale);
         layout.BannerWidth = layout.BannerArtWidth * layout.TitleScale;
-        layout.BannerHeight = InventoryPixelArt.Banner.Length * layout.TitleScale;
+        layout.BannerHeight = TitleBanner.ScrollHeight * layout.TitleScale;
         layout.BannerX = Mathf.Floor(-layout.BannerWidth * 0.5f);
 
         // Orca, scroll, divider and buttons are centred as one block, so the scroll sits mid-screen.
-        float orcaRise = OrcaContentBottom - OrcaContentTop - OrcaOverlap;
+        float orcaRise = TitleBanner.OrcaRise;
         float below = SectionGap + InventoryPixelArt.Gem.Length + SectionGap + PixelButton.Height * 2 + ButtonGap;
         float blockHeight = orcaRise + layout.BannerHeight + below;
         layout.BannerTop = Mathf.Round((layout.Bottom - blockHeight) * 0.5f) + orcaRise;
@@ -693,37 +672,17 @@ public class TitleScreen : MonoBehaviour
         return Mathf.Round(SwayAmplitude * pixel * (sine + triangle) * 0.5f) / pixel;
     }
 
-    // The orca leaps out from behind the scroll, bobbing a pixel and flicking between its two frames.
-    // It sways with the scroll so its tail stays tucked behind it.
+    // The orca leaps out from behind the scroll (TitleBanner). It sways with the scroll so its tail
+    // stays tucked behind it.
     private void DrawOrca(Layout layout, float time, float sway)
     {
-        if (orca == null)
-        {
-            return;
-        }
-
-        int frame = Mathf.FloorToInt(time * OrcaFrameRate) % 2;
-        // Texture rows count from the bottom, so the sheet's top frame is the upper half.
-        var uv = new Rect(0f, frame == 0 ? 0.5f : 0f, 1f, 0.5f);
-        float bob = Mathf.Round(Mathf.Sin(time * 2f));
-        float y = layout.BannerTop - OrcaContentBottom + OrcaOverlap + bob;
-        GUI.color = new Color(1f, 1f, 1f, uiOpacity);
-        GUI.DrawTextureWithTexCoords(new Rect(sway - OrcaContentCentre, y, OrcaFrameSize, OrcaFrameSize), orca, uv);
+        TitleBanner.DrawOrca(sway, layout.BannerTop, time, uiOpacity);
     }
 
-    // The pause menu's parchment banner, blown up to a whole-number multiple for the title.
+    // The parchment scroll with the title (TitleBanner), blown up to the layout's whole-number multiple.
     private void DrawBanner(Layout layout, Matrix4x4 artMatrix, float sway)
     {
-        if (bannerStyle == null || bannerStyle.normal.background == null)
-        {
-            bannerStyle = InventoryPixelArt.NineSlice(InventoryPixelArt.BannerTexture, InventoryPixelArt.BannerBorder);
-        }
-
-        int scale = layout.TitleScale;
-        GUI.matrix = artMatrix * Matrix4x4.TRS(new Vector3(layout.BannerX + sway, layout.BannerTop, 0f), Quaternion.identity, new Vector3(scale, scale, 1f));
-        GUI.color = new Color(1f, 1f, 1f, uiOpacity);
-        bannerStyle.Draw(new Rect(0f, 0f, layout.BannerArtWidth, InventoryPixelArt.Banner.Length), false, false, false, false);
-        PixelFont.Draw(InventoryPixelArt.BannerBorder.left + 3, 4f, Title, Ink, InkShadow);
+        TitleBanner.DrawScroll(artMatrix, layout.BannerX + sway, layout.BannerTop, layout.TitleScale, uiOpacity);
     }
 
     // A gold rule with a gem at its centre, between the scroll and the button.
