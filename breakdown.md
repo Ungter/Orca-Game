@@ -32,6 +32,7 @@ Each section names the files involved, so you can jump straight to the code.
 - [26. End credits](#26-end-credits) - `EndCredits.cs`, `TitleBanner.cs`
 - [27. Controls: mouse + keys or keyboard only](#27-controls-mouse--keys-or-keyboard-only) - `ControlSettings.cs`, `CameraFollow.cs`, `ShellMinigame.cs`, `WorldHatStage.cs`, `DolphinWordPuzzle.cs`
 - [28. Menus and settings](#28-menus-and-settings) - `SettingsPanel.cs`, `TitleScreen.cs`, `PauseMenu.cs`
+- [29. The final game's music](#29-the-final-games-music) - `MouseTrapMusic.cs`, `Editor/MusicImport.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -1823,6 +1824,66 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   CONTROLS is two buttons, the chosen one studded and gold. W/S pick a row (gold title, ">"),
   A/D change it, Enter flips CONTROLS or presses BACK; the mouse drags sliders and clicks buttons.
   Everything applies and saves at once.
+
+---
+
+## 29. The final game's music
+
+**Files:** `Assets/MouseTrapMusic.cs` (`MouseTrapScore`, the cue sheet and the mixer; `MouseTrapMusic`,
+the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGame.wav` and
+`pt2MouseGame.wav` (48 kHz stereo), hooks in `Assets/LighthouseMouseTrap.cs`
+
+- **The cue sheet** (both clips 160 BPM, a beat every 0.375 s; found by beat tracking, bar-by-bar
+  similarity and spectrograms of the files):
+
+  | Clip | Time | What |
+  |---|---|---|
+  | pt1 | 0:00-0:29.04 | build-up, once, fading in over 3 s (first beat and bar line 0.114 s) |
+  | pt1 | 0:29.04-end (1:17.04) | loop: 48 s = 32 bars, so the beat and the 8-bar phrases run on; the end's riser leads back into the pickup and the hit at 0:30.11 |
+  | pt2 | about 0:08-0:11.514 | the turn from stage one: entered a whole number of beats before the drop (first beat 0.264 s) |
+  | pt2 | 0:11.514 | the drop (a bar line) |
+  | pt2 | 0:11.514-1:23.514 | loop: 72 s = 48 bars, drop to the final chord |
+  | pt2 | 1:22.014-1:23.514 | its last bar, the way into the ending |
+  | pt2 | 1:23.514-end | the final chord and its ring-out (the chord's attack is at 1:23.5, so the ending starts there, not at 1:24) |
+
+- **Game hooks:** pt1 fades in as the island splits (`Setup`). `TryStrike` asks the board
+  how his turn will end (`MouseTrapBoard.NextTurn`, no dice) for powers that give him a turn now.
+  Ending stage one calls `ToSea(dropIn)` on the click, dropIn = charge (0.9 s) + strike delay
+  (0.8 s) + his leap if he got away (1.1 s) + `StageTurnHold` (2 s). Shutting him in on the sea calls
+  `ToEnding(ChargeTime)`. `MouseTurn` and `BeginEnding` ask again as a fallback (each works once).
+  Stage one's `Caught`/`Escaped` hold lasts `StageTurnHold`, or with music until the drop is heard
+  (`SecondsToDrop` at or below 0; at most 6 s), so `BeginStageBreak`, where the view starts pulling
+  out over the sea, lands on the drop about 2 s after TRAPPED! (give or take half a beat).
+- **The turn into pt2:** on the next pt1 beat at least 0.25 s off, pt2 comes in N beats before its
+  drop, N the whole number of beats that best fills the rest of dropIn (8 for a trap, so it enters at
+  0:08.5, its big hit), so pt2's beats fall on pt1's and the drop lands on a beat. The two crossfade
+  at equal power over the 0.25 s before that beat.
+- **The ending:** on the next bar line (late enough for the chord to be at least `lead` off) pt2
+  crossfades at equal power, over the 0.25 s before it, into its last bar (1:22.014): the bar the
+  file itself leads into the chord with, so the chord comes as written, a bar later. When the loop
+  reaches the chord no later by itself (or is already in that bar) it just stops looping.
+- **Sample-exact playback:** Unity can't loop a clip between two points, and scheduled sources drift
+  from the game when it pauses, so the clips are copied out once (`GetData`, 16-bit, about 32 MB, and
+  Unity's own copy unloaded) and `MouseTrapScore.Render` mixes them in `OnAudioFilterRead` on an
+  AudioSource that plays a silent carrier clip. Up to three voices (linear interpolation for the
+  output rate). Each fade has a curve: straight for a loop (a copy of the voice one loop earlier
+  starts 20 ms before the end; two copies of the same music sum to one), equal power between
+  different music (loudness holds), smoothstep out of silence (the 3 s fade-in). A fade cut short by
+  another starts from the gain it had (`Fade` converts it to the new curve), so nothing jumps.
+- **Clock:** the audio thread publishes samples played, the drop's sample and a Stopwatch stamp
+  once a block; `SecondsToDrop` adds the DSP buffer latency (`GetDSPBufferSize`) and the time since
+  the block (at most one block), and is NaN when it can't say. Paused (`AudioListener.pause`, the
+  pause menu) it renders silence and stands still. No blocks for 0.5 s (no audio device) means NaN,
+  so the game falls back to its own timing.
+- **Import** (`MusicImport`, files under `Assets/Resources/Music/`): Decompress On Load (else
+  `GetData` can't read it), Vorbis 0.8 (decodes in step with the WAVs, checked to the sample), preserve
+  sample rate (the times are in the clips' samples), no preload, load in background:
+  `MouseTrapMusic` starts loading when the game begins and copies the clips out during the black fade.
+- **Tests:** `MouseTrapMusicTests` plays the score on 1 kHz stand-in clips (fade-in, loops, the turn's
+  beat and entry, drop time, ending by way of the last bar, flow-through, pause, click-free fades)
+  and checks the imported clips; `MouseTrapWorldTests` checks the cues, dropIn and the hold with a
+  stand-in `IMouseTrapMusic`. The game only makes its own music in play mode, so edit-mode tests run
+  silent on its own timing.
 
 ---
 

@@ -405,6 +405,21 @@ public sealed class MouseTrapBoard
         return planned[0];
     }
 
+    // How his next turn would end as the board stands: Trapped with no open shore left to reach,
+    // Escaped from an exit, else Playing (he steps or waits, or he is stuck and loses the turn, or
+    // the game is already over). Only a gust's second step can still end it otherwise. Changes
+    // nothing and rolls no dice.
+    public Outcome NextTurn()
+    {
+        if (State != Outcome.Playing || stuck) return Outcome.Playing;
+        switch (PlanStep(sunk, planned))
+        {
+            case Plan.Trap: return Outcome.Trapped;
+            case Plan.Escape: return Outcome.Escaped;
+            default: return Outcome.Playing;
+        }
+    }
+
     // A strike worth making: when CanTrapWithin finds a sure run, its first strike (true).
     // Otherwise (false) the likeliest open hex within reach of him: the one that puts the nearest
     // exit furthest from him, then leaves him the fewest equally short first steps, then is nearest

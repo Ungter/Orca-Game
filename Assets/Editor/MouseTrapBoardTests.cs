@@ -81,6 +81,38 @@ public class MouseTrapBoardTests
     }
 
     [Test]
+    public void NextTurnTellsHowHisTurnWouldEndWithoutTakingIt()
+    {
+        var middle = new Hex(0, 0);
+        var board = new MouseTrapBoard(Disk(4), null, 6) { BlunderChance = 0.0 };
+        board.PlaceMouse(middle);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, board.NextTurn(), "Room to run.");
+        for (int d = 0; d < 5; d++) Assert.IsTrue(board.Strike(middle.Neighbour(d)));
+        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, board.NextTurn(), "One way out left.");
+        Assert.IsTrue(board.Strike(middle.Neighbour(5)));
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.NextTurn());
+        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, board.State, "Nothing is changed by asking.");
+        Assert.AreEqual(0, board.Turn);
+        Assert.AreEqual(MouseTrapBoard.StepKind.Trapped, board.MouseTurn().Kind, "And so it goes.");
+
+        var shore = new MouseTrapBoard(Disk(4), null, 6);
+        shore.PlaceMouse(new Hex(4, 0));
+        Assert.AreEqual(MouseTrapBoard.Outcome.Escaped, shore.NextTurn(), "From the shore he would get away.");
+        Assert.AreEqual(MouseTrapBoard.StepKind.Escaped, shore.MouseTurn().Kind);
+
+        // Stuck in the potion, his next turn is lost even when he is already shut in.
+        var sticky = new MouseTrapBoard(Disk(4), null, 6) { BlunderChance = 0.0 };
+        sticky.PlaceMouse(middle);
+        Assert.IsTrue(sticky.Splash(middle));
+        Assert.AreEqual(MouseTrapBoard.StepKind.Moved, sticky.MouseTurn().Kind);
+        Assert.IsTrue(sticky.IsStuck);
+        for (int d = 0; d < 6; d++) sticky.Strike(sticky.Mouse.Neighbour(d));
+        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, sticky.NextTurn());
+        Assert.AreEqual(MouseTrapBoard.StepKind.Stuck, sticky.MouseTurn().Kind);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, sticky.NextTurn());
+    }
+
+    [Test]
     public void OnlyOpenHexesOtherThanHisCanBeStruck()
     {
         var wall = new Hex(1, 0);

@@ -54,6 +54,11 @@ using UnityEngine.SceneManagement;
 // spyglass in the top-right corner keeps him in close-up (MouseTrapSpyglass), and when anything
 // blocks the view of him, a cone of view opens to him (MouseTrapSightline). The board sits in the
 // middle of the picture; the controls are written up top while the player plays.
+//
+// The music (MouseTrapMusic, Music) follows the game: pt1 fades in as the island splits; the click
+// that ends stage one turns it to pt2 on the next beat, entered late enough that its drop comes
+// StageTurnHold after he is shut in, and the view pulls out over the sea on the drop; the click that
+// shuts him in on the sea crossfades it into the bar its final chord follows in, on the next bar line.
 [DefaultExecutionOrder(-40)]
 public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 {
@@ -102,10 +107,15 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // Locked in, the spirits charge this long before the lightning strikes; then the hex shakes
     // and drops for StrikeDelay before the villain moves.
     public const float ChargeTime = 0.9f;
-    private const float StrikeDelay = 0.8f;
+    public const float StrikeDelay = 0.8f;
     private const float HopTime = 0.55f;
-    private const float EscapeHopTime = 1.1f;
+    public const float EscapeHopTime = 1.1f;
     private const float ResultHoldTime = 2.6f;
+    // From stage one's end (he is shut in, or lands on the water) to the view pulling out over the sea.
+    // With music, pt2's drop marks the moment instead (Music.ToSea is asked for it this far ahead), and
+    // the wait for it never runs past MaxDropWait.
+    public const float StageTurnHold = 2f;
+    private const float MaxDropWait = 6f;
     // The lost screen: how dark it goes, how fast, and how soon TRY AGAIN can be pressed.
     private const float LostDim = 0.7f;
     private const float LostFadeTime = 0.8f;
@@ -289,6 +299,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // where it is heading.
     public float ZoomLevel => zoom;
     public float ZoomTarget => zoomTarget;
+    // The music (MouseTrapMusic), made when the game begins in play mode unless one is given
+    // (tests), and let go when it is left.
+    public IMouseTrapMusic Music { get; set; }
 
     private DolphinWordPuzzle anagram;
     private Transform visitor;
@@ -369,6 +382,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private bool leap;
     private Quaternion mouseTurn = Quaternion.identity;
     private Vector3 rollAxis;
+    // How long the result of a turn that shut him in is held (on the island, until pt2's drop).
+    private float resultHold = ResultHoldTime;
     // The line of hexes the aim keeps to while one axis is held: up/down zigzag along a column,
     // left/right along a row, in world space so the camera turning after the aim doesn't bend it.
     private bool hasLine;
@@ -548,6 +563,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         CaughtOnIsland = false;
         islandPutAway = false;
         RefillPowers();
+        if (Music == null && Application.isPlaying) Music = MouseTrapMusic.Create(gameObject.scene);
         return true;
     }
 
@@ -612,6 +628,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 if (fade >= 1f)
                 {
                     if (!Setup()) { Abort(); return; }
+                    Music?.Play();
                     Island.BeginSplit();
                     Enter(Phase.Splitting);
                 }
@@ -645,18 +662,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 }
                 break;
             case Phase.Caught:
-                if (phaseTime >= ResultHoldTime)
-                {
-                    if (CurrentStage == Stage.Island && SeaBoard != null) BeginStageBreak(true);
-                    else BeginEnding();
-                }
+                if (StageOneEnding) { if (!HoldingStageOne(0f)) BeginStageBreak(true); }
+                else if (phaseTime >= ResultHoldTime) BeginEnding();
                 break;
             case Phase.Escaped:
-                if (phaseTime >= HopDuration + ResultHoldTime)
-                {
-                    if (CurrentStage == Stage.Island && SeaBoard != null) BeginStageBreak(false);
-                    else BeginLost();
-                }
+                if (StageOneEnding) { if (!HoldingStageOne(HopDuration)) BeginStageBreak(false); }
+                else if (phaseTime >= HopDuration + ResultHoldTime) BeginLost();
                 break;
             case Phase.StageBreak:
                 TickStageBreak();
@@ -867,6 +878,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 if (!sea) Board.Guard(Aim, PatrolTurns);
                 break;
         }
+        CueMusic(power);
         if (power >= 0) uses[power]--;
         casting = power;
         Selected = -1;
@@ -875,6 +887,34 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         impactTime = 0f;
         Enter(Phase.Striking);
         return true;
+    }
+
+    // A strike that ends a stage cues the music on the click itself: stage one's (shut in, or let
+    // get away) sends it on to pt2, whose drop then meets the view pulling out over the sea; the
+    // sea's trap brings the final chord in with the lightning. Only powers that give him his turn
+    // now can end it (the antelope's die on the sea, rolled later, is left to MouseTurn).
+    private void CueMusic(int power)
+    {
+        if (Music == null) return;
+        bool sea = CurrentStage == Stage.Sea;
+        bool turn = power == -1 ? FreeWalls <= 1 : power == IguanaSpirit || (power == PantherSpirit && sea) || (power == OrcaSpirit && !sea);
+        if (!turn) return;
+        MouseTrapBoard.Outcome next = Board.NextTurn();
+        if (!sea && SeaBoard != null && next != MouseTrapBoard.Outcome.Playing)
+            Music.ToSea(ChargeTime + StrikeDelay + (next == MouseTrapBoard.Outcome.Escaped ? EscapeHopTime : 0f) + StageTurnHold);
+        else if (next == MouseTrapBoard.Outcome.Trapped) Music.ToEnding(ChargeTime);
+    }
+
+    // Stage one is ending and stage two follows (otherwise the old single-stage ending is kept).
+    private bool StageOneEnding => CurrentStage == Stage.Island && SeaBoard != null;
+
+    // Stage one's result holds StageTurnHold (after his leap, when he got away); with the music on its
+    // way to pt2's drop, until the drop is heard instead.
+    private bool HoldingStageOne(float after)
+    {
+        float toDrop = Music != null ? Music.SecondsToDrop : float.NaN;
+        if (float.IsNaN(toDrop)) return phaseTime < after + StageTurnHold;
+        return toDrop > 0f && phaseTime < after + MaxDropWait;
     }
 
     // Whether the power (-1: the light) can go at the hex now: the light and the bolt (or reef) on
@@ -1026,6 +1066,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 AfterHop();
                 escaped = true;
                 message = EscapedText;
+                if (StageOneEnding) Music?.ToSea(HopDuration + StageTurnHold);
                 Enter(Phase.Escaped);
                 break;
             case MouseTrapBoard.StepKind.Stuck:
@@ -1037,7 +1078,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             default:
                 message = CaughtText;
+                if (StageOneEnding) Music?.ToSea(StageTurnHold);
+                else Music?.ToEnding(0f);
                 Enter(Phase.Caught);
+                float toDrop = Music != null ? Music.SecondsToDrop : float.NaN;
+                resultHold = !StageOneEnding ? ResultHoldTime : float.IsNaN(toDrop) ? StageTurnHold : Mathf.Clamp(toDrop, 0.5f, MaxDropWait);
                 break;
         }
     }
@@ -1116,6 +1161,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // Caught: the slow fade to the winning line, then the credits.
     private void BeginEnding()
     {
+        Music?.ToEnding(0f);
         Ending = WinText;
         message = null;
         textFade = 0f;
@@ -1591,6 +1637,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     {
         if (active != this) return;
         if (CurrentPhase == Phase.Credits) EndCredits.Cancel();
+        Music?.Dispose();
+        Music = null;
         lightning?.Dispose();
         lightning = null;
         walls?.Dispose();
@@ -1769,7 +1817,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             case Phase.Caught:
             {
                 // Shut in: he shakes.
-                float shake = Mathf.Clamp01(1f - phaseTime / ResultHoldTime) * 0.35f;
+                float shake = Mathf.Clamp01(1f - phaseTime / resultHold) * 0.35f;
                 position += new Vector3(Mathf.Sin(phaseTime * 61f), 0f, Mathf.Sin(phaseTime * 47f)) * shake;
                 break;
             }

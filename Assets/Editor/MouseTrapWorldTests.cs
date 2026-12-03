@@ -1111,4 +1111,111 @@ public class MouseTrapWorldTests
         Assert.AreEqual(playerAt, player.transform.position);
         foreach (var pair in drawn) Assert.AreEqual(pair.Value, pair.Key.enabled, pair.Key.name + " is drawn as before.");
     }
+
+    // Stands in for MouseTrapMusic: notes what it is asked and says the drop is coming while told to
+    // (and has been heard otherwise).
+    private sealed class FakeMusic : IMouseTrapMusic
+    {
+        public readonly List<string> Calls = new List<string>();
+        public bool DropComing;
+        public float DropIn = -1f, Lead = -1f;
+        public void Play() => Calls.Add("Play");
+        public void ToSea(float dropIn)
+        {
+            Calls.Add("ToSea");
+            if (DropIn < 0f) DropIn = dropIn;
+        }
+        public void ToEnding(float lead)
+        {
+            Calls.Add("ToEnding");
+            Lead = lead;
+        }
+        public float SecondsToDrop => DropComing ? 1f : -0.01f;
+        public void Dispose() => Calls.Add("Dispose");
+    }
+
+    [Test]
+    public void WithoutMusicStageOneTurnsToTheSeaStageTurnHoldAfterHeIsShutIn()
+    {
+        Play();
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        for (float t = 0.05f; t < LighthouseMouseTrap.StageTurnHold - 0.1f; t += 0.05f) trap.Tick(0.05f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Caught, trap.CurrentPhase);
+        for (int i = 0; i < 4; i++) trap.Tick(0.05f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.StageBreak, trap.CurrentPhase);
+    }
+
+    [Test]
+    public void OutsidePlayModeTheGameMakesNoMusicOfItsOwn()
+    {
+        Play();
+        Assert.IsNull(trap.Music);
+    }
+
+    [Test]
+    public void TheClickThatShutsHimInOnTheIslandTurnsToPt2AndTheViewWaitsForItsDrop()
+    {
+        var music = new FakeMusic();
+        trap.Music = music;
+        Play();
+        CollectionAssert.AreEqual(new[] { "Play" }, music.Calls, "pt1 from the moment the island splits.");
+        AimToShutHimIn();
+        music.DropComing = true;
+        Assert.IsTrue(trap.TryStrike());
+        CollectionAssert.Contains(music.Calls, "ToSea", "On the click, before the lightning.");
+        Assert.AreEqual(LighthouseMouseTrap.ChargeTime + LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.StageTurnHold, music.DropIn, 1e-4f,
+            "The drop asked for StageTurnHold after he is shut in.");
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Caught, trap.CurrentPhase, "Held while pt2 builds to its drop.");
+        music.DropComing = false;
+        trap.Tick(0.1f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.StageBreak, trap.CurrentPhase, "The view pulls out over the sea on the drop.");
+        CollectionAssert.DoesNotContain(music.Calls, "ToEnding");
+    }
+
+    [Test]
+    public void LettingHimGetAwayFromTheIslandAlsoTurnsToPt2OnTheClick()
+    {
+        var music = new FakeMusic();
+        trap.Music = music;
+        Play();
+        trap.Board.PlaceMouse(OpenShore());
+        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
+        Assert.IsTrue(trap.TryStrike());
+        CollectionAssert.Contains(music.Calls, "ToSea");
+        Assert.AreEqual(LighthouseMouseTrap.ChargeTime + LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.EscapeHopTime + LighthouseMouseTrap.StageTurnHold,
+            music.DropIn, 1e-4f, "After his leap onto the water.");
+    }
+
+    [Test]
+    public void AStrikeThatDoesNotEndTheStageLeavesTheMusicAlone()
+    {
+        var music = new FakeMusic();
+        trap.Music = music;
+        Play();
+        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilAiming();
+        CollectionAssert.AreEqual(new[] { "Play" }, music.Calls);
+    }
+
+    [Test]
+    public void TheClickThatShutsHimInOnTheSeaBringsTheFinalChordWithTheLightning()
+    {
+        var music = new FakeMusic();
+        trap.Music = music;
+        Play();
+        ToSea(true);
+        music.Calls.Clear();
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        CollectionAssert.AreEqual(new[] { "ToEnding" }, music.Calls, "On the click.");
+        Assert.AreEqual(LighthouseMouseTrap.ChargeTime, music.Lead, "Timed for the lightning.");
+        trap.Abort();
+        CollectionAssert.Contains(music.Calls, "Dispose", "Let go with the game.");
+        Assert.IsNull(trap.Music);
+    }
 }
