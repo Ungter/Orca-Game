@@ -8,8 +8,10 @@ using Object = UnityEngine.Object;
 // The visible marks of the four guardian spirits' powers on one stage's field (LighthouseMouseTrap
 // makes one of these for the island and one for the sea):
 //
-// - The iguana's potion: green puddles and slicks on hexes (SetSticky), and the potion itself,
-//   thrown in an arc to its hex where it splashes in a ring (Throw).
+// - The iguana's potion: puddles and slicks of opaque toxic-green goo on hexes, a dark green rim
+//   round each and bubbles rising and popping in it (SetSticky), so they never read as the walls
+//   of light (glowing blue, standing up); and the potion itself, thrown in an arc to its hex where
+//   it splashes in a ring (Throw).
 // - The orca's patrol: teal floors with a dark fin circling each hex's middle (SetGuarded), and the
 //   breach, a dark orca leaping out of the water in a ring of foam (Breach).
 // - The panther's reef: a rough dark rock rising out of the water on a hex, a blue glowing rim
@@ -17,6 +19,9 @@ using Object = UnityEngine.Object;
 // - The antelope's foresight: a pulsing gold floor on the hex to strike and a gold arrow along
 //   the villain's next step (ShowForesight).
 // - A faint tinted preview of what the chosen power would cover at the aim (SetPreview).
+// - In the third stage's fog: his orb's glimmers, pulsing violet floors on the hexes it glowed at,
+//   the newest brightest (ShowGlimmers), and the flares fired into it, glowing balls hanging over
+//   their hexes (AddFlare); both drawn over the fog so they read through it.
 //
 // Everything is laid over the field in world space (IHexField.LitHeight) under one object in the
 // game's scene, large and bright enough to read from the eagle's view several hundred metres up.
@@ -30,6 +35,16 @@ public sealed class MouseTrapMarks : IDisposable
     public static readonly Color IguanaGreen = new Color(0.45f, 1f, 0.35f);
     public static readonly Color OrcaTeal = new Color(0.3f, 0.95f, 0.9f);
     public static readonly Color AntelopeGold = new Color(1f, 0.8f, 0.3f);
+    // The potion's goo (blended, not added light) and its bubbles.
+    public static readonly Color PoisonGreen = new Color(0.36f, 0.86f, 0.12f);
+    public static readonly Color BubbleGreen = new Color(0.75f, 1f, 0.45f);
+    // His orb's violet, for where he was last seen.
+    public static readonly Color OrbViolet = new Color(0.78f, 0.35f, 1f);
+    // Bubbles in each sticky hex, how long one takes to rise and pop, and how big it gets (a share of
+    // the hex's radius).
+    public const int BubblesPerHex = 3;
+    private const float BubbleTime = 1.3f;
+    private const float BubbleSize = 0.2f;
 
     public const float FadeInTime = 0.4f;
     public const float ReefRiseTime = 0.5f;
@@ -51,6 +66,9 @@ public sealed class MouseTrapMarks : IDisposable
     private static readonly float[] Strong = { 0.5f, 0.5f, 0.5f, 0.55f, 0.7f, 1f, 1f };
     private static readonly float[] Faint = { 0.1f, 0.1f, 0.1f, 0.14f, 0.25f, 0.5f, 0.6f };
     private static readonly float[] Rim = { 0.1f, 0.1f, 0.1f, 0.15f, 0.4f, 0.9f, 1f };
+    // The goo: nearly solid across, its rim fully so and dark.
+    private static readonly float[] Goo = { 0.72f, 0.72f, 0.74f, 0.8f, 0.9f, 1f, 1f };
+    private static readonly float[] GooShade = { 1f, 1f, 1f, 1f, 0.85f, 0.32f, 0.25f };
     private static readonly Color RockColour = new Color(0.24f, 0.22f, 0.21f);
 
     // One laid floor (or flat shape): its object, its mesh when it owns one, and how it is lit.
@@ -97,6 +115,14 @@ public sealed class MouseTrapMarks : IDisposable
         public float Life, Age, FromRadius, ToRadius;
     }
 
+    // A bubble in a sticky hex: where it rises in the hex, and when.
+    private sealed class Bubble
+    {
+        public Mark Mark;
+        public Vector2 Offset;
+        public float Phase;
+    }
+
     private sealed class Jump
     {
         public GameObject Owner;
@@ -109,9 +135,13 @@ public sealed class MouseTrapMarks : IDisposable
     private readonly Camera view;
     private readonly Transform root;
     private readonly Material glow;
+    private readonly Material goo;
+    // Added light like glow, drawn after the fog (MouseTrapFog.DrawOrder).
+    private readonly Material overFog;
     private readonly Material rock;
     private readonly Material dark;
     private readonly Dictionary<Hex, Mark> sticky = new Dictionary<Hex, Mark>();
+    private readonly Dictionary<Hex, Bubble[]> bubbles = new Dictionary<Hex, Bubble[]>();
     private readonly Dictionary<Hex, Mark> guarded = new Dictionary<Hex, Mark>();
     private readonly Dictionary<Hex, Mark> preview = new Dictionary<Hex, Mark>();
     private readonly Dictionary<Hex, Fin> fins = new Dictionary<Hex, Fin>();
@@ -120,15 +150,26 @@ public sealed class MouseTrapMarks : IDisposable
     private readonly List<Ring> rings = new List<Ring>();
     private readonly List<Jump> breaches = new List<Jump>();
     private Mark foresightStrike, foresightArrow;
+    private readonly List<Mark> glimmerMarks = new List<Mark>();
+    private readonly Dictionary<Hex, Mark> flareMarks = new Dictionary<Hex, Mark>();
     private Mesh blobMesh, ringMesh;
     private float clock;
 
     public Transform Root => root;
     public int StickyCount => sticky.Count;
+    public int BubbleCount => bubbles.Count * BubblesPerHex;
+    // The material the potion's goo is drawn with (blended), for tests.
+    public Material GooMaterial => goo;
     public int GuardedCount => guarded.Count;
     public int ReefCount => reefs.Count;
     public int PreviewCount => preview.Count;
     public bool ForesightShowing => foresightStrike != null || foresightArrow != null;
+    public int GlimmerCount => glimmerMarks.Count;
+    public int FlareCount => flareMarks.Count;
+    // A flare's glow: this share of a hex's radius across, hanging this high over its hex.
+    private const float FlareSize = 0.5f;
+    private const float FlareHeight = 6f;
+    public static readonly Color FlareGold = new Color(1f, 0.85f, 0.5f);
     // Potions in the air, and the splashes and foam rings still spreading; breaching orcas.
     public int InFlight => flights.Count;
     public int Splashing => rings.Count;
@@ -146,6 +187,10 @@ public sealed class MouseTrapMarks : IDisposable
             glow = new Material(glowTemplate) { name = "Spirit marks" };
             glow.SetFloat("_SrcBlend", (float)BlendMode.One);
             glow.SetFloat("_DstBlend", (float)BlendMode.One);
+            goo = new Material(glowTemplate) { name = "Potion goo" };
+            goo.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            goo.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            overFog = new Material(glow) { name = "Marks over the fog", renderQueue = MouseTrapFog.DrawOrder + 10 };
         }
         Shader lit = Shader.Find("Universal Render Pipeline/Lit");
         if (lit != null)
@@ -167,8 +212,55 @@ public sealed class MouseTrapMarks : IDisposable
 
     // ---- The potion ----------------------------------------------------------------------------
 
-    // The hexes with puddles and slicks (green floors); new ones fade in, removed ones vanish.
-    public void SetSticky(IEnumerable<Hex> hexes) => Replace(sticky, hexes, "Sticky floor ", Puddle, IguanaGreen, 1.5f, true);
+    // The hexes with puddles and slicks (green goo, bubbling); new ones fade in, removed ones vanish.
+    public void SetSticky(IEnumerable<Hex> hexes)
+    {
+        Replace(sticky, hexes, "Sticky floor ", Goo, PoisonGreen, 1f, true, GooShade, goo);
+        var gone = new List<Hex>();
+        foreach (Hex hex in bubbles.Keys) if (!sticky.ContainsKey(hex)) gone.Add(hex);
+        foreach (Hex hex in gone)
+        {
+            foreach (Bubble bubble in bubbles[hex]) Release(bubble.Mark);
+            bubbles.Remove(hex);
+        }
+        if (glow == null) return;
+        foreach (Hex hex in sticky.Keys)
+        {
+            if (bubbles.ContainsKey(hex)) continue;
+            var set = new Bubble[BubblesPerHex];
+            float phase = PhaseOf(hex);
+            for (int i = 0; i < set.Length; i++)
+            {
+                float angle = phase + i * Mathf.PI * 2f / BubblesPerHex;
+                float reach = field.Grid.Radius * (0.25f + 0.25f * Mathf.Repeat(phase * 3.7f + i * 0.37f, 1f));
+                set[i] = new Bubble
+                {
+                    Mark = Lay("Bubble " + hex + " " + i, RingMesh(), false, BubbleGreen, 2f),
+                    Offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * reach,
+                    Phase = Mathf.Repeat(phase / (Mathf.PI * 2f) + i / (float)BubblesPerHex, 1f),
+                };
+            }
+            bubbles[hex] = set;
+            PlaceBubbles(hex);
+        }
+    }
+
+    // A sticky hex's bubbles: each swells and pops in turn, faded in with its goo.
+    private void PlaceBubbles(Hex hex)
+    {
+        if (!bubbles.TryGetValue(hex, out Bubble[] set) || !sticky.TryGetValue(hex, out Mark floor)) return;
+        Vector2 middle = field.Grid.Centre(hex);
+        float shown = Mathf.Clamp01(floor.Age / FadeInTime);
+        foreach (Bubble bubble in set)
+        {
+            if (bubble.Mark.Owner == null) continue;
+            float t = Mathf.Repeat(clock / BubbleTime + bubble.Phase, 1f);
+            Vector2 at = middle + bubble.Offset;
+            bubble.Mark.Owner.transform.position = new Vector3(at.x, field.LitHeight(at.x, at.y) + FloorLift + 0.15f, at.y);
+            bubble.Mark.Owner.transform.localScale = Vector3.one * (field.Grid.Radius * BubbleSize * Mathf.Lerp(0.25f, 1f, t));
+            Paint(bubble.Mark, shown * Mathf.Sin(t * Mathf.PI));
+        }
+    }
 
     // Throws the potion from a point to the hex's top over time seconds, then it splashes.
     public float Throw(Vector3 from, Hex to, float time)
@@ -355,13 +447,48 @@ public sealed class MouseTrapMarks : IDisposable
         Release(foresightArrow);
         foresightStrike = foresightArrow = null;
         if (strike.HasValue) foresightStrike = LayFloor("Foresight floor", strike.Value, Strong, AntelopeGold, 1.8f);
-        if (from.HasValue && to.HasValue) foresightArrow = LayArrow(from.Value, to.Value);
+        if (from.HasValue && to.HasValue) foresightArrow = LayArrow(from.Value, to.Value, "Foresight arrow", AntelopeGold, null);
+    }
+
+    // His orb's glimmers through the fog, oldest first: a violet floor on each, the older ones dimmer;
+    // the set is replaced.
+    public void ShowGlimmers(IReadOnlyList<Hex> hexes)
+    {
+        foreach (Mark mark in glimmerMarks) Release(mark);
+        glimmerMarks.Clear();
+        if (hexes == null) return;
+        for (int i = 0; i < hexes.Count; i++)
+        {
+            float strength = (i + 1f) / hexes.Count;
+            Mark mark = LayFloor("Glimmer " + i + " " + hexes[i], hexes[i], Strong, OrbViolet, 0.6f + 1.2f * strength, null, overFog);
+            glimmerMarks.Add(mark);
+        }
+    }
+
+    // A flare over a hex (once): a glowing ball hanging over it, facing the view, flickering.
+    public void AddFlare(Hex hex)
+    {
+        if (flareMarks.ContainsKey(hex)) return;
+        Mark mark = glow == null ? new Mark() : Lay("Flare " + hex, Blob(), false, FlareGold, 2.4f);
+        if (mark.Renderer != null) mark.Renderer.sharedMaterial = overFog;
+        mark.Phase = PhaseOf(hex);
+        flareMarks[hex] = mark;
+        PlaceFlare(hex, mark);
+    }
+
+    private void PlaceFlare(Hex hex, Mark mark)
+    {
+        if (mark.Owner == null) return;
+        Vector3 top = field.Top(hex) + Vector3.up * (FlareHeight + 0.5f * Mathf.Sin(clock * 1.7f + mark.Phase));
+        mark.Owner.transform.SetPositionAndRotation(top, view != null ? view.transform.rotation : Quaternion.identity);
+        mark.Owner.transform.localScale = Vector3.one * (field.Grid.Radius * FlareSize);
+        Paint(mark, 0.8f + 0.2f * Mathf.Sin(clock * 11f + mark.Phase * 3f));
     }
 
     // A flat chevron on the field from one hex's middle towards the other's: a shaft and a broad head.
-    private Mark LayArrow(Hex from, Hex to)
+    private Mark LayArrow(Hex from, Hex to, string name, Color colour, Material material)
     {
-        var mark = new Mark { Colour = AntelopeGold, Intensity = 1.8f };
+        var mark = new Mark { Colour = colour, Intensity = 1.8f };
         if (glow == null) return mark;
         Vector2 a = field.Grid.Centre(from), d = field.Grid.Centre(to) - a;
         float length = d.magnitude, size = field.Grid.Radius;
@@ -372,7 +499,7 @@ public sealed class MouseTrapMarks : IDisposable
             Vector2 q = a + u * along + p * across;
             return new Vector3(q.x, field.LitHeight(q.x, q.y) + 0.5f, q.y);
         }
-        var mesh = new Mesh { name = "Foresight arrow" };
+        var mesh = new Mesh { name = name };
         mesh.SetVertices(new[]
         {
             At(0.12f * length, -0.14f * size), At(0.12f * length, 0.14f * size), At(0.58f * length, 0.14f * size), At(0.58f * length, -0.14f * size),
@@ -381,7 +508,7 @@ public sealed class MouseTrapMarks : IDisposable
         mesh.SetColors(new List<Color>(new[] { Color.white, Color.white, Color.white, Color.white, Color.white, Color.white, Color.white }));
         mesh.SetTriangles(new[] { 0, 1, 2, 0, 2, 3, 4, 5, 6, 0, 2, 1, 0, 3, 2, 4, 6, 5 }, 0);
         mesh.RecalculateBounds();
-        Attach(mark, "Foresight arrow", mesh, true);
+        Attach(mark, name, mesh, true, material);
         return mark;
     }
 
@@ -403,11 +530,15 @@ public sealed class MouseTrapMarks : IDisposable
         deltaTime = Mathf.Max(0f, deltaTime);
         clock += deltaTime;
         foreach (Mark mark in sticky.Values) Pulse(mark, deltaTime);
+        foreach (Hex hex in bubbles.Keys) PlaceBubbles(hex);
         foreach (Mark mark in guarded.Values) Pulse(mark, deltaTime);
         foreach (KeyValuePair<Hex, Fin> fin in fins) PlaceFin(fin.Key, fin.Value);
         float strong = 0.65f + 0.35f * Mathf.Sin(clock * 9f);
         if (foresightStrike != null) Paint(foresightStrike, strong);
         if (foresightArrow != null) Paint(foresightArrow, 0.75f + 0.25f * Mathf.Sin(clock * 9f + 1f));
+        for (int i = 0; i < glimmerMarks.Count; i++)
+            Paint(glimmerMarks[i], ((i + 1f) / glimmerMarks.Count) * (0.6f + 0.4f * Mathf.Sin(clock * 4f + i)));
+        foreach (KeyValuePair<Hex, Mark> flare in flareMarks) PlaceFlare(flare.Key, flare.Value);
         foreach (Reef reef in reefs.Values)
         {
             reef.Age += deltaTime;
@@ -469,7 +600,8 @@ public sealed class MouseTrapMarks : IDisposable
     // ---- Building ------------------------------------------------------------------------------
 
     // Makes the set of floors match the hexes: new ones laid, others kept, removed ones thrown away.
-    private void Replace(Dictionary<Hex, Mark> marks, IEnumerable<Hex> hexes, string name, float[] shape, Color colour, float intensity, bool fadeIn)
+    private void Replace(Dictionary<Hex, Mark> marks, IEnumerable<Hex> hexes, string name, float[] shape, Color colour, float intensity, bool fadeIn,
+        float[] shades = null, Material material = null)
     {
         var wanted = new HashSet<Hex>(hexes ?? new Hex[0]);
         var gone = new List<Hex>();
@@ -482,15 +614,16 @@ public sealed class MouseTrapMarks : IDisposable
         foreach (Hex hex in wanted)
         {
             if (marks.ContainsKey(hex)) continue;
-            Mark mark = LayFloor(name + hex, hex, shape, colour, intensity);
+            Mark mark = LayFloor(name + hex, hex, shape, colour, intensity, shades, material);
             if (!fadeIn) mark.Age = FadeInTime;
             Paint(mark, fadeIn ? 0f : 1f);
             marks[hex] = mark;
         }
     }
 
-    // The hex's floor laid over its ground, lit as the shape says from the middle out to the rim.
-    private Mark LayFloor(string name, Hex hex, float[] shape, Color colour, float intensity)
+    // The hex's floor laid over its ground, lit as the shape says from the middle out to the rim (and
+    // shaded darker where shades says so), in the added glow unless given another material.
+    private Mark LayFloor(string name, Hex hex, float[] shape, Color colour, float intensity, float[] shades = null, Material material = null)
     {
         var mark = new Mark { Colour = colour, Intensity = intensity, Phase = PhaseOf(hex) };
         if (glow == null) return mark;
@@ -508,7 +641,8 @@ public sealed class MouseTrapMarks : IDisposable
                 {
                     Vector2 p = middle + (ring == 0 ? Vector2.zero : Vector2.Lerp(a, b, along / (float)ring) * (Rings[ring] * 0.95f));
                     positions.Add(new Vector3(p.x, field.LitHeight(p.x, p.y) + FloorLift, p.y));
-                    colours.Add(new Color(1f, 1f, 1f, shape[ring]));
+                    float shade = shades != null ? shades[ring] : 1f;
+                    colours.Add(new Color(shade, shade, shade, shape[ring]));
                 }
             for (int ring = 0; ring < steps; ring++)
             {
@@ -525,7 +659,7 @@ public sealed class MouseTrapMarks : IDisposable
         mesh.SetColors(colours);
         mesh.SetTriangles(triangles, 0);
         mesh.RecalculateBounds();
-        Attach(mark, name, mesh, true);
+        Attach(mark, name, mesh, true, material);
         return mark;
     }
 
@@ -537,10 +671,10 @@ public sealed class MouseTrapMarks : IDisposable
         return mark;
     }
 
-    private void Attach(Mark mark, string name, Mesh mesh, bool owned)
+    private void Attach(Mark mark, string name, Mesh mesh, bool owned, Material material = null)
     {
         mark.Mesh = owned ? mesh : null;
-        mark.Owner = Make(name, mesh, glow, false);
+        mark.Owner = Make(name, mesh, material != null ? material : glow, false);
         mark.Renderer = mark.Owner.GetComponent<MeshRenderer>();
         Paint(mark, 1f);
     }
@@ -639,6 +773,9 @@ public sealed class MouseTrapMarks : IDisposable
     public void Clear()
     {
         foreach (Mark mark in sticky.Values) Release(mark);
+        foreach (Bubble[] set in bubbles.Values)
+            foreach (Bubble bubble in set) Release(bubble.Mark);
+        bubbles.Clear();
         foreach (Mark mark in guarded.Values) Release(mark);
         foreach (Mark mark in preview.Values) Release(mark);
         sticky.Clear();
@@ -660,6 +797,10 @@ public sealed class MouseTrapMarks : IDisposable
         Release(foresightStrike);
         Release(foresightArrow);
         foresightStrike = foresightArrow = null;
+        foreach (Mark mark in glimmerMarks) Release(mark);
+        glimmerMarks.Clear();
+        foreach (Mark mark in flareMarks.Values) Release(mark);
+        flareMarks.Clear();
         foreach (Flight flight in flights) Release(flight.Blob);
         flights.Clear();
         foreach (Ring ring in rings) Release(ring.Mark);
@@ -675,7 +816,7 @@ public sealed class MouseTrapMarks : IDisposable
     public void Dispose()
     {
         Clear();
-        foreach (Object o in new Object[] { blobMesh, ringMesh, glow, rock, dark }) Release(o);
+        foreach (Object o in new Object[] { blobMesh, ringMesh, glow, goo, overFog, rock, dark }) Release(o);
         blobMesh = ringMesh = null;
         if (root != null) Release(root.gameObject);
     }

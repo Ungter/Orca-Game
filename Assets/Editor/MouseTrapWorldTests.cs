@@ -140,6 +140,304 @@ public class MouseTrapWorldTests
     // Ticks until the power has landed and play is back with the player (or the phase given).
     private void RunUntilAiming() => RunUntil(LighthouseMouseTrap.Phase.Aiming);
 
+    // Shuts him in on the sea and runs the change into the dark until the player can aim there. He
+    // never blunders there either.
+    private void ToDark()
+    {
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        RunUntil(LighthouseMouseTrap.Phase.DarkBreak);
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(LighthouseMouseTrap.Stage.Dark, trap.CurrentStage);
+        trap.Board.BlunderChance = 0.0;
+    }
+
+    // Fires a flare on his hidden hex: he is found (and takes his first step for the rim).
+    private void SpotHim()
+    {
+        Assert.IsFalse(trap.Spotted, "Still hiding.");
+        Assert.IsTrue(trap.AimAt(trap.Board.Mouse));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilImpact();
+        Assert.IsTrue(trap.Spotted, "Found.");
+        RunUntilAiming();
+    }
+
+    // Shuts him in where he stands in the fog: put on a hex of the beam (so a neighbour is lit), every
+    // way off it struck but a lit one, which is aimed at.
+    private void ShutHimInInTheLight()
+    {
+        Hex at = default;
+        Hex last = default;
+        bool found = false;
+        foreach (Hex cell in trap.Beam)
+        {
+            if (!trap.Board.IsOpen(cell) || trap.Board.IsShore(cell)) continue;
+            for (int d = 0; d < 6 && !found; d++)
+            {
+                Hex next = cell.Neighbour(d);
+                if (!trap.Board.IsOpen(next) || !trap.InBeam(next)) continue;
+                at = cell;
+                last = next;
+                found = true;
+            }
+            if (found) break;
+        }
+        Assert.IsTrue(found, "A hex of the beam with a lit open neighbour.");
+        trap.Board.PlaceMouse(at);
+        for (int d = 0; d < 6; d++)
+        {
+            Hex next = at.Neighbour(d);
+            if (next != last && trap.Board.IsOpen(next)) Assert.IsTrue(trap.Board.Strike(next, true));
+        }
+        Assert.IsTrue(trap.AimAt(last));
+    }
+
+    // Shut in on the sea he isn't done yet: he says so, the board grows DarkRings rings deeper, he
+    // raises the orb and vanishes from his cage (whose walls stand on, dark), the fog rolls over the
+    // sea, and the lighthouse's beam swings onto his empty cage. He hides deep in the fog; his orb
+    // glimmers near him; Orca has a line before the first move.
+    [Test]
+    public void ShutInOnTheSeaHeIsNotDoneAndHidesInTheOrbsFog()
+    {
+        Play();
+        ToSea(true);
+        Hex cage = trap.Board.Mouse;
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        var seaWalls = new List<Hex>(trap.SeaBoard.Sunk);
+        RunUntil(LighthouseMouseTrap.Phase.DarkBreak);
+        Assert.AreEqual(LighthouseMouseTrap.NotDoneText, trap.Speech, "He isn't done yet.");
+        Assert.IsTrue(trap.VillainSeen, "Seen in his cage.");
+        Assert.AreEqual(LighthouseMouseTrap.SeaRings + LighthouseMouseTrap.DarkRings, trap.DarkSea.MaxDepth);
+        var grown = new HashSet<Hex>(trap.DarkSea.Cells);
+        Assert.Greater(grown.Count, trap.Sea.Cells.Count, "The board is bigger.");
+        foreach (Hex wall in seaWalls) Assert.IsTrue(trap.DarkBoard.IsWall(wall), "The sea's walls stand on: they still block him.");
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(LighthouseMouseTrap.Stage.Dark, trap.CurrentStage);
+        Assert.AreSame(trap.DarkBoard, trap.Board);
+        // Hidden where the orb took him: deep, a few hexes off, out of the light.
+        Hex hidden = trap.Board.Mouse;
+        Assert.AreEqual(trap.DarkStart, hidden);
+        Assert.That(Hex.Distance(hidden, cage), Is.InRange(MouseTrapDark.HideNear, MouseTrapDark.HideFar));
+        Assert.GreaterOrEqual(trap.Board.ShoreDistances()[hidden], MouseTrapDark.LurkDepth);
+        Assert.IsFalse(trap.IsLit(hidden));
+        Assert.IsFalse(trap.Spotted);
+        Assert.IsFalse(trap.VillainSeen, "Hidden in the fog.");
+        Assert.IsFalse(trap.VillainBeacon.gameObject.activeSelf, "His beacon goes with him.");
+        Assert.IsEmpty(trap.DarkBoard.Glare, "Hiding, he slinks from the light rather than running round it.");
+        // The beam: on his empty cage.
+        Assert.AreEqual(1f, trap.BeamOn, 1e-4f);
+        Assert.AreEqual(trap.StartNotch, trap.BeamNotch);
+        Assert.IsTrue(trap.InBeam(cage), "The beam finds his cage empty.");
+        Assert.Greater(trap.LighthouseBeams, 0, "The lighthouse's own beam is back on.");
+        foreach (Hex cell in trap.Board.Cells)
+        {
+            bool lit = trap.InBeam(cell);
+            Assert.AreEqual(lit, trap.IsLit(cell), "Only the beam's light.");
+            Assert.AreEqual(lit ? 0f : 1f, trap.Fog.Amount(cell), 1e-4f);
+        }
+        // His orb's first glimmer, near him.
+        Assert.AreEqual(1, trap.Glimmers.Count);
+        Assert.LessOrEqual(Hex.Distance(trap.Glimmers[0], hidden), MouseTrapDark.GlimmerReach);
+        Assert.AreEqual(1, trap.Marks.GlimmerCount);
+        foreach (Hex wall in seaWalls) Assert.AreEqual(-1, trap.Countdown(wall), "No more countdowns.");
+        Assert.AreEqual(0f, trap.WarningAlpha, "No card from Orca in the fog.");
+        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
+        AssertBoardInView(trap.DarkSea.BoardBounds);
+    }
+
+    // In the hunt the light fires flares: anywhere, lighting the hex and its neighbours for good,
+    // raising no wall. He slinks away from the light, staying deep; the beam turns a notch; his orb
+    // glimmers again. The orca can't breach at what can't be seen.
+    [Test]
+    public void InTheHuntTheLightFiresFlaresAndHeSlinksAway()
+    {
+        Play();
+        ToSea(true);
+        ToDark();
+        Hex hidden = trap.Board.Mouse;
+        Hex far = default;
+        int furthest = -1;
+        foreach (Hex cell in trap.Board.Cells)
+        {
+            int away = Hex.Distance(cell, hidden);
+            if (trap.Board.IsOpen(cell) && !trap.IsLit(cell) && away > furthest && away < 12) { furthest = away; far = cell; }
+        }
+        Assert.IsFalse(trap.CanCast(LighthouseMouseTrap.OrcaSpirit, hidden), "No breach at what can't be seen.");
+        Assert.IsTrue(trap.AimAt(far));
+        trap.Tick(0.05f);
+        Assert.AreEqual(7, trap.Marks.PreviewCount, "The seven hexes a flare lights.");
+        int notch = trap.BeamNotch;
+        Assert.IsTrue(trap.TryStrike(), "A flare goes into the fog.");
+        RunUntilImpact();
+        CollectionAssert.Contains(trap.Flares, far);
+        Assert.AreEqual(1, trap.Marks.FlareCount);
+        Assert.AreEqual(0, trap.Walls.Count, "No wall.");
+        Assert.IsTrue(trap.Board.IsOpen(far), "He could still sail through it.");
+        Assert.IsTrue(trap.IsLit(far));
+        for (int d = 0; d < 6; d++)
+            if (trap.Board.Contains(far.Neighbour(d))) Assert.AreEqual(0f, trap.Fog.Target(far.Neighbour(d)), "The fog lifts round it.");
+        Assert.IsFalse(trap.TryStrike(), "Once a strike.");
+        RunUntilAiming();
+        Assert.AreEqual(MouseTrapDark.NextNotch(notch), trap.BeamNotch, "The beam turned a notch clockwise.");
+        if (!trap.Spotted)
+        {
+            Assert.IsFalse(trap.IsLit(trap.Board.Mouse), "Never into the light.");
+            Assert.LessOrEqual(Hex.Distance(trap.Board.Mouse, hidden), 1);
+            Assert.GreaterOrEqual(trap.Board.ShoreDistances()[trap.Board.Mouse], MouseTrapDark.LurkDepth, "Still deep.");
+            Assert.IsFalse(trap.VillainSeen);
+            Assert.AreEqual(2, trap.Glimmers.Count, "His orb glimmers again.");
+        }
+    }
+
+    // A flare on him finds him: THERE HE IS! He is seen from now on, his orb lights the hexes round
+    // him, he fears the beam, and he makes a beeline for the rim. From now on the light raises walls,
+    // only where the light falls.
+    [Test]
+    public void AFlareOnHimFindsHimAndHeMakesABeelineForTheRim()
+    {
+        Play();
+        ToSea(true);
+        ToDark();
+        Hex hidden = trap.Board.Mouse;
+        int deep = trap.Board.ShoreDistances()[hidden];
+        Assert.IsTrue(trap.AimAt(hidden));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilImpact();
+        Assert.IsTrue(trap.Spotted);
+        Assert.IsTrue(trap.VillainSeen);
+        Assert.AreEqual(LighthouseMouseTrap.FoundText, trap.Notice);
+        Assert.AreEqual(0, trap.Glimmers.Count, "No more glimmers: he's seen.");
+        CollectionAssert.AreEquivalent(trap.Beam, trap.DarkBoard.Glare, "He fears the beam.");
+        Hex expected = trap.Board.PredictStep();
+        RunUntilAiming();
+        Assert.AreEqual(expected, trap.Board.Mouse, "The shortest way out, holding his course.");
+        Assert.AreEqual(deep - 1, trap.Board.ShoreDistances()[trap.Board.Mouse], "A beeline for the rim.");
+        Assert.IsTrue(trap.VillainSeen);
+        foreach (Hex cell in trap.Board.Cells)
+            if (Hex.Distance(cell, trap.Board.Mouse) <= MouseTrapDark.OrbLight) Assert.IsTrue(trap.IsLit(cell), "His orb lights the hexes round him.");
+        Hex dark = default;
+        foreach (Hex cell in trap.Board.Cells)
+            if (trap.Board.CanStrike(cell) && !trap.IsLit(cell)) { dark = cell; break; }
+        Assert.IsFalse(trap.CanCast(-1, dark), "Walls only where the light falls.");
+        Hex ahead = default;
+        foreach (Hex cell in trap.Lit)
+            if (trap.Board.CanStrike(cell) && Hex.Distance(cell, trap.Board.Mouse) == 2) { ahead = cell; break; }
+        Assert.IsTrue(trap.AimAt(ahead));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilImpact();
+        Assert.IsTrue(trap.Walls.Has(ahead), "A wall of light now.");
+        Assert.IsTrue(trap.Board.IsSunk(ahead));
+        Assert.AreEqual(-1, trap.Board.TurnsLeft(ahead), "Walls hold for good in the fog.");
+    }
+
+    // Let him reach the rim and TRY AGAIN starts the hunt again: him hidden where the orb took him,
+    // the sea's walls still standing, no flares or walls, the beam back on its first notch.
+    [Test]
+    public void TryAgainInTheFogStartsTheHuntAgain()
+    {
+        Play();
+        ToSea(true);
+        ToDark();
+        Hex start = trap.DarkStart;
+        SpotHim();
+        Hex exit = default;
+        foreach (Hex cell in trap.DarkSea.Exits)
+            if (trap.Board.IsOpen(cell)) { exit = cell; break; }
+        trap.Board.PlaceMouse(exit);
+        Hex lit = default;
+        foreach (Hex cell in trap.Lit)
+            if (trap.Board.CanStrike(cell) && Hex.Distance(cell, exit) > 2) { lit = cell; break; }
+        Assert.IsTrue(trap.AimAt(lit));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Lost);
+        for (int i = 0; i < 10; i++) trap.Tick(0.1f);
+        Assert.IsTrue(trap.Retry());
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(LighthouseMouseTrap.Stage.Dark, trap.CurrentStage);
+        Assert.AreEqual(start, trap.Board.Mouse);
+        Assert.IsFalse(trap.Spotted, "Hiding again.");
+        Assert.IsFalse(trap.VillainSeen);
+        Assert.AreEqual(trap.StartNotch, trap.BeamNotch, "The beam back where it began.");
+        Assert.IsEmpty(trap.Flares);
+        Assert.AreEqual(0, trap.Walls.Count);
+        Assert.AreEqual(1, trap.Glimmers.Count);
+        foreach (Hex wall in trap.SeaBoard.Sunk) Assert.IsTrue(trap.Board.IsWall(wall));
+        foreach (Hex cell in trap.Board.Cells) Assert.AreEqual(trap.InBeam(cell), trap.IsLit(cell));
+    }
+
+    // Found and cornered, every way out running through the beam, he is caught in the light where he
+    // stands: the beam swings onto him, the fog lifts round him, then the winning line.
+    [Test]
+    public void CorneredAgainstTheBeamHeIsCaughtInTheLight()
+    {
+        Play();
+        ToSea(true);
+        ToDark();
+        SpotHim();
+        Hex at = default, into = default;
+        bool found = false;
+        foreach (Hex cell in trap.Board.Cells)
+        {
+            if (found || !trap.Board.IsOpen(cell) || trap.InBeam(cell) || trap.Board.IsShore(cell) || cell == trap.Board.Mouse) continue;
+            for (int d = 0; d < 6 && !found; d++)
+            {
+                Hex next = cell.Neighbour(d);
+                if (!trap.InBeam(next) || !trap.Board.IsOpen(next) || trap.Board.IsShore(next)) continue;
+                at = cell;
+                into = next;
+                found = true;
+            }
+        }
+        Assert.IsTrue(found);
+        trap.Board.PlaceMouse(at);
+        for (int d = 0; d < 6; d++)
+        {
+            Hex next = at.Neighbour(d);
+            if (next != into && trap.Board.IsOpen(next)) Assert.IsTrue(trap.Board.Strike(next, true));
+        }
+        Hex far = default;
+        int furthest = -1;
+        foreach (Hex cell in trap.Lit)
+            if (trap.Board.CanStrike(cell) && Hex.Distance(cell, at) > furthest && cell != into) { furthest = Hex.Distance(cell, at); far = cell; }
+        Assert.IsTrue(trap.AimAt(far));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        Assert.AreEqual(at, trap.Board.Mouse, "Caught where he stands.");
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, trap.Board.State);
+        Assert.IsTrue(trap.VillainSeen, "The light finds him.");
+        Assert.AreEqual(0f, trap.Fog.Target(at), "The fog lifts round him.");
+        RunUntil(LighthouseMouseTrap.Phase.Ending);
+        Assert.AreEqual(LighthouseMouseTrap.WinText, trap.Ending);
+    }
+
+    // Shut in while stuck in the potion, he is caught on that strike: pt2 is cued as it lands, and no
+    // further strike is asked for.
+    [Test]
+    public void ShutInWhileStuckInThePotionHeIsCaughtOnThatStrike()
+    {
+        var music = new FakeMusic();
+        trap.Music = music;
+        Play();
+        Assert.IsTrue(trap.Select(LighthouseMouseTrap.IguanaSpirit));
+        Assert.IsTrue(trap.AimAt(trap.Board.Mouse));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilAiming();
+        Assert.IsTrue(trap.Board.IsStuck, "He stepped into the potion.");
+        music.Calls.Clear();
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilImpact();
+        CollectionAssert.Contains(music.Calls, "ToSea", "Pt2 as the strike that shuts him in lands.");
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, trap.IslandBoard.State);
+        RunUntil(LighthouseMouseTrap.Phase.StageBreak);
+        Assert.IsTrue(trap.CaughtOnIsland);
+    }
+
     [Test]
     public void TheGameIsLockedUntilTheAnagramIsSolved()
     {
@@ -742,10 +1040,9 @@ public class MouseTrapWorldTests
     }
 
     // From high over the island he is small: he stands tall, leans back to the view so the steep
-    // view doesn't squash him, and a spyglass keeps him in close-up, its copy of him drawn over
-    // anything in the way.
+    // view doesn't squash him, and his outline makes him stand out; there is no spyglass any more.
     [Test]
-    public void HeStandsTallAndTheSpyglassKeepsHimInCloseUp()
+    public void HeStandsTallAndLeansBackToTheViewWithoutASpyglass()
     {
         Play();
         for (int i = 0; i < 30; i++) trap.Tick(0.1f);
@@ -759,25 +1056,9 @@ public class MouseTrapWorldTests
         Assert.IsNotNull(trap.Outline, "His outline.");
         Assert.Greater(trap.Outline.transform.lossyScale.x, him.transform.lossyScale.x, "A little bigger than him...");
 
-        MouseTrapSpyglass glass = trap.Spyglass;
-        Assert.IsNotNull(glass);
-        Assert.AreEqual(glass.Texture, glass.Camera.targetTexture, "It draws into its own picture.");
-        Vector3 inLens = glass.Camera.WorldToViewportPoint(him.bounds.center);
-        Assert.Greater(inLens.z, 0f);
-        Assert.That(inLens.x, Is.InRange(0.4f, 0.6f), "He is in the middle of the lens.");
-        Assert.That(inLens.y, Is.InRange(0.4f, 0.6f), "He is in the middle of the lens.");
-        Assert.AreEqual(MouseTrapSpyglass.Distance, Vector3.Distance(glass.Camera.transform.position, him.bounds.center), 1f, "Close to him.");
-        Assert.IsNotNull(glass.Copy, "His copy for the spyglass...");
-        Assert.IsFalse(glass.Copy.enabled, "...off but while the spyglass draws.");
-
-        // He hops away: the spyglass goes with him.
-        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
-        Assert.IsTrue(trap.TryStrike());
-        RunUntil(LighthouseMouseTrap.Phase.Aiming);
-        for (int i = 0; i < 30; i++) trap.Tick(0.1f);
-        inLens = glass.Camera.WorldToViewportPoint(him.bounds.center);
-        Assert.That(inLens.x, Is.InRange(0.4f, 0.6f), "Still in the middle after his hop.");
-        Assert.That(inLens.y, Is.InRange(0.4f, 0.6f), "Still in the middle after his hop.");
+        foreach (Camera camera in Object.FindObjectsByType<Camera>(FindObjectsInactive.Include))
+            Assert.AreNotEqual("Spyglass", camera.name, "No spyglass camera.");
+        Assert.IsNull(System.Type.GetType("MouseTrapSpyglass, Assembly-CSharp"), "The spyglass is gone.");
     }
 
     // He starts on a hex picked at random from Spawns, and from each of them the search finds strikes
@@ -838,7 +1119,8 @@ public class MouseTrapWorldTests
     }
 
     // Shut in on the island he breaks free and dives for his boat, close by the coast; shut in again
-    // on the sea he is caught for good: the winning line and the credits.
+    // on the sea he isn't done yet; shut in in the dark he is caught for good: the winning line and
+    // the credits.
     [Test]
     public void ShutInOnTheIslandHeDivesForTheSeaAndShutInThereHeIsCaught()
     {
@@ -854,7 +1136,10 @@ public class MouseTrapWorldTests
         Assert.AreEqual(1, trap.Sea.Depth(trap.SeaStart), "He dives in by the coast.");
         RunUntilAiming();
         trap.Board.BlunderChance = 0.0;
-        AimToShutHimIn();
+        ToDark();
+        Assert.IsNull(trap.Ending, "Not over yet.");
+        SpotHim();
+        ShutHimInInTheLight();
         Assert.IsTrue(trap.TryStrike());
         RunUntil(LighthouseMouseTrap.Phase.Caught);
         RunUntil(LighthouseMouseTrap.Phase.Ending);
@@ -1017,6 +1302,43 @@ public class MouseTrapWorldTests
         Assert.AreEqual(1, trap.Marks.ReefCount);
     }
 
+    // On the sea each wall of light shows how many of his turns it still holds, counting down to its
+    // fade; a reef shows none. Orca warns of it as the sea's stage first begins, and only once.
+    [Test]
+    public void OnTheSeaWallsCountDownTheirTurnsAndOrcaWarnsOfIt()
+    {
+        Play();
+        Assert.AreEqual(0f, trap.WarningAlpha, "No warning on the island.");
+        ToSea(true);
+        trap.Tick(1f);
+        Assert.AreEqual(1f, trap.WarningAlpha, 1e-3f, "Orca's warning is up as the sea's stage begins.");
+        StringAssert.Contains("AL CACHUD WEAKENED US", LighthouseMouseTrap.WeakenedText);
+        StringAssert.Contains(LighthouseMouseTrap.SeaWallTurns + " TURNS", LighthouseMouseTrap.WeakenedText);
+        Hex home = trap.Board.Mouse;
+        trap.Board.GustEvery = 0;
+        Hex light = OpenAwayFromMouse();
+        Assert.AreEqual(-1, trap.Countdown(light), "No wall, no number.");
+        Assert.IsTrue(trap.AimAt(light));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilImpact();
+        Assert.AreEqual(LighthouseMouseTrap.SeaWallTurns, trap.Countdown(light), "A new wall holds for all its turns.");
+        RunUntilAiming();
+        Assert.AreEqual(LighthouseMouseTrap.SeaWallTurns - 1, trap.Countdown(light), "One of his turns gone.");
+
+        trap.Board.PlaceMouse(home);
+        Assert.IsTrue(trap.Select(LighthouseMouseTrap.PantherSpirit));
+        Hex reef = default;
+        foreach (Hex cell in trap.Board.Cells)
+            if (trap.Board.CanStrike(cell) && cell != light && Hex.Distance(cell, home) > 2) { reef = cell; break; }
+        Assert.IsTrue(trap.AimAt(reef));
+        Assert.IsTrue(trap.TryStrike());
+        RunUntilAiming();
+        Assert.AreEqual(-1, trap.Countdown(reef), "A reef never fades: no number.");
+        Assert.AreEqual(LighthouseMouseTrap.SeaWallTurns - 2, trap.Countdown(light));
+        for (float t = 0f; t < LighthouseMouseTrap.WarningTime; t += 0.5f) trap.Tick(0.5f);
+        Assert.AreEqual(0f, trap.WarningAlpha, "The warning goes after a while.");
+    }
+
     // On the sea the orca breaches beside him and knocks him back towards the island, costing no turn.
     [Test]
     public void OnTheSeaTheOrcasBreachKnocksHimBackTowardsTheIsland()
@@ -1154,18 +1476,24 @@ public class MouseTrapWorldTests
         Assert.IsNull(trap.Music);
     }
 
+    // Aiming at the hex that would shut him in gives nothing away; the strike turns the music to pt2
+    // as it lands, not on the click.
     [Test]
-    public void TheClickThatShutsHimInOnTheIslandTurnsToPt2AndTheViewWaitsForItsDrop()
+    public void TheStrikeThatShutsHimInOnTheIslandTurnsToPt2AsItLandsAndTheViewWaitsForItsDrop()
     {
         var music = new FakeMusic();
         trap.Music = music;
         Play();
         CollectionAssert.AreEqual(new[] { "Play" }, music.Calls, "pt1 from the moment the island splits.");
         AimToShutHimIn();
+        for (int i = 0; i < 20; i++) trap.Tick(0.05f);
+        CollectionAssert.AreEqual(new[] { "Play" }, music.Calls, "Aiming at the winning hex cues nothing.");
         music.DropComing = true;
         Assert.IsTrue(trap.TryStrike());
-        CollectionAssert.Contains(music.Calls, "ToSea", "On the click, before the lightning.");
-        Assert.AreEqual(LighthouseMouseTrap.ChargeTime + LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.StageTurnHold, music.DropIn, 1e-4f,
+        CollectionAssert.DoesNotContain(music.Calls, "ToSea", "Not on the click.");
+        RunUntilImpact();
+        CollectionAssert.Contains(music.Calls, "ToSea", "As the lightning lands.");
+        Assert.AreEqual(LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.StageTurnHold, music.DropIn, 1e-4f,
             "The drop asked for StageTurnHold after he is shut in.");
         RunUntil(LighthouseMouseTrap.Phase.Caught);
         for (int i = 0; i < 40; i++) trap.Tick(0.1f);
@@ -1177,7 +1505,7 @@ public class MouseTrapWorldTests
     }
 
     [Test]
-    public void LettingHimGetAwayFromTheIslandAlsoTurnsToPt2OnTheClick()
+    public void LettingHimGetAwayFromTheIslandAlsoTurnsToPt2AsTheStrikeLands()
     {
         var music = new FakeMusic();
         trap.Music = music;
@@ -1185,8 +1513,10 @@ public class MouseTrapWorldTests
         trap.Board.PlaceMouse(OpenShore());
         Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
         Assert.IsTrue(trap.TryStrike());
+        CollectionAssert.DoesNotContain(music.Calls, "ToSea", "Not on the click.");
+        RunUntilImpact();
         CollectionAssert.Contains(music.Calls, "ToSea");
-        Assert.AreEqual(LighthouseMouseTrap.ChargeTime + LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.EscapeHopTime + LighthouseMouseTrap.StageTurnHold,
+        Assert.AreEqual(LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.EscapeHopTime + LighthouseMouseTrap.StageTurnHold,
             music.DropIn, 1e-4f, "After his leap onto the water.");
     }
 
@@ -1203,17 +1533,23 @@ public class MouseTrapWorldTests
     }
 
     [Test]
-    public void TheClickThatShutsHimInOnTheSeaBringsTheFinalChordWithTheLightning()
+    public void TheStrikeThatShutsHimInOnTheSeaLeavesTheMusicPlayingAndTheFogsBringsTheFinalChord()
     {
         var music = new FakeMusic();
         trap.Music = music;
         Play();
         ToSea(true);
         music.Calls.Clear();
-        AimToShutHimIn();
+        ToDark();
+        CollectionAssert.DoesNotContain(music.Calls, "ToEnding", "He isn't done yet: the music plays on.");
+        SpotHim();
+        music.Calls.Clear();
+        ShutHimInInTheLight();
         Assert.IsTrue(trap.TryStrike());
-        CollectionAssert.AreEqual(new[] { "ToEnding" }, music.Calls, "On the click.");
-        Assert.AreEqual(LighthouseMouseTrap.ChargeTime, music.Lead, "Timed for the lightning.");
+        CollectionAssert.IsEmpty(music.Calls, "Nothing on the click.");
+        RunUntilImpact();
+        CollectionAssert.AreEqual(new[] { "ToEnding" }, music.Calls, "As the lightning lands.");
+        Assert.AreEqual(0f, music.Lead, "With the lightning.");
         trap.Abort();
         CollectionAssert.Contains(music.Calls, "Dispose", "Let go with the game.");
         Assert.IsNull(trap.Music);

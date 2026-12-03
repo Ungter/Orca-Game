@@ -662,6 +662,7 @@ public class ShellMinigameTests
         for (int swap = 0; swap < Property<int>("ShuffleMoves"); swap++)
         {
             Assert.AreEqual("Shuffle", Phase);
+            float seconds = Property<float>("MoveSeconds");
             Color[] targets = new Color[ActiveCount];
             Color[] starts = new Color[ActiveCount];
             for (int i = 0; i < ActiveCount; i++)
@@ -671,7 +672,7 @@ public class ShellMinigameTests
                 Assert.AreNotEqual(starts[i], targets[i], "Each swap picks a new color for every hat.");
                 Assert.AreEqual(1f, targets[i].a);
             }
-            Call("Tick", 0.08f + Property<float>("SwapSeconds") * 0.5f);
+            Call("Tick", 0.08f + seconds * 0.5f);
             Call("UpdateVisuals");
             for (int i = 0; i < ActiveCount; i++)
             {
@@ -681,7 +682,7 @@ public class ShellMinigameTests
                 Assert.IsFalse(game.GetHatPose(i).showPanther);
                 Assert.AreEqual(identities[i], game.GetHatPose(i).panther);
             }
-            Call("Tick", Property<float>("SwapSeconds") * 0.5f + 0.001f);
+            Call("Tick", seconds * 0.5f + 0.001f);
             Call("UpdateVisuals");
             for (int i = 0; i < ActiveCount; i++) Assert.AreEqual(targets[i], HatImage(i).color);
         }
@@ -694,6 +695,166 @@ public class ShellMinigameTests
         Assert.AreEqual(round == 3 ? "Won" : "RoundWon", Phase);
         Call("BeginRound", round);
         for (int i = 0; i < ActiveCount; i++) Assert.AreEqual(Color.white, HatImage(i).color);
+    }
+
+    // Rounds 1 and 2 (one panther) feint once in every six moves, never first or last; the
+    // two-panther rounds never do. Every round with three hats or more ends on the three-way shuffle.
+    [TestCase(0, 1)]
+    [TestCase(1, 2)]
+    [TestCase(2, 0)]
+    [TestCase(3, 0)]
+    public void OnlyOnePantherRoundsFakeOutAndNeverOnTheFirstOrLastMove(int round, int fakeOuts)
+    {
+        for (int seed = 0; seed < 20; seed++)
+        {
+            UnityEngine.Random.InitState(seed);
+            Call("BeginRound", round);
+            var moves = new System.Collections.Generic.List<ShellMinigame.ShuffleMove>();
+            PlayMoves(_ => moves.Add(game.CurrentMove));
+            Assert.AreEqual(Property<int>("ShuffleMoves"), moves.Count);
+            Assert.AreEqual(fakeOuts, moves.FindAll(m => m == ShellMinigame.ShuffleMove.FakeOut).Count);
+            Assert.AreNotEqual(ShellMinigame.ShuffleMove.FakeOut, moves[0]);
+            Assert.AreNotEqual(ShellMinigame.ShuffleMove.FakeOut, moves[moves.Count - 1]);
+            for (int i = 1; i < moves.Count; i++)
+                Assert.IsFalse(moves[i] == ShellMinigame.ShuffleMove.FakeOut && moves[i - 1] == ShellMinigame.ShuffleMove.FakeOut);
+            Assert.AreEqual(round >= 1 ? 1 : 0, moves.FindAll(m => m == ShellMinigame.ShuffleMove.ThreeWay).Count);
+            if (round >= 1) Assert.AreEqual(ShellMinigame.ShuffleMove.ThreeWay, moves[moves.Count - 1]);
+        }
+    }
+
+    // Two neighbours slide until their brims meet, knock and slide home; nothing changes place.
+    [TestCase(0)]
+    [TestCase(1)]
+    public void TheFakeOutBumpsTwoNeighboursAndPutsThemBack(int round)
+    {
+        Call("BeginRound", round);
+        Call("Tick", Property<float>("RevealSeconds") + 0.01f);
+        for (int i = 0; i < 30 && game.CurrentMove != ShellMinigame.ShuffleMove.FakeOut; i++)
+            Call("Tick", 0.08f + Property<float>("MoveSeconds") + 0.001f);
+        Assert.AreEqual(ShellMinigame.ShuffleMove.FakeOut, game.CurrentMove);
+        int a = Get<int>("swapA"), b = Get<int>("swapB");
+        float[] rest = RestingX();
+        int[] panthers = new int[ActiveCount];
+        for (int i = 0; i < ActiveCount; i++) panthers[i] = game.GetHatPose(i).panther;
+        foreach (float x in rest)
+            Assert.IsFalse(x > Mathf.Min(rest[a], rest[b]) + 0.01f && x < Mathf.Max(rest[a], rest[b]) - 0.01f,
+                "The pair are neighbours: no hat stands between them.");
+
+        float seconds = Property<float>("MoveSeconds");
+        Call("Tick", 0.08f + seconds * 0.42f);
+        Assert.AreEqual(130f * 0.8f, Mathf.Abs(HatField<float>(Hats.GetValue(a), "x") - HatField<float>(Hats.GetValue(b), "x")), 0.5f,
+            "The pair meet brim to brim.");
+        Assert.Less(Mathf.Abs(HatField<float>(Hats.GetValue(a), "x") - HatField<float>(Hats.GetValue(b), "x")), Mathf.Abs(rest[a] - rest[b]));
+        for (int i = 0; i < ActiveCount; i++)
+            if (i != a && i != b) Assert.AreEqual(rest[i], HatField<float>(Hats.GetValue(i), "x"), 0.001f, "The others wait.");
+        Call("Tick", seconds * 0.06f);
+        Assert.Greater(HatField<float>(Hats.GetValue(a), "arc"), 1f, "They hop as they knock.");
+        Call("Tick", seconds * 0.52f + 0.001f);
+        for (int i = 0; i < ActiveCount; i++)
+        {
+            Assert.AreEqual(rest[i], HatField<float>(Hats.GetValue(i), "x"), 0.001f, "Every hat is back in its own place.");
+            Assert.AreEqual(panthers[i], game.GetHatPose(i).panther);
+        }
+    }
+
+    // Round 2 (three hats, one panther) ends on the three-way shuffle: left to middle, middle to
+    // right, and the right hat arcs wide over both to the left.
+    [Test]
+    public void TheSecondRoundEndsOnTheThreeWayShuffleWithTheRightHatArcingOverToTheLeft()
+    {
+        Call("BeginRound", 1);
+        Call("Tick", Property<float>("RevealSeconds") + 0.01f);
+        while (Get<int>("movesLeft") > 0)
+        {
+            Assert.AreNotEqual(ShellMinigame.ShuffleMove.ThreeWay, game.CurrentMove, "Only the last move.");
+            Call("Tick", 0.08f + Property<float>("MoveSeconds") + 0.001f);
+        }
+        Assert.AreEqual("Shuffle", Phase);
+        Assert.AreEqual(ShellMinigame.ShuffleMove.ThreeWay, game.CurrentMove);
+        float[] rest = RestingX();
+        int[] order = { 0, 1, 2 };
+        Array.Sort(order, (p, q) => rest[p].CompareTo(rest[q]));
+        int left = order[0], middle = order[1], right = order[2];
+        int panther = Winner();
+
+        float seconds = Property<float>("MoveSeconds");
+        Call("Tick", 0.08f + seconds * 0.5f);
+        Assert.Greater(HatField<float>(Hats.GetValue(right), "arc"), 60f, "The right hat takes a wide arc.");
+        Assert.AreEqual(0f, HatField<float>(Hats.GetValue(left), "arc"), 0.001f, "The others slide.");
+        Assert.AreEqual(0f, HatField<float>(Hats.GetValue(middle), "arc"), 0.001f);
+        Assert.Less(game.GetHatPose(right).scaleY, 1f);
+        Assert.GreaterOrEqual(game.GetHatPose(right).scaleY, 1f - 47f / 700f - 0.001f, "It squashes no more than a swap.");
+        Call("Tick", seconds * 0.5f + 0.001f);
+        Assert.AreEqual("Guess", Phase);
+        Assert.AreEqual(rest[middle], HatField<float>(Hats.GetValue(left), "x"), 0.001f);
+        Assert.AreEqual(rest[right], HatField<float>(Hats.GetValue(middle), "x"), 0.001f);
+        Assert.AreEqual(rest[left], HatField<float>(Hats.GetValue(right), "x"), 0.001f);
+        Assert.AreEqual(panther, Winner(), "The panther stays under its hat.");
+        Call("ChooseHat", panther);
+        Assert.AreEqual("RoundWon", Phase);
+    }
+
+    // Where the hats stood when the current move began.
+    // With four or five hats the three-way shuffle moves three neighbours, one of them hiding a
+    // panther; the others wait.
+    [TestCase(2)]
+    [TestCase(3)]
+    public void TheTwoPantherRoundsEndOnAThreeWayShuffleOfThreeNeighbours(int round)
+    {
+        for (int seed = 0; seed < 10; seed++)
+        {
+            UnityEngine.Random.InitState(seed);
+            Call("BeginRound", round);
+            Call("Tick", Property<float>("RevealSeconds") + 0.01f);
+            while (Get<int>("movesLeft") > 0) Call("Tick", 0.08f + Property<float>("MoveSeconds") + 0.001f);
+            Assert.AreEqual(ShellMinigame.ShuffleMove.ThreeWay, game.CurrentMove);
+            float[] rest = RestingX();
+            int[] order = new int[ActiveCount];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (p, q) => rest[p].CompareTo(rest[q]));
+            int[] panthers = new int[ActiveCount];
+            for (int i = 0; i < ActiveCount; i++) panthers[i] = game.GetHatPose(i).panther;
+            float seconds = Property<float>("MoveSeconds");
+            Call("Tick", 0.08f + seconds * 0.5f);
+            int arcing = -1;
+            for (int i = 0; i < ActiveCount; i++)
+                if (HatField<float>(Hats.GetValue(i), "arc") > 40f) arcing = i;
+            Assert.GreaterOrEqual(arcing, 0, "One hat sails over.");
+            Call("Tick", seconds * 0.5f + 0.001f);
+            Assert.AreEqual("Guess", Phase);
+            var moved = new System.Collections.Generic.List<int>();
+            for (int k = 0; k < order.Length; k++)
+                if (Mathf.Abs(HatField<float>(Hats.GetValue(order[k]), "x") - rest[order[k]]) > 0.01f) moved.Add(k);
+            Assert.AreEqual(3, moved.Count, "Three hats move.");
+            Assert.AreEqual(moved[0] + 1, moved[1], "Neighbours.");
+            Assert.AreEqual(moved[1] + 1, moved[2]);
+            int left = order[moved[0]], middle = order[moved[1]], right = order[moved[2]];
+            Assert.AreEqual(right, arcing, "The right one arcs.");
+            Assert.AreEqual(rest[middle], HatField<float>(Hats.GetValue(left), "x"), 0.001f);
+            Assert.AreEqual(rest[right], HatField<float>(Hats.GetValue(middle), "x"), 0.001f);
+            Assert.AreEqual(rest[left], HatField<float>(Hats.GetValue(right), "x"), 0.001f);
+            Assert.IsTrue(panthers[left] >= 0 || panthers[middle] >= 0 || panthers[right] >= 0, "A panther is in the move.");
+            for (int i = 0; i < ActiveCount; i++) Assert.AreEqual(panthers[i], game.GetHatPose(i).panther);
+        }
+    }
+
+    private float[] RestingX()
+    {
+        float[] rest = new float[ActiveCount];
+        for (int i = 0; i < rest.Length; i++) rest[i] = HatField<float>(Hats.GetValue(i), "startX");
+        return rest;
+    }
+
+    // Plays the whole shuffle one move per tick, calling back before each move with its index.
+    private void PlayMoves(Action<int> beforeMove)
+    {
+        Call("Tick", Property<float>("RevealSeconds") + 0.01f);
+        for (int move = 0; move < 100 && Phase == "Shuffle"; move++)
+        {
+            beforeMove(move);
+            Call("Tick", 0.08f + Property<float>("MoveSeconds") + 0.001f);
+        }
+        Assert.AreEqual("Guess", Phase);
     }
 
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;

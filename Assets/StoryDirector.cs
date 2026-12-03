@@ -332,8 +332,8 @@ public class StoryDirector : MonoBehaviour
         else if (orca.CurrentMode != OrcaSpirit.Mode.Following) orca.Follow();
     }
 
-    // The next stop: Antelope (and the fountain for his dice, then the game of 21), Iguana (and
-    // back with the potions), Panther (his grave, the dig site for his wand, then his trick), the
+    // The next stop: Antelope (and the fountain for his dice, then the game of 21), Iguana (her book
+    // by the statue, then back with the potions), Panther (his grave, the dig site for his wand, then his trick), the
     // Orca statue and finally the boat at the dock, for the lighthouse.
     public bool TryGetDestination(out Vector3 goal)
     {
@@ -357,6 +357,12 @@ public class StoryDirector : MonoBehaviour
         ClueMinigame clue = ClueMinigame.Current;
         if (alchemist != null)
         {
+            // Her book, while she waits for it and it still lies by the statue.
+            if (alchemist.WantsBook && !Has(AlchemistEncounter.BookItemName))
+            {
+                PickupItem book = FindPickup(AlchemistEncounter.BookItemName);
+                if (book != null) return At(book.transform.position, out goal);
+            }
             if (!alchemist.HasGivenLetter || clue != null && clue.IsFound) return At(alchemist.transform.position, out goal);
             // The hunt itself is the player's to lead.
             if (clue != null && !clue.IsDelivered) return false;

@@ -155,6 +155,20 @@ public class ControlSettingsTests
         panel.HandleKeys(1, 0, false);
         panel.HandleKeys(0, -1, false);
         Assert.AreEqual(0.75f, ControlSettings.TurnSpeed, 1e-4f, "TURN SPEED down a stop.");
+        float music = MusicSetting.Volume;
+        try
+        {
+            MusicSetting.Set(0.5f, false);
+            panel.HandleKeys(1, 0, false);
+            Assert.AreEqual((int)SettingsPanel.Row.Music, panel.Focus);
+            panel.HandleKeys(0, 1, false);
+            Assert.AreEqual(0.6f, MusicSetting.Volume, 1e-4f, "MUSIC up a stop.");
+            Assert.AreEqual("60%", SettingsPanel.ValueText(SettingsPanel.Row.Music));
+        }
+        finally
+        {
+            MusicSetting.Set(music);
+        }
         Assert.IsFalse(panel.HandleKeys(1, 0, false));
         Assert.IsFalse(panel.HandleKeys(5, 0, false), "Past the end stays on BACK.");
         Assert.IsTrue(panel.HandleKeys(0, 0, true), "Enter on BACK goes back.");

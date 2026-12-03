@@ -50,15 +50,34 @@ using UnityEngine.SceneManagement;
 // While it runs, the moonlight is turned to fall from the lighthouse, the lighthouse's turning
 // beam is put out, and the aim is a six-sided shaft from the lantern whose foot lights exactly the
 // aimed hex, glowing brighter as the spirits charge. The villain stands tall and leans back to the
-// view so the steep view doesn't squash him, a red beacon stands over him wherever he goes, a
-// spyglass in the top-right corner keeps him in close-up (MouseTrapSpyglass), and when anything
-// blocks the view of him, a cone of view opens to him (MouseTrapSightline). The board sits in the
-// middle of the picture; the controls are written up top while the player plays.
+// view so the steep view doesn't squash him, a red beacon stands over him wherever he goes, and
+// when anything blocks the view of him, a cone of view opens to him (MouseTrapSightline). The board
+// sits in the middle of the picture; the controls are written up top while the player plays.
 //
-// The music (MouseTrapMusic, Music) follows the game: pt1 fades in as the island splits; the click
-// that ends stage one turns it to pt2 on the next beat, entered late enough that its drop comes
-// StageTurnHold after he is shut in, and the view pulls out over the sea on the drop; the click that
-// shuts him in on the sea crossfades it into the bar its final chord follows in, on the next bar line.
+// On the sea every wall of light carries a number: how many more of his turns it holds before it
+// fades (MouseTrapBoard.TurnsLeft), red on its last. The first time the sea's stage begins Orca
+// says why, in a card up top (WeakenedText: Al Cachud weakened them, their powers only last
+// SeaWallTurns turns), for WarningTime seconds.
+//
+// Shut him in on the sea and he isn't done yet (NotDoneText): the sea's board grows DarkRings rings
+// deeper all round, he raises his orb over his head, glowing (the screen takes on its tint), and
+// vanishes from his cage; the orb's fog rolls out over the whole sea and he hides in it somewhere
+// (MouseTrapFog, MouseTrapDark). The lighthouse is a sailor's night guide (the statue's riddle): its
+// own turning beam comes back on and sweeps the fog, a notch clockwise after each of his turns,
+// lifting the fog where it falls. First the hunt: he lurks unseen, slinking away from the light, and
+// his orb glimmers through the fog near him; the light fires flares instead of walls (anywhere,
+// lighting the fog round them for good). The moment light falls on him he is found (FoundText), and
+// the chase begins: his orb blazes (he is seen, and lights the hexes round him) and he makes a
+// beeline for the rim, but he fears the beam and runs round it. Walls of light now go only where the
+// light falls. Corner him so that every way out runs through the beam and he is caught in the light;
+// shut him in and he is caught as well; let him reach the rim and TRY AGAIN starts the fog again from
+// where it began.
+//
+// The music (MouseTrapMusic, Music) follows the game: pt1 fades in as the island splits; the strike
+// that ends stage one, as it lands, turns it to pt2 on the next beat, entered late enough that its
+// drop comes StageTurnHold after he is shut in, and the view pulls out over the sea on the drop; the
+// strike that catches him in the fog crossfades it into the bar its final chord follows in, on the
+// next bar line, as it lands. Nothing is cued before the strike lands, so aiming gives nothing away.
 [DefaultExecutionOrder(-40)]
 public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 {
@@ -191,13 +210,63 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public const int SeaWallTurns = 6;
     public const int SeaGustEvery = 3;
     public const int EscapeLead = 2;
-    public static readonly string[] StageNames = { "STAGE 1: THE ISLAND", "STAGE 2: THE SEA" };
+    public static readonly string[] StageNames = { "STAGE 1: THE ISLAND", "STAGE 2: THE SEA", "STAGE 3: THE FOG" };
     public const string BrokeFreeText = "HE BREAKS FREE AND DIVES FOR HIS BOAT!";
     public const string TookToSeaText = "HE'S AWAY ON THE WATER!";
     public const string AfterHimText = "AFTER HIM!";
     public const string StuckText = "STUCK IN THE POTION!";
     public const string DratText = "DRAT!";
     public const string GustText = "THE WIND IS RISING: NEXT TURN HE SAILS 2 HEXES";
+    // Stage three: the sea's board DarkRings rings deeper, walls that hold for good, the wind
+    // dropped (DarkGustEvery 0: none), his line as he breaks out and Orca's before the first move.
+    public const int DarkRings = 3;
+    public const int DarkGustEvery = 0;
+    public const string NotDoneText = "I'M NOT DONE JUST YET!";
+    public const string FlareHint = "LIGHTS THE FOG ROUND IT. FIRE IT ANYWHERE";
+    public const string DarkHint = "ONLY WHERE THE LIGHT FALLS. EACH WALL LIGHTS ITS NEIGHBOURS.";
+    public const string HuntText = "FIND AL CACHUD: WATCH FOR HIS ORB'S GLOW";
+    public const string ObjectiveText = "HE'S RUNNING! CORNER HIM IN THE BEAM OR SHUT HIM IN";
+    public const string FoundText = "THERE HE IS!";
+    public const string FleeText = "CURSE THAT LIGHT! YOU'LL NEVER TAKE ME!";
+    public const string SnaredText = "CAUGHT IN THE LIGHT!";
+    // How long his line shows once he is found, and how many of his orb's glimmers stay up.
+    private const float FleeSayTime = 2.6f;
+    public const int GlimmersShown = 3;
+    // Into stage three: TRAPPED! holds TrappedHold, then (DarkBreak, DarkBreakTime in all) his line
+    // shows for SayTime while the board's new rings ripple out (from GrowStart over GrowTime); the orb
+    // rises from OrbStart over OrbRiseTime; he blinks out of his cage from BlinkStart (gone for
+    // BlinkTime); the fog rolls out from FogStart over FogRollTime, swallowing him; the lighthouse's
+    // beam comes on from BeamStart over BeamRiseTime and swings to its first notch.
+    public const float TrappedHold = 1.4f;
+    public const float DarkBreakTime = 5.6f;
+    private const float SayTime = 2.6f;
+    private const float GrowStart = 0.3f;
+    private const float GrowTime = 2f;
+    private const float OrbStart = 0.4f;
+    private const float OrbRiseTime = 0.9f;
+    private const float BlinkStart = 1.6f;
+    private const float BlinkTime = 0.5f;
+    private const float FogStart = 2.4f;
+    private const float FogRollTime = 1.6f;
+    private const float BeamStart = 4f;
+    private const float BeamRiseTime = 0.8f;
+    // How fast the lighthouse's beam swings round to its notch (degrees a second).
+    private const float BeamSwing = 60f;
+    // The sea's walls dim to this as the orb goes up; the screen's tint at its strongest; the orb's
+    // size (a share of MouseSize), colour and glow; what stands over the fog draws from OverFog.
+    private const float ExtinguishedAlpha = 0.3f;
+    private const float TintAlpha = 0.2f;
+    private static readonly Color DarkTint = new Color(0.32f, 0.08f, 0.5f);
+    private const float OrbSize = 2.2f;
+    private static readonly Color OrbPurple = new Color(0.78f, 0.35f, 1f);
+    private static readonly Color CachudRed = new Color(1f, 0.32f, 0.26f);
+    private const int OverFog = MouseTrapFog.DrawOrder + 20;
+    // Orca's warning as the sea's stage begins, how long it stays up and how fast it comes and goes.
+    public static readonly string WeakenedText = "AL CACHUD WEAKENED US! OUR POWERS ONLY LAST FOR " + SeaWallTurns + " TURNS.";
+    public const string CountdownHint = "THE NUMBER ON EACH WALL IS THE TURNS IT HAS LEFT";
+    public const float WarningTime = 7f;
+    private const float WarningFade = 0.4f;
+    private static readonly Color CountdownRed = new Color(1f, 0.35f, 0.28f);
     // Over the sea the eagle looks down more steeply, so the far side of the band reads.
     private const float SeaPitch = 70f;
     // Between the stages: the island's seams fade over SeamFadeTime while he dives (DiveTime), the
@@ -216,9 +285,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float BoatLengthShare = 0.8f;
     private const float Freeboard = 0.35f;
 
-    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, StageBreak, Rolling, Ending, Home, Lost, Retrying, Credits }
+    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, StageBreak, Rolling, Ending, Home, Lost, Retrying, Credits, DarkBreak }
 
-    public enum Stage { Island, Sea }
+    public enum Stage { Island, Sea, Dark }
 
     [SerializeField] private Transform trigger;
     [SerializeField] private Transform entrance;
@@ -236,13 +305,45 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public Phase CurrentPhase { get; private set; } = Phase.Idle;
     public Stage CurrentStage { get; private set; } = Stage.Island;
     // The board of the stage being played, and the two boards.
-    public MouseTrapBoard Board => CurrentStage == Stage.Sea ? SeaBoard : IslandBoard;
+    public MouseTrapBoard Board => CurrentStage == Stage.Dark ? DarkBoard : CurrentStage == Stage.Sea ? SeaBoard : IslandBoard;
     public MouseTrapBoard IslandBoard { get; private set; }
     public MouseTrapBoard SeaBoard { get; private set; }
     public MouseTrapIsland Island { get; private set; }
     public MouseTrapSea Sea { get; private set; }
+    // Stage three: its board (the sea's, DarkRings rings deeper, made as it begins), its ground, its
+    // fog, where he blinked to, the lit hexes, and the walls raised in the fog (the beacons).
+    public MouseTrapBoard DarkBoard { get; private set; }
+    public MouseTrapSea DarkSea { get; private set; }
+    public MouseTrapFog Fog => fog;
+    public Hex DarkStart { get; private set; }
+    public IReadOnlyCollection<Hex> Lit => litHexes;
+    public IReadOnlyList<Hex> Beacons => beacons;
+    public bool IsLit(Hex hex) => litHexes.Contains(hex);
+    // The lighthouse's beam in the fog: its notch (MouseTrapDark), the one it began on, the hexes it
+    // lights now, and how far it has come on (0 to 1).
+    public int BeamNotch { get; private set; }
+    public int StartNotch { get; private set; }
+    public IReadOnlyCollection<Hex> Beam => beamHexes;
+    public bool InBeam(Hex hex) => beamHexes.Contains(hex);
+    public float BeamOn => beamOn;
+    // Whether he can be seen (always, but in the fog only on a lit hex until he is found); whether he
+    // has been found (the chase), and where his orb has glimmered (oldest first).
+    public bool VillainSeen => VillainShown();
+    public bool Spotted { get; private set; }
+    public IReadOnlyList<Hex> Glimmers => glimmers;
+    // The flares fired in the fog (light, no wall).
+    public IReadOnlyList<Hex> Flares => flares;
+    // The lighthouse's own turning beams, woken for the fog (none in a scene without them).
+    public int LighthouseBeams => sceneBeams.Count;
+    // Al Cachud's orb (shown in the third stage) and its glow on the water.
+    public Transform Orb => orb != null ? orb.transform : null;
+    public Light OrbLight => orbLight;
+    public float OrbRaised => orbAmount;
+    // His line as the sea's trap fails to hold him, while it shows.
+    public string Speech => CurrentPhase == Phase.DarkBreak && phaseTime < SayTime ? NotDoneText : null;
     // The ground of the stage being played.
-    public IHexField Field => CurrentStage == Stage.Sea && Sea != null ? Sea : (IHexField)Island;
+    public IHexField Field => CurrentStage == Stage.Dark && DarkSea != null ? DarkSea :
+        CurrentStage == Stage.Sea && Sea != null ? Sea : (IHexField)Island;
     public MouseTrapSightline Sightline { get; private set; }
     public Hex Aim { get; private set; }
     public Transform Mouse => mouse != null ? mouse.transform : null;
@@ -269,9 +370,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // The strikes' lightning and its bursts.
     public MouseTrapLightning Lightning => lightning;
     // The walls of light on struck hexes (and on the island the houses' yellow hexes), this stage.
-    public MouseTrapWalls Walls => CurrentStage == Stage.Sea ? seaWalls : walls;
+    public MouseTrapWalls Walls => CurrentStage == Stage.Dark ? darkWalls : CurrentStage == Stage.Sea ? seaWalls : walls;
+    // The sea's walls of light (in the dark: the old, unlit ones).
+    public MouseTrapWalls SeaWalls => seaWalls;
     // The spirits' marks on this stage.
-    public MouseTrapMarks Marks => CurrentStage == Stage.Sea ? seaMarks : islandMarks;
+    public MouseTrapMarks Marks => CurrentStage == Stage.Dark ? darkMarks : CurrentStage == Stage.Sea ? seaMarks : islandMarks;
     // The spirit called on for the next turn (-1: the lighthouse's own light), and how many more
     // times each can be called on this stage.
     public int Selected { get; private set; } = -1;
@@ -289,8 +392,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public bool IslandWallsShowing => walls != null && walls.Root != null && walls.Root.gameObject.activeInHierarchy;
     // A word over the game for a moment (STUCK, DRAT), while it shows.
     public string Notice => noticeTime > 0f ? notice : null;
-    // The close-up of him in the top-right corner.
-    public MouseTrapSpyglass Spyglass => spyglass;
+    // How much of Orca's warning shows (0 to 1): up as the sea's stage first begins.
+    public float WarningAlpha => warningTime < 0f ? 0f :
+        Mathf.Clamp01(warningTime / WarningFade) * Mathf.Clamp01((WarningTime - warningTime) / WarningFade);
+    // The number on a hex's wall of light on the sea: the turns it still holds, or -1 for none (no
+    // wall there, a lasting reef, or the island's stage, where walls never fade).
+    public int Countdown(Hex hex) =>
+        CurrentStage == Stage.Sea && seaWalls != null && seaWalls.Has(hex) && Board != null ? Board.TurnsLeft(hex) : -1;
     // How far the spirits have charged for the hex just locked in (0 to 1), until it strikes.
     public float Charge => CurrentPhase == Phase.Striking && !impacted ? Mathf.Clamp01(phaseTime / ChargeTime) : 0f;
     // Retries so far this game.
@@ -326,7 +434,41 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private MouseTrapLightning lightning;
     private MouseTrapWalls walls;
     private MouseTrapWalls seaWalls;
-    private MouseTrapMarks islandMarks, seaMarks;
+    private MouseTrapMarks islandMarks, seaMarks, darkMarks;
+    // Stage three: the walls raised in the dark, the fog, the lit hexes and what changes them, the
+    // game's seed (for the dark board's dice), the orb, and Orca's line before the first move.
+    private MouseTrapWalls darkWalls;
+    private MouseTrapFog fog;
+    private HashSet<Hex> litHexes = new HashSet<Hex>();
+    private readonly List<Hex> beacons = new List<Hex>();
+    private int litVersion;
+    private int gameSeed;
+    private GameObject orb;
+    private Light orbLight;
+    private SpriteRenderer orbHalo;
+    private Material orbMaterial, orbHaloMaterial;
+    private Texture2D orbTexture, orbHaloTexture;
+    private Sprite orbSprite, orbHaloSprite;
+    private float orbAmount;
+    // The beam in the fog: the hexes it lights, how far on it is, the bearing it is drawn at now and
+    // a hex it has swung onto to catch him; the lighthouse's own beams (their pivots, their own turn
+    // and the bearing they point along then), woken once; whether he was seen as his hop began and
+    // the course he held when last seen; the blink's flash.
+    private HashSet<Hex> beamHexes = new HashSet<Hex>();
+    private float beamOn;
+    private float beamBearing;
+    private Hex? beamFocus;
+    private readonly List<(Transform pivot, Quaternion rest, float bearing)> sceneBeams = new List<(Transform, Quaternion, float)>();
+    private bool beamsAwake;
+    private bool seenAtHop = true;
+    // The hunt's dice (where the orb takes him, where it glimmers), his glimmers, the flares fired,
+    // and how long ago he was found (for his line).
+    private System.Random darkDice;
+    private readonly List<Hex> glimmers = new List<Hex>();
+    private readonly List<Hex> flares = new List<Hex>();
+    private float foundTime = -1f;
+    private Renderer[] villainRenderers = new Renderer[0];
+    private bool blinked;
     // Uses left of each spirit this stage (set whenever a stage starts, never lazily).
     private int[] uses;
     // The power being cast (-1: the light), the antelope's die and its faces' art.
@@ -334,7 +476,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private System.Random powerDice;
     private Texture2D[] dieFaces;
     // What the marks last showed for the aim, so they are only redrawn when it changes.
-    private (int power, Hex aim, Stage stage, Hex mouse, Hex? foresight, int free) shownFor;
+    private (int power, Hex aim, Stage stage, Hex mouse, Hex? foresight, int free, int lit) shownFor;
     private bool marksShown;
     private string notice;
     private float noticeTime;
@@ -348,9 +490,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private GameObject boat;
     private Vector3 boatBench;
     private float deckLift = 1f;
-    private MouseTrapSpyglass spyglass;
+    // Orca's warning: its clock (-1 while it isn't showing), and whether it has been given this game.
+    private float warningTime = -1f;
+    private bool warned;
     private Texture2D halo;
     private GameObject mouse;
+    // His own scale (the placeholder cube is MouseSize wide), shrunk as he blinks.
+    private Vector3 mouseScale = Vector3.one;
     private Material mouseMaterial;
     private Material outlineMaterial;
     // His outline (a flat-coloured copy of his sprite, a little bigger, just behind him).
@@ -560,8 +706,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         Ending = null;
         Retries = 0;
         zoom = zoomTarget = 0f;
+        warned = false;
+        warningTime = -1f;
         CaughtOnIsland = false;
         islandPutAway = false;
+        orbAmount = 0f;
         RefillPowers();
         if (Music == null && Application.isPlaying) Music = MouseTrapMusic.Create(gameObject.scene);
         return true;
@@ -658,11 +807,20 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 if (phaseTime >= HopDuration)
                 {
                     mouseTurn = Quaternion.AngleAxis(90f, rollAxis) * mouseTurn;
+                    // Landed in the beam (or knocked into it): caught. Otherwise in the dark the light
+                    // comes with him.
+                    if (Board.State == MouseTrapBoard.Outcome.Trapped)
+                    {
+                        CaughtInTheLight();
+                        break;
+                    }
+                    if (CurrentStage == Stage.Dark) RefreshLight();
                     Enter(Phase.Aiming);
                 }
                 break;
             case Phase.Caught:
                 if (StageOneEnding) { if (!HoldingStageOne(0f)) BeginStageBreak(true); }
+                else if (StageTwoEnding) { if (phaseTime >= TrappedHold) BeginDarkBreak(); }
                 else if (phaseTime >= ResultHoldTime) BeginEnding();
                 break;
             case Phase.Escaped:
@@ -671,6 +829,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             case Phase.StageBreak:
                 TickStageBreak();
+                break;
+            case Phase.DarkBreak:
+                TickDarkBreak();
                 break;
             case Phase.Lost:
                 fade = Mathf.MoveTowards(fade, LostDim, deltaTime * LostDim / LostFadeTime);
@@ -701,24 +862,27 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         lightning?.Tick(deltaTime);
         walls?.Tick(deltaTime);
         seaWalls?.Tick(deltaTime);
+        darkWalls?.Tick(deltaTime);
         islandMarks?.Tick(deltaTime);
         seaMarks?.Tick(deltaTime);
+        darkMarks?.Tick(deltaTime);
+        fog?.Tick(deltaTime);
+        if (foundTime >= 0f) foundTime += deltaTime;
         UpdateMarks();
         PoseMouse();
-        if (spyglass != null && mouse != null)
+        if (warningTime >= 0f)
         {
-            Renderer drawn = mouse.GetComponentInChildren<Renderer>();
-            spyglass.Tick(drawn != null ? drawn.bounds.center : mouse.transform.position, deltaTime);
-            spyglass.SetShowing(fade < 0.99f && CurrentPhase != Phase.Ending && CurrentPhase != Phase.Credits && CurrentPhase != Phase.Home);
+            warningTime += deltaTime;
+            if (warningTime >= WarningTime) warningTime = -1f;
         }
         AimCamera(deltaTime);
         UpdateLights(deltaTime);
         bool watching = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving ||
             CurrentPhase == Phase.Rolling || CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped ||
-            CurrentPhase == Phase.Splitting || CurrentPhase == Phase.StageBreak;
+            CurrentPhase == Phase.Splitting || CurrentPhase == Phase.StageBreak || CurrentPhase == Phase.DarkBreak;
         if (Sightline != null)
         {
-            if (watching && mouse != null) Sightline.Update(mouse.transform.position, MouseSize, deltaTime);
+            if (watching && mouse != null && VillainShown()) Sightline.Update(mouse.transform.position, MouseSize, deltaTime);
             else Sightline.Suspend();
         }
     }
@@ -865,10 +1029,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             refused = 0.4f;
             return false;
         }
-        bool sea = CurrentStage == Stage.Sea;
+        bool sea = CurrentStage != Stage.Island;
         switch (power)
         {
-            case -1: Board.Strike(Aim); break;
+            // In the hunt the light fires a flare: light, no wall.
+            case -1: if (!Hunting) Board.Strike(Aim); break;
             case PantherSpirit: Board.Strike(Aim, true); break;
             case IguanaSpirit:
                 if (sea) Board.Spill(Aim, SlickGrowTurns);
@@ -878,7 +1043,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 if (!sea) Board.Guard(Aim, PatrolTurns);
                 break;
         }
-        CueMusic(power);
         if (power >= 0) uses[power]--;
         casting = power;
         Selected = -1;
@@ -889,24 +1053,29 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return true;
     }
 
-    // A strike that ends a stage cues the music on the click itself: stage one's (shut in, or let
-    // get away) sends it on to pt2, whose drop then meets the view pulling out over the sea; the
-    // sea's trap brings the final chord in with the lightning. Only powers that give him his turn
-    // now can end it (the antelope's die on the sea, rolled later, is left to MouseTurn).
+    // A strike that ends a stage cues the music as it lands (never on the click, so aiming at the
+    // winning hex gives nothing away): stage one's (shut in, or let get away) sends it on to pt2,
+    // whose drop then meets the view pulling out over the sea; the trap that catches him for good
+    // brings the final chord in with the lightning. Only powers that give him his turn now can end
+    // it (the antelope's die on the sea, rolled later, is left to MouseTurn).
     private void CueMusic(int power)
     {
         if (Music == null) return;
-        bool sea = CurrentStage == Stage.Sea;
+        bool sea = CurrentStage != Stage.Island;
         bool turn = power == -1 ? FreeWalls <= 1 : power == IguanaSpirit || (power == PantherSpirit && sea) || (power == OrcaSpirit && !sea);
         if (!turn) return;
         MouseTrapBoard.Outcome next = Board.NextTurn();
         if (!sea && SeaBoard != null && next != MouseTrapBoard.Outcome.Playing)
-            Music.ToSea(ChargeTime + StrikeDelay + (next == MouseTrapBoard.Outcome.Escaped ? EscapeHopTime : 0f) + StageTurnHold);
-        else if (next == MouseTrapBoard.Outcome.Trapped) Music.ToEnding(ChargeTime);
+            Music.ToSea(StrikeDelay + (next == MouseTrapBoard.Outcome.Escaped ? EscapeHopTime : 0f) + StageTurnHold);
+        // Shut in on the sea he isn't done yet: the music plays on into the fog.
+        else if (next == MouseTrapBoard.Outcome.Trapped && !StageTwoEnding) Music.ToEnding(0f);
     }
 
     // Stage one is ending and stage two follows (otherwise the old single-stage ending is kept).
     private bool StageOneEnding => CurrentStage == Stage.Island && SeaBoard != null;
+
+    // Stage two is ending and stage three follows (a sea to grow; otherwise the sea's trap wins).
+    private bool StageTwoEnding => CurrentStage == Stage.Sea && SeaBoard != null && Sea != null;
 
     // Stage one's result holds StageTurnHold (after his leap, when he got away); with the music on its
     // way to pt2's drop, until the drop is heard instead.
@@ -925,7 +1094,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         MouseTrapBoard board = Board;
         if (board == null || board.State != MouseTrapBoard.Outcome.Playing) return false;
         if (power >= 0 && (UsesLeft(power) <= 0 || FreeWalls > 0)) return false;
-        bool sea = CurrentStage == Stage.Sea;
+        bool sea = CurrentStage != Stage.Island;
+        // In the hunt a flare goes anywhere on the board but a wall (or another flare), and the orca
+        // can't breach at what can't be seen.
+        if (Hunting && power == -1) return board.Contains(hex) && !board.IsWall(hex) && !board.IsSunk(hex) && !flares.Contains(hex);
+        if (Hunting && power == OrcaSpirit) return false;
+        // In the fog what goes on a hex goes only on a lit one.
+        if (CurrentStage == Stage.Dark && (power == -1 || power == PantherSpirit || power == IguanaSpirit) && !litHexes.Contains(hex)) return false;
         switch (power)
         {
             case -1:
@@ -945,13 +1120,27 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     {
         impacted = true;
         impactTime = phaseTime;
-        bool sea = CurrentStage == Stage.Sea;
+        bool sea = CurrentStage != Stage.Island;
         float radius = Field.Grid.Radius;
         switch (casting)
         {
             case -1:
                 lightning?.Strike(Field.Top(struck), radius);
+                if (Hunting)
+                {
+                    // A flare: it hangs over the hex and lights the fog round it for good.
+                    flares.Add(struck);
+                    Marks?.AddFlare(struck);
+                    RefreshLight();
+                    break;
+                }
                 Walls?.Raise(struck);
+                // In the fog a wall of light is a beacon: its neighbours light up at once.
+                if (CurrentStage == Stage.Dark)
+                {
+                    beacons.Add(struck);
+                    RefreshLight();
+                }
                 break;
             case PantherSpirit:
                 lightning?.Strike(Field.Top(struck), radius, MouseTrapMarks.PantherBlue);
@@ -992,13 +1181,15 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 Foresight = best;
                 break;
         }
+        // The music turns as the strike lands (and after it has shown what it did, in the fog).
+        CueMusic(casting);
     }
 
     // After the power has landed, he takes his turn, unless it cost none (the bolt on the island,
     // the breach, foresight) or free walls are still to place.
     private void Resolve()
     {
-        bool sea = CurrentStage == Stage.Sea;
+        bool sea = CurrentStage != Stage.Island;
         switch (casting)
         {
             case -1:
@@ -1045,8 +1236,14 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     private void MouseTurn()
     {
-        MouseTrapBoard.Step step = Board.MouseTurn();
+        seenAtHop = VillainShown();
+        // Hidden in the fog he slinks away from the light; found, he runs by the board's rules.
+        bool lurking = Hunting;
+        MouseTrapBoard.Step step = lurking
+            ? Board.SneakTo(MouseTrapDark.Lurk(Board, litHexes, MouseTrapDark.Beam(Board, DarkSea.Grid, Lantern, MouseTrapDark.NextNotch(BeamNotch))))
+            : Board.MouseTurn();
         AfterHisTurn();
+        if (lurking && Hunting) AddGlimmer();
         hopPath.Clear();
         leap = false;
         switch (step.Kind)
@@ -1069,8 +1266,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 if (StageOneEnding) Music?.ToSea(HopDuration + StageTurnHold);
                 Enter(Phase.Escaped);
                 break;
+            case MouseTrapBoard.StepKind.Snared:
+                // Every way out runs through the beam: it swings onto him where he stands.
+                CaughtInTheLight();
+                break;
             case MouseTrapBoard.StepKind.Stuck:
-                ShowNotice(StuckText);
+                if (VillainShown()) ShowNotice(StuckText);
                 Enter(Phase.Aiming);
                 break;
             case MouseTrapBoard.StepKind.Waited:
@@ -1079,18 +1280,39 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             default:
                 message = CaughtText;
                 if (StageOneEnding) Music?.ToSea(StageTurnHold);
-                else Music?.ToEnding(0f);
+                else if (!StageTwoEnding) Music?.ToEnding(0f);
                 Enter(Phase.Caught);
                 float toDrop = Music != null ? Music.SecondsToDrop : float.NaN;
-                resultHold = !StageOneEnding ? ResultHoldTime : float.IsNaN(toDrop) ? StageTurnHold : Mathf.Clamp(toDrop, 0.5f, MaxDropWait);
+                resultHold = StageTwoEnding ? TrappedHold : !StageOneEnding ? ResultHoldTime :
+                    float.IsNaN(toDrop) ? StageTurnHold : Mathf.Clamp(toDrop, 0.5f, MaxDropWait);
                 break;
         }
+    }
+
+    // Cornered in the lighthouse's beam (or knocked into it): the beam swings onto him and he is
+    // caught, as when shut in.
+    private void CaughtInTheLight()
+    {
+        message = SnaredText;
+        beamFocus = Board.Mouse;
+        // The fog lifts round him as the beam finds him.
+        if (CurrentStage == Stage.Dark && fog != null)
+        {
+            var shine = new HashSet<Hex>(litHexes) { Board.Mouse };
+            for (int d = 0; d < 6; d++) shine.Add(Board.Mouse.Neighbour(d));
+            fog.SetLit(shine);
+        }
+        Music?.ToEnding(0f);
+        resultHold = ResultHoldTime;
+        Enter(Phase.Caught);
     }
 
     // Whatever his turn changed: walls of light fading on the water, the slick spreading, the patrol
     // leaving, the foresight spent.
     private void AfterHisTurn()
     {
+        // In the fog the lighthouse's beam turns a notch while he runs.
+        if (CurrentStage == Stage.Dark && Board.State == MouseTrapBoard.Outcome.Playing) TurnBeam(MouseTrapDark.NextNotch(BeamNotch));
         foreach (Hex hex in Board.Faded) Walls?.Lower(hex);
         MouseTrapMarks marks = Marks;
         marks?.SetSticky(Board.Sticky);
@@ -1115,7 +1337,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private Vector3 Beyond(MouseTrapBoard.Step step)
     {
         if (CurrentStage == Stage.Island) return Island.WaterBeyond(step.From, step.Direction) + Vector3.up * (MouseSize * 0.2f);
-        Vector2 c = Sea.Grid.Centre(step.To);
+        Vector2 c = Field.Grid.Centre(step.To);
         return new Vector3(c.x, Sea.SeaLevel + deckLift + MouseSize * 0.5f, c.y);
     }
 
@@ -1239,7 +1461,16 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             if (walls != null && walls.Root != null) walls.Root.gameObject.SetActive(false);
         }
         if (Sea != null) Sea.Reveal = Mathf.Clamp01((phaseTime - RevealStart) / RevealTime);
-        if (phaseTime >= StageBreakTime) Enter(Phase.Aiming);
+        if (phaseTime >= StageBreakTime)
+        {
+            Enter(Phase.Aiming);
+            // The first time on the water, Orca says why the walls won't hold.
+            if (!warned)
+            {
+                warned = true;
+                warningTime = 0f;
+            }
+        }
     }
 
     // From a sea hex, up to steps hexes further out (each to the deepest water beside it, the
@@ -1265,6 +1496,264 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return hex;
     }
 
+    // Stage two is over, shut in: he isn't done yet. The sea's board grows DarkRings rings deeper
+    // (DarkSea); the sea's walls stand on in it (they block him but give no light), the orb takes him
+    // out of his cage to a hex hidden in the fog (MouseTrapDark.Hide), and the lighthouse's beam
+    // swings onto his empty cage. He runs true and holds his course (the way he blinked to start
+    // with). The spirits are renewed; TickDarkBreak plays the rest. Without a bigger sea the sea's
+    // trap wins.
+    private void BeginDarkBreak()
+    {
+        if (!EnsureDark())
+        {
+            Music?.ToEnding(0f);
+            BeginEnding();
+            return;
+        }
+        zoomTarget = 0f;
+        breakFrom = mouse != null ? mouse.transform.position : MouseRest(SeaBoard.Mouse);
+        var blocked = new List<Hex>(DarkSea.Walls);
+        blocked.AddRange(SeaBoard.Sunk);
+        DarkBoard = new MouseTrapBoard(DarkSea.Cells, blocked, gameSeed ^ 0xDA4C)
+        {
+            StrikeLife = 0,
+            GustEvery = DarkGustEvery,
+            BlunderChance = 0.0,
+            HoldsCourse = true
+        };
+        Hex cage = SeaBoard.Mouse;
+        StartNotch = MouseTrapDark.NotchOf(Lantern, DarkSea.Grid.Centre(cage));
+        darkDice = new System.Random(gameSeed ^ 0x61A3);
+        HashSet<Hex> firstBeam = MouseTrapDark.Beam(DarkBoard, DarkSea.Grid, Lantern, StartNotch);
+        // Somewhere the beam won't sweep for HideTurns of his turns.
+        var soon = new HashSet<Hex>();
+        for (int k = 0, notch = StartNotch; k <= MouseTrapDark.HideTurns; k++, notch = MouseTrapDark.NextNotch(notch))
+            soon.UnionWith(MouseTrapDark.Beam(DarkBoard, DarkSea.Grid, Lantern, notch));
+        DarkStart = MouseTrapDark.Hide(DarkBoard, cage, firstBeam, darkDice, soon);
+        DarkBoard.StartCourse = MouseTrapDark.CourseFrom(cage, DarkStart);
+        DarkBoard.Reset(DarkStart);
+        blinked = false;
+        beamOn = 0f;
+        beamFocus = null;
+        CurrentStage = Stage.Dark;
+        escaped = false;
+        message = null;
+        RefillPowers();
+        // The sea's own marks stop; its reefs stand on, as walls of the fog's board.
+        seaMarks?.SetSticky(new Hex[0]);
+        seaMarks?.SetGuarded(new Hex[0]);
+        seaMarks?.SetPreview(new Hex[0], Color.clear);
+        seaMarks?.ShowForesight(null, null, null);
+        hopPath.Clear();
+        leap = false;
+        StartHunt();
+        // No light until the beam comes on.
+        beamHexes = new HashSet<Hex>();
+        litHexes = new HashSet<Hex>();
+        litVersion++;
+        Aim = cage;
+        hasLine = false;
+        beamPlaced = false;
+        queuedMove = Vector2Int.zero;
+        DrawOverFog();
+        ThinFog();
+        Enter(Phase.DarkBreak);
+    }
+
+    // The hunt from its start: him hidden on his landing, no flares, walls or glimmers, the beam on
+    // its first notch (to be lit), the dice for his glimmers as they began.
+    private void StartHunt()
+    {
+        Spotted = false;
+        foundTime = -1f;
+        flares.Clear();
+        beacons.Clear();
+        glimmers.Clear();
+        darkDice = new System.Random(gameSeed ^ 0x61A3 ^ DarkStart.GetHashCode());
+        BeamNotch = StartNotch;
+        DarkBoard.Glare = new Hex[0];
+        darkMarks?.ShowGlimmers(glimmers);
+    }
+
+    // In the fog and not found yet: the hunt.
+    private bool Hunting => CurrentStage == Stage.Dark && DarkBoard != null && !Spotted && DarkBoard.State == MouseTrapBoard.Outcome.Playing;
+
+    // The lantern on the ground, where the beam turns about.
+    private Vector2 Lantern => new Vector2(LanternPosition.x, LanternPosition.z);
+
+    // Into the fog: his line while the bigger board's new rings ripple out past the old rim, the orb
+    // rising (the sea's walls dimming and the tint coming on with it), his vanishing from the cage (a
+    // purple flash), the fog rolling out over the board from the cage, then the lighthouse's beam
+    // coming on and swinging onto the empty cage, and his orb's first glimmer. Then the player's move,
+    // under Orca's line.
+    private void TickDarkBreak()
+    {
+        if (Sea != null) Sea.Reveal = 0f;
+        if (DarkSea != null)
+        {
+            float shown = (SeaRings + 1.5f) / (DarkSea.MaxDepth + 2f);
+            DarkSea.Reveal = Mathf.Lerp(shown, 1f, Mathf.Clamp01((phaseTime - GrowStart) / GrowTime));
+        }
+        orbAmount = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((phaseTime - OrbStart) / OrbRiseTime));
+        seaWalls?.SetAlpha(Mathf.Lerp(1f, ExtinguishedAlpha, orbAmount));
+        Hex cage = SeaBoard.Mouse;
+        if (!blinked && phaseTime >= BlinkStart + BlinkTime * 0.5f)
+        {
+            blinked = true;
+            lightning?.Strike(DarkSea.Top(cage), DarkSea.Grid.Radius, OrbPurple);
+        }
+        if (phaseTime >= FogStart && phaseTime < BeamStart) fog?.Roll(cage, null, (phaseTime - FogStart) / FogRollTime);
+        if (phaseTime >= BeamStart)
+        {
+            if (!beamsAwake) WakeLighthouseBeams();
+            if (beamOn <= 0f) TurnBeam(StartNotch);
+            beamOn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((phaseTime - BeamStart) / BeamRiseTime));
+        }
+        if (phaseTime < DarkBreakTime) return;
+        beamOn = 1f;
+        if (glimmers.Count == 0) AddGlimmer();
+        Enter(Phase.Aiming);
+    }
+
+    // The beam to a notch: the hexes it lights (which he shuns once found), and the light and fog.
+    private void TurnBeam(int notch)
+    {
+        BeamNotch = notch;
+        beamHexes = MouseTrapDark.Beam(DarkBoard, DarkSea.Grid, Lantern, notch);
+        DarkBoard.Glare = Spotted ? (IReadOnlyCollection<Hex>)beamHexes : new Hex[0];
+        RefreshLight();
+    }
+
+    // The lit hexes as they stand (the beam's, round each flare and wall, round him once found), and
+    // the fog over the rest. Light falling on him while he hides finds him.
+    private void RefreshLight(bool snap = false)
+    {
+        if (DarkBoard == null) return;
+        var lights = new List<Hex>(flares);
+        lights.AddRange(beacons);
+        litHexes = MouseTrapDark.Lit(DarkBoard, beamHexes, lights, Spotted ? DarkBoard.Mouse : (Hex?)null);
+        if (!Spotted && beamOn > 0f && litHexes.Contains(DarkBoard.Mouse) && DarkBoard.State == MouseTrapBoard.Outcome.Playing)
+        {
+            Spot();
+            return;
+        }
+        litVersion++;
+        fog?.SetLit(litHexes, snap);
+    }
+
+    // Found: THERE HE IS! His orb blazes (he is seen from now on and lights the hexes round him), the
+    // glimmers go, he fears the beam, and from his next turn he makes a beeline for the rim.
+    private void Spot()
+    {
+        Spotted = true;
+        foundTime = 0f;
+        glimmers.Clear();
+        darkMarks?.ShowGlimmers(glimmers);
+        DarkBoard.Glare = beamHexes;
+        ShowNotice(FoundText);
+        RefreshLight();
+    }
+
+    // His orb glimmers through the fog near him (the last GlimmersShown stay up, the newest brightest).
+    private void AddGlimmer()
+    {
+        if (DarkBoard == null || darkDice == null) return;
+        glimmers.Add(MouseTrapDark.Glimmer(DarkBoard, DarkBoard.Mouse, darkDice));
+        while (glimmers.Count > GlimmersShown) glimmers.RemoveAt(0);
+        darkMarks?.ShowGlimmers(glimmers);
+    }
+
+    // Whether he is drawn: always, but in the fog only once found (or on a lit hex), until he vanishes
+    // from his cage; shown again once caught or away.
+    private bool VillainShown()
+    {
+        if (CurrentStage != Stage.Dark || Board == null) return true;
+        if (CurrentPhase == Phase.DarkBreak) return phaseTime < BlinkStart + BlinkTime * 0.5f;
+        if (Spotted || Board.State != MouseTrapBoard.Outcome.Playing || escaped) return true;
+        return IsLit(Board.Mouse);
+    }
+
+    // The dark's ground, walls, marks, fog and orb, made as it first begins (the bigger sea takes a
+    // moment to lay out, so not before it is needed). False without a sea to grow.
+    private bool EnsureDark()
+    {
+        if (DarkSea != null) return true;
+        if (Island == null || Sea == null) return false;
+        DarkSea = MouseTrapSea.Build(gameObject.scene, Island, hexRadius * SeaHexScale, SeaRings + DarkRings, seam);
+        if (DarkSea == null || DarkSea.Exits.Count == 0)
+        {
+            DarkSea?.Dispose();
+            DarkSea = null;
+            return false;
+        }
+        darkWalls = new MouseTrapWalls(gameObject.scene, DarkSea, null, seam);
+        darkMarks = new MouseTrapMarks(gameObject.scene, DarkSea, view, seam);
+        fog = new MouseTrapFog(gameObject.scene, DarkSea, DarkSea.Cells, seam);
+        MakeOrb();
+        return true;
+    }
+
+    // The lighthouse's own turning beams come back on for the fog, turned by the game instead of
+    // their own clock: each is measured for the bearing it points along (from its pivot to the
+    // middle of what it draws), and put back as it was if the game is left.
+    private void WakeLighthouseBeams()
+    {
+        beamsAwake = true;
+        sceneBeams.Clear();
+        Transform tower = lookout != null && lookout.parent != null ? lookout.parent : lookout;
+        if (tower == null) return;
+        foreach (LighthouseBeam beam in tower.GetComponentsInChildren<LighthouseBeam>(true))
+        {
+            Transform pivot = beam.transform;
+            Vector3 reach = Vector3.zero;
+            int parts = 0;
+            foreach (MeshFilter part in pivot.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (part.sharedMesh == null) continue;
+                reach += part.transform.TransformPoint(part.sharedMesh.bounds.center) - pivot.position;
+                parts++;
+            }
+            if (parts == 0) reach = pivot.forward;
+            float bearing = MouseTrapDark.Bearing(Vector2.zero, new Vector2(reach.x, reach.z));
+            sceneBeams.Add((pivot, pivot.rotation, bearing));
+            paused.Add((beam, beam.enabled));
+            beam.enabled = false;
+            if (!beam.gameObject.activeSelf) beam.gameObject.SetActive(true);
+        }
+        beamBearing = sceneBeams.Count > 0 ? sceneBeams[0].bearing : MouseTrapDark.NotchBearing(StartNotch);
+    }
+
+    // The lighthouse's beams swing (the short way, BeamSwing degrees a second) onto the notch's
+    // bearing, or onto him once he is caught in it.
+    private void TurnSceneBeams(float deltaTime)
+    {
+        if (!beamsAwake || CurrentStage != Stage.Dark) return;
+        float target = beamFocus.HasValue && DarkSea != null ? MouseTrapDark.Bearing(Lantern, DarkSea.Grid.Centre(beamFocus.Value)) : MouseTrapDark.NotchBearing(BeamNotch);
+        beamBearing = Mathf.MoveTowardsAngle(beamBearing, target, BeamSwing * Mathf.Max(0f, deltaTime));
+        // A turn about +y by an angle takes a bearing down by that angle.
+        foreach (var (pivot, rest, bearing) in sceneBeams)
+            if (pivot != null) pivot.rotation = Quaternion.AngleAxis(bearing - beamBearing, Vector3.up) * rest;
+    }
+
+    // What must still read over the dark's fog: the aim's shaft, his beacon and figure, the lightning.
+    private void DrawOverFog()
+    {
+        if (beamMaterial != null) beamMaterial.renderQueue = OverFog;
+        if (beaconMaterial != null) beaconMaterial.renderQueue = OverFog;
+        if (outlineMaterial != null) outlineMaterial.renderQueue = OverFog + 1;
+        if (mouseMaterial != null) mouseMaterial.renderQueue = OverFog + 2;
+        lightning?.DrawOver(OverFog);
+    }
+
+    // A hex's neighbours on the board being played.
+    private List<Hex> Beside(Hex hex)
+    {
+        var beside = new List<Hex>(6);
+        for (int d = 0; d < 6; d++)
+            if (Board.Contains(hex.Neighbour(d))) beside.Add(hex.Neighbour(d));
+        return beside;
+    }
+
     // TRY AGAIN: fades out, raises the island back and starts over (false until it can be
     // pressed, a moment after the lost screen comes up).
     public bool Retry()
@@ -1282,7 +1771,20 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private void ResetRound()
     {
         Retries++;
-        if (CurrentStage == Stage.Sea)
+        if (CurrentStage == Stage.Dark)
+        {
+            // The hunt again from where he hid, the sea's walls still standing, no flares or walls, the
+            // beam back on its first notch.
+            DarkBoard.Reset(DarkStart);
+            darkWalls?.Clear();
+            darkMarks?.Clear();
+            beamFocus = null;
+            StartHunt();
+            beamHexes = MouseTrapDark.Beam(DarkBoard, DarkSea.Grid, Lantern, StartNotch);
+            RefreshLight(true);
+            AddGlimmer();
+        }
+        else if (CurrentStage == Stage.Sea)
         {
             SeaBoard.Reset(SeaStart);
             seaWalls?.Clear();
@@ -1353,11 +1855,21 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (marks == null || current == null) return;
         bool aiming = CurrentPhase == Phase.Aiming;
         int power = aiming ? (FreeWalls > 0 ? -1 : Selected) : -2;
-        var now = (power, Aim, CurrentStage, current.Mouse, Foresight, FreeWalls);
+        var now = (power, Aim, CurrentStage, current.Mouse, Foresight, FreeWalls, litVersion);
         if (marksShown && now.Equals(shownFor)) return;
         shownFor = now;
         marksShown = true;
-        marks.SetPreview(PowerReach(power, Aim), CanCast(power, Aim) ? SpiritColour(power) : RefusedRed);
+        // In the dark the light previews the neighbours its wall would light (only the hex, in red,
+        // where it can't go).
+        if (CurrentStage == Stage.Dark && power == -1)
+        {
+            bool can = CanCast(-1, Aim);
+            // A flare previews the seven hexes it would light; a wall the six round it.
+            var reach = Beside(Aim);
+            if (Hunting) reach.Add(Aim);
+            marks.SetPreview(can ? reach : new List<Hex> { Aim }, can ? (Hunting ? MouseTrapMarks.AntelopeGold : MouseTrapWalls.SpiritLight) : RefusedRed);
+        }
+        else marks.SetPreview(PowerReach(power, Aim), CanCast(power, Aim) ? SpiritColour(power) : RefusedRed);
         if (Foresight.HasValue)
             marks.ShowForesight(Foresight, current.Mouse, current.PredictStep(aiming && current.CanStrike(Aim) ? Aim : (Hex?)null));
     }
@@ -1368,7 +1880,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     {
         var reach = new List<Hex>();
         MouseTrapBoard current = Board;
-        bool sea = CurrentStage == Stage.Sea;
+        bool sea = CurrentStage != Stage.Island;
         switch (power)
         {
             case PantherSpirit:
@@ -1424,6 +1936,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private bool Setup()
     {
         int seed = Seed ?? System.Environment.TickCount;
+        gameSeed = seed;
         var copies = new Dictionary<Mesh, Mesh>();
         for (int i = 0; i < Mathf.Min(unreadableMeshes.Count, readableCopies.Count); i++)
             if (unreadableMeshes[i] != null && readableCopies[i] != null) copies[unreadableMeshes[i]] = readableCopies[i];
@@ -1481,9 +1994,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         }
 
         mouse = CreateVillain(out mouseMaterial);
+        mouseScale = mouse.transform.localScale;
+        villainRenderers = mouse.GetComponentsInChildren<Renderer>(true);
         SceneManager.MoveGameObjectToScene(mouse, gameObject.scene);
         mouseTurn = Quaternion.identity;
-        spyglass = new MouseTrapSpyglass(gameObject.scene, view, mouse.GetComponentInChildren<SpriteRenderer>());
 
         lights = new GameObject("Mouse trap lights");
         SceneManager.MoveGameObjectToScene(lights, gameObject.scene);
@@ -1652,13 +2166,41 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         Sea?.Dispose();
         Sea = null;
         SeaBoard = null;
+        darkWalls?.Dispose();
+        darkWalls = null;
+        darkMarks?.Dispose();
+        darkMarks = null;
+        fog?.Dispose();
+        fog = null;
+        DarkSea?.Dispose();
+        DarkSea = null;
+        DarkBoard = null;
+        beacons.Clear();
+        litHexes = new HashSet<Hex>();
+        if (orb != null) DestroyNow(orb);
+        orb = null;
+        orbLight = null;
+        orbHalo = null;
+        foreach (Object o in new Object[] { orbMaterial, orbHaloMaterial, orbSprite, orbHaloSprite, orbTexture, orbHaloTexture }) if (o != null) DestroyNow(o);
+        // The lighthouse's beams back as they were turned (their clocks and their being on are put
+        // back with the rest below).
+        foreach (var (pivot, rest, _) in sceneBeams) if (pivot != null) pivot.rotation = rest;
+        sceneBeams.Clear();
+        beamsAwake = false;
+        beamHexes = new HashSet<Hex>();
+        beamOn = 0f;
+        beamFocus = null;
+        Spotted = false;
+        foundTime = -1f;
+        flares.Clear();
+        glimmers.Clear();
+        orbAmount = 0f;
         if (boat != null) DestroyNow(boat);
         boat = null;
         if (dieFaces != null)
             foreach (Texture2D face in dieFaces) if (face != null) DestroyNow(face);
         dieFaces = null;
-        spyglass?.Dispose();
-        spyglass = null;
+        warningTime = -1f;
         if (halo != null) DestroyNow(halo);
         halo = null;
         Sightline?.Dispose();
@@ -1796,7 +2338,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private Vector3 MouseRest(Hex hex)
     {
         Vector3 at = Field.Surface(hex);
-        if (CurrentStage == Stage.Sea && Sea != null) at.y = Sea.SeaLevel + deckLift;
+        if (CurrentStage != Stage.Island && Sea != null) at.y = Sea.SeaLevel + deckLift;
         return at + Vector3.up * (MouseSize * 0.5f);
     }
 
@@ -1829,6 +2371,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 lean = Mathf.Sin(t * Mathf.PI) * 12f;
                 break;
             }
+            case Phase.DarkBreak:
+                // Where he stands until he vanishes, then (hidden) where the orb took him.
+                position = phaseTime < BlinkStart + BlinkTime * 0.5f ? breakFrom : MouseRest(DarkStart);
+                break;
         }
         if (escaped)
         {
@@ -1845,8 +2391,14 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (mouse.GetComponentInChildren<SpriteRenderer>() != null && view != null)
             rotation = Quaternion.Euler(0f, view.transform.eulerAngles.y, lean);
         mouse.transform.SetPositionAndRotation(position, rotation);
+        mouse.transform.localScale = mouseScale * BlinkScale;
+        // In the fog he (with his beacon, boat and orb) shows only where light falls.
+        bool shown = VillainShown();
+        foreach (Renderer drawn in villainRenderers) if (drawn != null && drawn.enabled != shown) drawn.enabled = shown;
+        if (beacon != null && beacon.activeSelf != shown) beacon.SetActive(shown);
         PoseBeacon(position - Vector3.up * (MouseSize * 0.5f));
         PoseBoat(position - Vector3.up * (MouseSize * 0.5f));
+        PoseOrb(position - Vector3.up * (MouseSize * 0.5f));
         if (outlineMaterial != null)
         {
             // Red, pulsing a little.
@@ -1860,13 +2412,147 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private void PoseBoat(Vector3 feet)
     {
         if (boat == null) return;
-        bool afloat = CurrentStage == Stage.Sea && (CurrentPhase != Phase.StageBreak || phaseTime >= DiveTime);
+        // Gone with him while he blinks out of his cage into the dark.
+        bool blinking = CurrentPhase == Phase.DarkBreak && phaseTime >= BlinkStart && phaseTime < BlinkStart + BlinkTime;
+        bool afloat = CurrentStage != Stage.Island && (CurrentPhase != Phase.StageBreak || phaseTime >= DiveTime) && !blinking && VillainShown();
         if (boat.activeSelf != afloat) boat.SetActive(afloat);
         if (!afloat) return;
         float clock = Time.time;
         Quaternion turn = Quaternion.LookRotation(heading, Vector3.up) * Quaternion.Euler(Mathf.Sin(clock * 1.3f) * 2.5f, 0f, Mathf.Sin(clock * 1.7f) * 4f);
         boat.transform.rotation = turn;
         boat.transform.position = feet - boat.transform.TransformVector(boatBench);
+    }
+
+    // How big he is drawn: shrinking to nothing and back as he blinks out of his cage.
+    private float BlinkScale
+    {
+        get
+        {
+            if (CurrentPhase != Phase.DarkBreak) return 1f;
+            float t = (phaseTime - BlinkStart) / BlinkTime;
+            if (t <= 0f || t >= 1f) return 1f;
+            return Mathf.SmoothStep(0f, 1f, Mathf.Abs(t * 2f - 1f));
+        }
+    }
+
+    // Al Cachud's orb over his head in the dark, rising as it goes up (OrbRaised), facing the view,
+    // its glow and light pulsing.
+    private void PoseOrb(Vector3 feet)
+    {
+        if (orb == null) return;
+        bool showing = CurrentStage == Stage.Dark && orbAmount > 0f && mouse != null && VillainShown();
+        if (orb.activeSelf != showing) orb.SetActive(showing);
+        if (!showing) return;
+        float clock = Time.realtimeSinceStartup;
+        // Up through his leant-back figure: from his hands to over his head.
+        Vector3 up = mouse.transform.rotation * Quaternion.Euler(VillainLean, 0f, 0f) * Vector3.up;
+        float height = MouseSize * VillainHeight * Mathf.Lerp(0.55f, 1.15f, orbAmount) + Mathf.Sin(clock * 2.4f) * 0.4f;
+        orb.transform.SetPositionAndRotation(feet + up * height, view != null ? view.transform.rotation : Quaternion.identity);
+        orb.transform.localScale = Vector3.one * (MouseSize * OrbSize * Mathf.Lerp(0.4f, 1f, orbAmount) * BlinkScale);
+        float pulse = 0.8f + 0.2f * Mathf.Sin(clock * 4.2f);
+        if (orbHalo != null) orbHalo.color = new Color(OrbPurple.r, OrbPurple.g, OrbPurple.b, 0.75f * orbAmount * pulse);
+        if (orbLight != null) orbLight.intensity = 9f * orbAmount * pulse;
+    }
+
+    // The orb: a glowing purple ball (its own pixel art) in a soft halo, with a light that tints the
+    // water round him; drawn over the fog, hidden until the dark.
+    private void MakeOrb()
+    {
+        orb = new GameObject("Al Cachud's orb");
+        SceneManager.MoveGameObjectToScene(orb, gameObject.scene);
+        Shader sprites = Shader.Find("Sprites/Default");
+        orbTexture = OrbArt();
+        orbHaloTexture = GlowArt();
+        orbSprite = Sprite.Create(orbTexture, new Rect(0f, 0f, orbTexture.width, orbTexture.height), new Vector2(0.5f, 0.5f), orbTexture.width);
+        orbHaloSprite = Sprite.Create(orbHaloTexture, new Rect(0f, 0f, orbHaloTexture.width, orbHaloTexture.height), new Vector2(0.5f, 0.5f), orbHaloTexture.width);
+        var halo = new GameObject("Glow");
+        halo.transform.SetParent(orb.transform, false);
+        halo.transform.localScale = Vector3.one * 4f;
+        orbHalo = halo.AddComponent<SpriteRenderer>();
+        orbHalo.sprite = orbHaloSprite;
+        orbHalo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var ball = new GameObject("Ball");
+        ball.transform.SetParent(orb.transform, false);
+        SpriteRenderer drawn = ball.AddComponent<SpriteRenderer>();
+        drawn.sprite = orbSprite;
+        drawn.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        drawn.sortingOrder = orbHalo.sortingOrder + 1;
+        if (sprites != null)
+        {
+            orbHaloMaterial = new Material(sprites) { name = "Orb glow", renderQueue = OverFog + 5 };
+            orbMaterial = new Material(sprites) { name = "Orb", renderQueue = OverFog + 10 };
+            orbHalo.sharedMaterial = orbHaloMaterial;
+            drawn.sharedMaterial = orbMaterial;
+        }
+        var glow = new GameObject("Orb light");
+        glow.transform.SetParent(orb.transform, false);
+        orbLight = glow.AddComponent<Light>();
+        orbLight.type = LightType.Point;
+        orbLight.color = OrbPurple;
+        orbLight.range = 70f;
+        orbLight.shadows = LightShadows.None;
+        orbLight.intensity = 0f;
+        orb.SetActive(false);
+    }
+
+    // The orb in pixel art: a ball lit from the top left in four bands of purple, a dark rim and a
+    // white glint.
+    private static Texture2D OrbArt()
+    {
+        const int Size = 24;
+        var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+        {
+            name = "Al Cachud's orb",
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var pixels = new Color32[Size * Size];
+        var middle = new Vector2(Size * 0.5f, Size * 0.5f);
+        var lightFrom = new Vector2(Size * 0.36f, Size * 0.66f);
+        var glint = new Vector2(Size * 0.34f, Size * 0.7f);
+        Color deep = new Color32(80, 22, 140, 255), bright = new Color32(240, 190, 255, 255), rim = new Color32(40, 10, 64, 255);
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+            {
+                var point = new Vector2(x + 0.5f, y + 0.5f);
+                float d = Vector2.Distance(point, middle) / (Size * 0.5f);
+                Color colour;
+                if (d > 1f) colour = Color.clear;
+                else if (d > 0.86f) colour = rim;
+                else if (Vector2.Distance(point, glint) < 1.6f) colour = Color.white;
+                else
+                {
+                    float shade = Mathf.Clamp01(1f - Vector2.Distance(point, lightFrom) / (Size * 0.72f));
+                    colour = Color.Lerp(deep, bright, Mathf.Floor(shade * 4f) / 3f);
+                }
+                pixels[y * Size + x] = colour;
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
+    }
+
+    // A soft round glow, white, fading out to its edge.
+    private static Texture2D GlowArt()
+    {
+        const int Size = 32;
+        var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+        {
+            name = "Orb glow",
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var pixels = new Color32[Size * Size];
+        var middle = new Vector2(Size * 0.5f, Size * 0.5f);
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+            {
+                float d = Mathf.Clamp01(Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), middle) / (Size * 0.5f));
+                pixels[y * Size + x] = new Color32(255, 255, 255, (byte)(255f * (1f - d) * (1f - d)));
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
     }
 
     // The red beacon over the villain: a door beacon's column of light in red, standing at his
@@ -1968,7 +2654,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         flat.y = 0f;
         if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
         flat.Normalize();
-        rotation = Quaternion.LookRotation(Quaternion.AngleAxis(CurrentStage == Stage.Sea ? SeaPitch : EaglePitch, Vector3.Cross(Vector3.up, flat)) * flat);
+        rotation = Quaternion.LookRotation(Quaternion.AngleAxis(CurrentStage == Stage.Island ? EaglePitch : SeaPitch, Vector3.Cross(Vector3.up, flat)) * flat);
         Vector3 right = rotation * Vector3.right, up = rotation * Vector3.up, forward = rotation * Vector3.forward;
         float tanV = Mathf.Tan(EagleFov * 0.5f * Mathf.Deg2Rad) / EagleMargin;
         float aspect = view != null && view.aspect > 0.01f ? view.aspect : 16f / 9f;
@@ -2055,6 +2741,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 poolMaterial.SetColor("_Color", colour * (PoolBrightness * beamStrength * (1f + 2.5f * glow)));
             }
         }
+        TurnSceneBeams(deltaTime);
     }
 
     // The aiming beam: a six-sided shaft from the lantern whose foot is the hex (Orca/Hex Beam),
@@ -2201,17 +2888,32 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             return;
         }
         int p = Mathf.Max(1, Mathf.RoundToInt(3f * InteractPrompt.UIScale()));
+        // The orb's tint over the world, under the game's own lettering.
+        if (CurrentStage == Stage.Dark && orbAmount > 0f)
+        {
+            Color untinted = GUI.color;
+            GUI.color = new Color(DarkTint.r, DarkTint.g, DarkTint.b, TintAlpha * orbAmount);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = untinted;
+        }
         if (!PauseMenu.IsPaused) Sightline?.Draw();
         bool playing = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving ||
             CurrentPhase == Phase.Rolling || CurrentPhase == Phase.Splitting;
         float line = (PixelFont.CapHeight + 5) * p;
         // The controls up top for the whole game, the stage under them, and on the sea a warning the
         // turn before the wind fills his sail.
-        if ((playing || CurrentPhase == Phase.StageBreak) && !PauseMenu.IsPaused)
+        if ((playing || CurrentPhase == Phase.StageBreak || CurrentPhase == Phase.DarkBreak) && !PauseMenu.IsPaused)
         {
             Centred(22f, ControlSettings.UsesMouse ? MouseControlsLine : KeysControlsLine, p, Color.white);
-            Centred(22f + line, StageNames[CurrentStage == Stage.Sea ? 1 : 0], p, Gold);
-            if (CurrentStage == Stage.Sea && playing && Board != null && Board.GustNext)
+            Centred(22f + line, StageNames[(int)CurrentStage], p, Gold);
+            // In the fog: the way to win.
+            if (CurrentStage == Stage.Dark && (playing || CurrentPhase == Phase.DarkBreak) && beamOn > 0f)
+            {
+                float throb = 0.75f + 0.25f * Mathf.Sin(Time.realtimeSinceStartup * 3f);
+                Color goal = Spotted ? new Color(1f, 0.55f, 0.4f, throb * beamOn) : new Color(OrbPurple.r, OrbPurple.g, OrbPurple.b, throb * beamOn);
+                Centred(22f + line * 2f, Spotted ? ObjectiveText : HuntText, p, goal);
+            }
+            if (CurrentStage != Stage.Island && playing && Board != null && Board.GustNext)
             {
                 float pulse = 0.7f + 0.3f * Mathf.Sin(Time.realtimeSinceStartup * 6f);
                 Centred(22f + line * 2f, GustText, p, new Color(1f, 0.5f, 0.35f, pulse));
@@ -2225,15 +2927,28 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             Centred(Screen.height * 0.3f, CaughtOnIsland ? BrokeFreeText : TookToSeaText, p * 2, new Color(Gold.r, Gold.g, Gold.b, show));
             if (phaseTime >= DiveTime) Centred(Screen.height * 0.3f + line * 2.4f, AfterHimText, p * 2, new Color(1f, 1f, 1f, show));
         }
+        // Shut in on the sea, he isn't done yet.
+        if (Speech != null)
+        {
+            float say = Mathf.Clamp01(phaseTime / 0.3f) * Mathf.Clamp01((SayTime - phaseTime) / 0.3f);
+            DrawCard(Speaker.AlCachud, "AL CACHUD", CachudRed, NotDoneText, null, say, Mathf.Round(Screen.height * 0.28f), p * 2);
+        }
+        // Found, he curses the light as he runs.
+        if (foundTime >= 0f && foundTime < FleeSayTime && CurrentStage == Stage.Dark && playing)
+        {
+            float say = Mathf.Clamp01(foundTime / 0.3f) * Mathf.Clamp01((FleeSayTime - foundTime) / 0.3f);
+            DrawCard(Speaker.AlCachud, "AL CACHUD", CachudRed, FleeText, null, say, Mathf.Round(Screen.height * 0.18f), p);
+        }
         if (Notice != null && playing) Centred(Screen.height * 0.36f, Notice, p * 2, new Color(Gold.r, Gold.g, Gold.b, Mathf.Clamp01(noticeTime / 0.4f)));
         if (CurrentPhase == Phase.Rolling) DrawDie(p);
         bool watched = playing || CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped || CurrentPhase == Phase.Lost ||
-            CurrentPhase == Phase.Retrying || CurrentPhase == Phase.StageBreak;
+            CurrentPhase == Phase.Retrying || CurrentPhase == Phase.StageBreak || CurrentPhase == Phase.DarkBreak;
         if (watched && !PauseMenu.IsPaused)
         {
             DrawSpirits(p);
             if (playing) DrawPower(p);
-            spyglass?.Draw(p, 1f - fade);
+            if (CurrentStage == Stage.Sea) DrawCountdowns(p, 1f - fade);
+            DrawWarning(p, line);
         }
         if (fade > 0f)
         {
@@ -2258,25 +2973,105 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         }
     }
 
+    // On the sea, over every wall of light: how many more of his turns it holds, in the spirits'
+    // blue, gold on its second to last and pulsing red on its last, on a dark tag.
+    private void DrawCountdowns(int p, float alpha)
+    {
+        if (view == null || seaWalls == null || Board == null || alpha <= 0f) return;
+        int big = p * 2;
+        Color previous = GUI.color;
+        foreach (Hex hex in Board.Sunk)
+        {
+            int left = Countdown(hex);
+            if (left < 1) continue;
+            Vector3 at = Field.Top(hex) + Vector3.up * Mathf.Max(1f, seaWalls.Height(hex) * 0.5f);
+            Vector3 screen = view.WorldToScreenPoint(at);
+            if (screen.z <= 0f) continue;
+            string text = left.ToString();
+            float width = PixelFont.Measure(text) * big, height = PixelFont.CapHeight * big;
+            var tag = new Rect(Mathf.Round(screen.x - width * 0.5f - p * 2f), Mathf.Round(Screen.height - screen.y - height * 0.5f - p * 2f),
+                width + p * 4f, height + p * 4f);
+            float pulse = left == 1 ? 0.65f + 0.35f * Mathf.Sin(Time.realtimeSinceStartup * 8f) : 1f;
+            Color colour = left == 1 ? CountdownRed : left == 2 ? Gold : MouseTrapWalls.SpiritLight;
+            GUI.color = new Color(0.04f, 0.06f, 0.1f, 0.7f * alpha);
+            GUI.DrawTexture(tag, Texture2D.whiteTexture);
+            GUI.color = previous;
+            PixelFont.Draw(new Vector2(tag.x + p * 2f, tag.y + p * 2f), text, big,
+                new Color(colour.r, colour.g, colour.b, alpha * pulse), new Color(0f, 0f, 0f, 0.9f * alpha));
+        }
+        GUI.color = previous;
+    }
+
+    // Orca's warning as the sea's stage begins, under the controls and the stage's name (and the
+    // wind's warning's place).
+    private void DrawWarning(int p, float line) =>
+        DrawCard(Speaker.Orca, "ORCA", SpiritGlow, WeakenedText, CountdownHint, WarningAlpha, Mathf.Round(22f + line * 3.2f), p);
+
+    // A speaker's card: their head, their name and a line (and a fainter line under it, if any) on a
+    // dark card with a gold rim, centred across the screen with its top at y.
+    private static void DrawCard(Speaker speaker, string name, Color nameColour, string text, string hint, float alpha, float y, int p)
+    {
+        if (alpha <= 0f) return;
+        Portrait art = DialoguePortraits.Get(speaker);
+        float head = 22f * p;
+        int rows = hint != null ? 3 : 2;
+        float textWidth = Mathf.Max(PixelFont.Measure(name), Mathf.Max(PixelFont.Measure(text), hint != null ? PixelFont.Measure(hint) : 0)) * p;
+        float textHeight = PixelFont.CapHeight * p * rows + p * 3f * (rows - 1);
+        float width = head + p * 6f + textWidth + p * 12f;
+        float height = Mathf.Max(head, textHeight) + p * 10f;
+        var card = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(y), Mathf.Round(width), Mathf.Round(height));
+        Color previous = GUI.color;
+        GUI.color = new Color(Gold.r, Gold.g, Gold.b, alpha);
+        GUI.DrawTexture(card, Texture2D.whiteTexture);
+        GUI.color = new Color(0.05f, 0.07f, 0.12f, 0.94f * alpha);
+        GUI.DrawTexture(new Rect(card.x + p, card.y + p, card.width - 2 * p, card.height - 2 * p), Texture2D.whiteTexture);
+        GUI.color = previous;
+        var box = new Rect(card.x + p * 6f, Mathf.Round(card.center.y - head * 0.5f), head, head);
+        if (art.IsValid)
+        {
+            float aspect = art.UV.width * art.Texture.width / Mathf.Max(1f, art.UV.height * art.Texture.height);
+            Rect fit = aspect >= 1f
+                ? new Rect(box.x, box.yMax - box.height / aspect, box.width, box.height / aspect)
+                : new Rect(box.center.x - box.width * aspect * 0.5f, box.y, box.width * aspect, box.height);
+            Graphics.DrawTexture(fit, art.Texture, art.UV, 0, 0, 0, 0, new Color(0.5f, 0.5f, 0.5f, 0.5f * alpha));
+        }
+        float x = box.xMax + p * 6f;
+        float top = card.y + Mathf.Round((card.height - textHeight) * 0.5f);
+        float row = PixelFont.CapHeight * p + p * 3f;
+        Color shadow = new Color(0f, 0f, 0f, 0.9f * alpha);
+        PixelFont.Draw(new Vector2(x, top), name, p, new Color(nameColour.r, nameColour.g, nameColour.b, alpha), shadow);
+        PixelFont.Draw(new Vector2(x, top + row), text, p, new Color(1f, 1f, 1f, alpha), shadow);
+        if (hint != null)
+            PixelFont.Draw(new Vector2(x, top + row * 2f), hint, p,
+                new Color(MouseTrapWalls.SpiritLight.r, MouseTrapWalls.SpiritLight.g, MouseTrapWalls.SpiritLight.b, 0.85f * alpha), shadow);
+    }
+
     // What the light, or the spirit called on, will do this turn: its name in its colour over the
     // spirits, and a line on what it does under that (red for a moment when the aim won't take it).
     private void DrawPower(int p)
     {
         float edge = 14f * InteractPrompt.UIScale();
-        int stage = CurrentStage == Stage.Sea ? 1 : 0;
+        int stage = CurrentStage == Stage.Island ? 0 : 1;
         int power = FreeWalls > 0 ? -1 : Selected;
         string title, hint;
         Color colour;
         if (FreeWalls > 0)
         {
-            title = "FREE WALLS: " + FreeWalls;
+            title = (Hunting ? "FREE FLARES: " : "FREE WALLS: ") + FreeWalls;
             hint = "HE WAITS WHILE YOU PLACE THEM";
             colour = MouseTrapMarks.AntelopeGold;
+        }
+        else if (power < 0 && Hunting)
+        {
+            title = "LIGHTHOUSE: FLARE";
+            hint = FlareHint;
+            colour = Gold;
         }
         else if (power < 0)
         {
             title = "LIGHTHOUSE: WALL OF LIGHT";
-            hint = stage == 1 ? "ON THE WATER IT FADES AFTER " + SeaWallTurns + " TURNS" : "OR CALL ON A SPIRIT WITH [1-4]";
+            hint = CurrentStage == Stage.Dark ? DarkHint :
+                stage == 1 ? "ON THE WATER IT FADES AFTER " + SeaWallTurns + " TURNS" : "OR CALL ON A SPIRIT WITH [1-4]";
             colour = Gold;
         }
         else

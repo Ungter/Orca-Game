@@ -6,6 +6,11 @@ using UnityEngine.UI;
 // Rounds 3 and 4 hide two panthers that must be found in order: while they are shown before the
 // shuffle, a big pixel "1" and "2" sits on each lifted hat right above its panther (HatPose.order)
 // and the prompt reads "1: BLUE PANTHER  2: YELLOW PANTHER"; the numbers go once the hats come down.
+// Rounds 1 and 2, with one panther, mix a fake-out among the swaps (two neighbouring hats slide
+// together, bump and slide back home; never the first or last move). Every round with three hats
+// or more finishes on the three-way shuffle: of three neighbouring hats (one of them a panther's),
+// left goes to middle, middle to right, and the right one arcs wide over both back to the left,
+// every hat in sight the whole time.
 // Winning writes the spell "A de gui" on the reward paper and banks it as one word, ADEGUI.
 // In the window A/D pick a hat and Enter lifts it; with the mouse controls (ControlSettings) the
 // pointer picks the hat it is over and a click lifts it, and a click on NEXT ROUND / RETRY ROUND
@@ -27,6 +32,11 @@ public class ShellMinigame : MonoBehaviour
     // The big find-order number on a lifted hat: cap height and offset above the hat's centre.
     private const float OrderFontSize = 48f;
     private const float OrderLift = 10f;
+    // A fake-out's hats stop when this much of a hat's width separates their centres: brims touching.
+    private const float BumpGap = 0.8f;
+    // How high the three-way shuffle's right hat arcs over the other two: twice a swap's hop, and
+    // still under the message line.
+    private const float WideArc = 70f;
 
     [SerializeField] private string victoryKeyword = "A de gui";
 
@@ -39,6 +49,10 @@ public class ShellMinigame : MonoBehaviour
     private static readonly Color Red = new Color32(210, 65, 55, 255);
 
     private enum Phase { Reveal, Shuffle, Guess, Found, RoundWon, Won, Lost }
+
+    // What the current shuffle move does: two hats trade places, two neighbours feint a swap, or
+    // every hat moves one place right with the rightmost arcing back to the left.
+    public enum ShuffleMove { Swap, FakeOut, ThreeWay }
 
     private static readonly int[] RoundHats = { 2, 3, 4, 5 };
     private static readonly int[] RoundPanthers = { 1, 1, 2, 2 };
@@ -112,6 +126,9 @@ public class ShellMinigame : MonoBehaviour
     private int swapB;
     private int previousA = -1;
     private int previousB = -1;
+    private ShuffleMove move;
+    // Bit i set: move i of this shuffle is a fake-out.
+    private int fakeOutMoves;
     // The hat picked with A/D in the window (the outdoor stage sets it from the nearest hat).
     private int hoveredHat = -1;
     // Where the A/D selection starts when a guess opens: the middle, then the last hat chosen.
@@ -127,11 +144,15 @@ public class ShellMinigame : MonoBehaviour
     private int ActiveHatCount => RoundHats[roundIndex];
     private int ShuffleMoves => 6 + roundIndex * 6;
     private float SwapSeconds => 0.78f - roundIndex * 0.13f;
+    // The fake-out goes there and back; the three-way shuffle's arc covers the whole row.
+    private float MoveSeconds => move == ShuffleMove.ThreeWay ? SwapSeconds * 1.6f :
+        move == ShuffleMove.FakeOut ? SwapSeconds * 1.3f : SwapSeconds;
     private float RevealSeconds => RevealTimes[roundIndex];
 
     public int HatCount => ActiveHatCount;
     public int PantherCount => RoundPanthers[roundIndex];
     public int RequestedPanther => targetPanther;
+    public ShuffleMove CurrentMove => move;
     public bool IsWorldGame => worldMode;
     public bool AcceptsGuess => phase == Phase.Guess && (!worldMode || worldPlayback);
     public bool CanContinue => (phase == Phase.RoundWon || phase == Phase.Lost) && phaseElapsed >= ResultSeconds;
@@ -143,7 +164,7 @@ public class ShellMinigame : MonoBehaviour
         phase == Phase.RoundWon ? "FOUND THEM! Ready for the next round?" :
         phase == Phase.Won ? "ALL FOUR ROUNDS CLEARED!" : LossMessage;
     public string Instructions => phase == Phase.Reveal ? PantherCount == 1 ? "Follow this hat through every swap." : OrderPrompt(PantherCount) :
-        phase == Phase.Shuffle ? $"{ShuffleMoves - movesLeft}/{ShuffleMoves} swaps" :
+        phase == Phase.Shuffle ? $"{ShuffleMoves - movesLeft}/{ShuffleMoves} moves" :
         phase == Phase.Guess ? $"{targetPanther}/{PantherCount} found. " +
             (worldMode ? ControlSettings.UsesMouse ? "Walk up to the requested panther's hat, or click it." : "Walk up to the requested panther's hat." :
                 ControlSettings.UsesMouse ? "Click the requested panther's hat, or pick it with A and D." : "Pick the requested panther's hat with A and D.") :
@@ -456,20 +477,35 @@ public class ShellMinigame : MonoBehaviour
             {
                 SetPhase(Phase.Shuffle);
                 movesLeft = ShuffleMoves;
+                fakeOutMoves = PlanFakeOuts();
                 ScheduleSwap();
             }
         }
         else if (phase == Phase.Shuffle)
         {
             swapElapsed += deltaTime;
-            float progress = Mathf.Clamp01(swapElapsed / SwapSeconds);
+            float progress = Mathf.Clamp01(swapElapsed / MoveSeconds);
             float eased = Mathf.SmoothStep(0f, 1f, progress);
             float arc = Mathf.Sin(progress * Mathf.PI);
             for (int i = 0; i < ActiveHatCount; i++)
             {
                 Hat hat = hats[i];
-                hat.x = Mathf.Lerp(hat.startX, hat.targetX, eased);
                 hat.color = Color.Lerp(hat.startColor, hat.targetColor, eased);
+                if (move == ShuffleMove.FakeOut)
+                {
+                    PoseFakeOut(hat, i, progress);
+                    continue;
+                }
+                hat.x = Mathf.Lerp(hat.startX, hat.targetX, eased);
+                if (move == ShuffleMove.ThreeWay)
+                {
+                    // The two sliding hats lean into the move; the wide one sails over them.
+                    bool wide = i == swapA;
+                    float travel = hat.targetX - hat.startX;
+                    hat.arc = wide ? arc * WideArc : 0f;
+                    hat.tilt = travel == 0f ? 0f : -Mathf.Sign(travel) * arc * (wide ? 14f : 5f);
+                    continue;
+                }
                 float direction = i == swapA ? 1f : i == swapB ? -1f : 0f;
                 hat.arc = direction * arc * (26f + roundIndex * 7f);
                 hat.tilt = direction * arc * 12f;
@@ -613,6 +649,8 @@ public class ShellMinigame : MonoBehaviour
             hats[slots[i]].pantherType = i;
         }
         previousA = previousB = -1;
+        move = ShuffleMove.Swap;
+        fakeOutMoves = 0;
         movesLeft = 0;
         keywordHoldElapsed = 0f;
         ShouldClose = false;
@@ -632,11 +670,26 @@ public class ShellMinigame : MonoBehaviour
             hats[i].colorIndex = color;
             hats[i].targetColor = HatColors[color];
         }
+        int moveIndex = ShuffleMoves - movesLeft;
+        move = ActiveHatCount >= 3 && movesLeft == 1 ? ShuffleMove.ThreeWay :
+            (fakeOutMoves >> moveIndex & 1) != 0 ? ShuffleMove.FakeOut : ShuffleMove.Swap;
+        swapElapsed = -0.08f;
+        movesLeft--;
+        if (move == ShuffleMove.FakeOut)
+        {
+            ScheduleFakeOut();
+            return;
+        }
+        if (move == ShuffleMove.ThreeWay)
+        {
+            ScheduleThreeWay();
+            return;
+        }
         swapA = Random.Range(0, ActiveHatCount);
         // Cycle through the identities so no panther can sit out the hard rounds.
-        if ((ShuffleMoves - movesLeft) % 3 == 0)
+        if (moveIndex % 3 == 0)
             for (int i = 0; i < ActiveHatCount; i++)
-                if (hats[i].pantherType == (ShuffleMoves - movesLeft) / 3 % PantherCount) swapA = i;
+                if (hats[i].pantherType == moveIndex / 3 % PantherCount) swapA = i;
         swapB = Random.Range(0, ActiveHatCount - 1);
         if (swapB >= swapA) swapB++;
         if (ActiveHatCount > 2 &&
@@ -651,8 +704,88 @@ public class ShellMinigame : MonoBehaviour
         hats[swapB].targetX = target;
         previousA = swapA;
         previousB = swapB;
-        swapElapsed = -0.08f;
-        movesLeft--;
+    }
+
+    // One-panther rounds hide a fake-out in every six moves, never the first or the last, and
+    // never two in a row.
+    private int PlanFakeOuts()
+    {
+        if (PantherCount != 1 || ShuffleMoves < 4) return 0;
+        int count = Mathf.Max(1, ShuffleMoves / 6);
+        int span = (ShuffleMoves - 2) / count;
+        int plan = 0;
+        for (int k = 0; k < count; k++)
+            plan |= 1 << (1 + k * span + Random.Range(0, Mathf.Max(1, span - 1)));
+        return plan;
+    }
+
+    // Two neighbours, usually the panther's hat and one beside it, so the feint is worth watching.
+    // Nothing changes place.
+    private void ScheduleFakeOut()
+    {
+        int[] order = HatsLeftToRight();
+        int at = Random.Range(0, order.Length);
+        if (Random.value < 0.6f)
+            for (int k = 0; k < order.Length; k++)
+                if (hats[order[k]].pantherType >= 0) at = k;
+        int next = at == 0 ? 1 : at == order.Length - 1 ? at - 1 : at + (Random.value < 0.5f ? -1 : 1);
+        swapA = order[at];
+        swapB = order[next];
+        previousA = previousB = -1;
+    }
+
+    // Three neighbouring hats, at least one of them a panther's (any such three, at random): each
+    // one place right, and the rightmost (swapA) arcs back to the leftmost place. With three hats
+    // that is all of them; the others wait.
+    private void ScheduleThreeWay()
+    {
+        int[] order = HatsLeftToRight();
+        int width = Mathf.Min(3, order.Length);
+        var windows = new System.Collections.Generic.List<int>();
+        for (int first = 0; first + width <= order.Length; first++)
+            for (int k = first; k < first + width; k++)
+                if (hats[order[k]].pantherType >= 0)
+                {
+                    windows.Add(first);
+                    break;
+                }
+        int start = windows.Count > 0 ? windows[Random.Range(0, windows.Count)] : Random.Range(0, order.Length - width + 1);
+        int last = start + width - 1;
+        float leftmost = hats[order[start]].targetX;
+        for (int k = start; k < last; k++) hats[order[k]].targetX = hats[order[k + 1]].targetX;
+        hats[order[last]].targetX = leftmost;
+        swapA = order[last];
+        swapB = -1;
+        previousA = previousB = -1;
+    }
+
+    // The active hats by their resting places, left to right.
+    private int[] HatsLeftToRight()
+    {
+        int[] order = new int[ActiveHatCount];
+        for (int i = 0; i < order.Length; i++) order[i] = i;
+        System.Array.Sort(order, (a, b) => hats[a].targetX.CompareTo(hats[b].targetX));
+        return order;
+    }
+
+    // The fake-out's pair slide together until their brims meet, knock (a jolt back and a hop)
+    // and slide home; the other hats wait where they are.
+    private void PoseFakeOut(Hat hat, int index, float progress)
+    {
+        hat.x = hat.startX;
+        hat.arc = hat.tilt = 0f;
+        if (index != swapA && index != swapB) return;
+        Hat other = hats[index == swapA ? swapB : swapA];
+        float toward = Mathf.Sign(other.startX - hat.startX);
+        float reach = Mathf.Max(0f, (Mathf.Abs(other.startX - hat.startX) - HatWidth * BumpGap) * 0.5f);
+        const float Meet = 0.42f, Part = 0.55f;
+        float slide = progress < Meet ? Mathf.SmoothStep(0f, 1f, progress / Meet) :
+            progress < Part ? 1f : Mathf.SmoothStep(1f, 0f, (progress - Part) / (1f - Part));
+        float knock = progress >= Meet && progress < Part ? Mathf.Sin((progress - Meet) / (Part - Meet) * Mathf.PI) : 0f;
+        float lean = progress < Meet ? Mathf.Sin(progress / Meet * Mathf.PI) : 0f;
+        hat.x = hat.startX + toward * (reach * slide - knock * 6f);
+        hat.arc = knock * 7f;
+        hat.tilt = -toward * (lean * 6f - knock * 10f);
     }
 
     private void UpdateVisuals()
@@ -715,7 +848,8 @@ public class ShellMinigame : MonoBehaviour
             Mathf.SmoothStep(0f, 1f, phaseElapsed / 0.35f) *
             (1f - Mathf.SmoothStep(0f, 1f, (phaseElapsed - RevealSeconds + 0.45f) / 0.35f)) :
             hat.revealed ? Mathf.SmoothStep(0f, 1f, (animationElapsed - hat.revealedAt) / 0.4f) : 0f;
-        float squash = phase == Phase.Shuffle ? Mathf.Abs(hat.arc) / 700f : 0f;
+        // The three-way shuffle's high arc squashes no more than a swap's.
+        float squash = phase == Phase.Shuffle ? Mathf.Min(Mathf.Abs(hat.arc), 47f) / 700f : 0f;
         return new HatPose
         {
             x = hat.x - CanvasWidth * 0.5f, y = CanvasHeight * 0.5f - HatY + hat.arc,

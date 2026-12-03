@@ -100,16 +100,16 @@ public class MouseTrapBoardTests
         Assert.AreEqual(MouseTrapBoard.Outcome.Escaped, shore.NextTurn(), "From the shore he would get away.");
         Assert.AreEqual(MouseTrapBoard.StepKind.Escaped, shore.MouseTurn().Kind);
 
-        // Stuck in the potion, his next turn is lost even when he is already shut in.
+        // Stuck in the potion, his next turn is lost; shut in as well, it ends the game instead.
         var sticky = new MouseTrapBoard(Disk(4), null, 6) { BlunderChance = 0.0 };
         sticky.PlaceMouse(middle);
         Assert.IsTrue(sticky.Splash(middle));
         Assert.AreEqual(MouseTrapBoard.StepKind.Moved, sticky.MouseTurn().Kind);
         Assert.IsTrue(sticky.IsStuck);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, sticky.NextTurn(), "Stuck with room to run: a lost turn.");
         for (int d = 0; d < 6; d++) sticky.Strike(sticky.Mouse.Neighbour(d));
-        Assert.AreEqual(MouseTrapBoard.Outcome.Playing, sticky.NextTurn());
-        Assert.AreEqual(MouseTrapBoard.StepKind.Stuck, sticky.MouseTurn().Kind);
-        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, sticky.NextTurn());
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, sticky.NextTurn(), "Shut in while stuck: caught now.");
+        Assert.AreEqual(MouseTrapBoard.StepKind.Trapped, sticky.MouseTurn().Kind);
     }
 
     [Test]
@@ -443,6 +443,123 @@ public class MouseTrapBoardTests
         Assert.AreNotEqual(held, board.Mouse);
         Assert.AreEqual(3, board.Turn);
         Assert.IsFalse(board.IsStuck, "Beyond the splash the ground is clean.");
+    }
+
+    // Shut in while stuck in a puddle, he is trapped on the turn he loses: not a strike later.
+    [Test]
+    public void ShutInWhileStuckHeIsTrappedOnTheTurnHeLoses()
+    {
+        var board = new MouseTrapBoard(Disk(5), null, 3, new Hex(0, 0)) { BlunderChance = 0.0 };
+        Assert.IsTrue(board.Splash(new Hex(0, 0), 1));
+        Assert.AreEqual(MouseTrapBoard.StepKind.Moved, board.MouseTurn().Kind);
+        Assert.IsTrue(board.IsStuck);
+        Hex mouse = board.Mouse;
+        for (int d = 0; d < 6; d++) board.Strike(mouse.Neighbour(d), true);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.NextTurn(), "Shut in: caught, stuck or not.");
+        MouseTrapBoard.Step step = board.MouseTurn();
+        Assert.AreEqual(MouseTrapBoard.StepKind.Trapped, step.Kind);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.State);
+        Assert.IsFalse(board.IsStuck);
+    }
+
+    // The glare (the third stage's beam): he keeps out of it while he has another way out, and when
+    // every way out runs through it he is caught in the light where he stands.
+    [Test]
+    public void HeKeepsOutOfTheGlareAndIsCaughtWhenEveryWayOutRunsThroughIt()
+    {
+        var board = new MouseTrapBoard(Disk(5), null, 3, new Hex(0, 0)) { BlunderChance = 0.0 };
+        var eastRing = new List<Hex>();
+        foreach (Hex cell in Disk(5))
+            if (Hex.Distance(cell, new Hex(0, 0)) == 2 && cell.Q > 0) eastRing.Add(cell);
+        board.Glare = eastRing;
+        for (int turn = 0; turn < 10 && board.State == MouseTrapBoard.Outcome.Playing; turn++)
+        {
+            board.MouseTurn();
+            Assert.IsFalse(board.IsGlare(board.Mouse) && board.State == MouseTrapBoard.Outcome.Playing, "Never into the light while there is another way.");
+        }
+        Assert.AreEqual(MouseTrapBoard.Outcome.Escaped, board.State, "Round it and away.");
+
+        var cornered = new MouseTrapBoard(Disk(5), null, 3, new Hex(0, 0)) { BlunderChance = 0.0 };
+        var ring = new List<Hex>();
+        foreach (Hex cell in Disk(5))
+            if (Hex.Distance(cell, new Hex(0, 0)) == 2) ring.Add(cell);
+        cornered.Glare = ring;
+        Assert.IsFalse(cornered.CanStrike(new Hex(0, 0)));
+        Assert.IsTrue(cornered.CanStrike(ring[0]), "The light's hexes can still take a wall.");
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, cornered.NextTurn(), "Every way out runs through the light.");
+        MouseTrapBoard.Step step = cornered.MouseTurn();
+        Assert.AreEqual(MouseTrapBoard.StepKind.Snared, step.Kind);
+        Assert.AreEqual(new Hex(0, 0), cornered.Mouse, "Caught where he stands.");
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, cornered.State);
+        cornered.Reset();
+        Assert.AreEqual(ring.Count, cornered.Glare.Count, "Reset keeps the glare.");
+    }
+
+    // Holding his course, he takes the equally short step that turns him least, then the first in the
+    // board's order; PredictStep knows it.
+    [Test]
+    public void HoldingHisCourseHeTurnsAsLittleAsHeCan()
+    {
+        var board = new MouseTrapBoard(Disk(5), null, 3, new Hex(0, 0)) { BlunderChance = 0.0, HoldsCourse = true, StartCourse = 0 };
+        Assert.AreEqual(new Hex(1, 0), board.PredictStep());
+        board.MouseTurn();
+        Assert.AreEqual(new Hex(1, 0), board.Mouse, "Straight on.");
+        board.MouseTurn();
+        Assert.AreEqual(new Hex(2, 0), board.Mouse);
+        Assert.IsTrue(board.Strike(new Hex(3, 0)));
+        Assert.AreEqual(new Hex(2, 1), board.PredictStep(), "Blocked ahead: a sixth of a turn either way, the first in order.");
+        board.MouseTurn();
+        Assert.AreEqual(new Hex(2, 1), board.Mouse);
+        Assert.AreEqual(1, board.Course);
+        board.Reset(new Hex(0, 0));
+        Assert.AreEqual(0, board.Course, "A reset puts him back on his first course.");
+    }
+
+    // His turn the caller's way (lurking in the fog): a step to the neighbour given (or a wait), the
+    // turn clock and his course kept, a lost turn when stuck, and trapped when no exit can be reached.
+    [Test]
+    public void SneakingHeStepsWhereHeIsToldAndTheTurnRunsAsAnyOther()
+    {
+        var board = new MouseTrapBoard(Disk(5), null, 3, new Hex(0, 0));
+        MouseTrapBoard.Step step = board.SneakTo(new Hex(0, 1));
+        Assert.AreEqual(MouseTrapBoard.StepKind.Moved, step.Kind);
+        Assert.AreEqual(new Hex(0, 1), board.Mouse);
+        Assert.AreEqual(1, board.Course);
+        Assert.AreEqual(1, board.Turn);
+        Assert.AreEqual(MouseTrapBoard.StepKind.Waited, board.SneakTo(new Hex(3, 3)).Kind, "Not a neighbour: he waits.");
+        Assert.AreEqual(MouseTrapBoard.StepKind.Waited, board.SneakTo(board.Mouse).Kind);
+        Assert.IsTrue(board.Splash(new Hex(1, 1), 0));
+        board.SneakTo(new Hex(1, 1));
+        Assert.IsTrue(board.IsStuck);
+        Assert.AreEqual(MouseTrapBoard.StepKind.Stuck, board.SneakTo(new Hex(2, 1)).Kind);
+        Assert.AreEqual(new Hex(1, 1), board.Mouse);
+        for (int d = 0; d < 6; d++) board.Strike(board.Mouse.Neighbour(d), true);
+        Assert.AreEqual(MouseTrapBoard.StepKind.Trapped, board.SneakTo(new Hex(2, 1)).Kind);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.State);
+    }
+
+    [Test]
+    public void APushIntoTheGlareCatchesHim()
+    {
+        var board = new MouseTrapBoard(Disk(5), null, 3, new Hex(2, 0)) { Glare = new[] { new Hex(1, 0) } };
+        Assert.AreEqual(1, board.Push(2), "Pushed inland once, into the light.");
+        Assert.AreEqual(new Hex(1, 0), board.Mouse);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.State);
+    }
+
+    [Test]
+    public void StuckAndCorneredInTheLightHeIsCaughtOnTheTurnHeLoses()
+    {
+        var board = new MouseTrapBoard(Disk(5), null, 3, new Hex(0, 0)) { BlunderChance = 0.0 };
+        Assert.IsTrue(board.Splash(new Hex(0, 0), 1));
+        board.MouseTurn();
+        Assert.IsTrue(board.IsStuck);
+        var ring = new List<Hex>();
+        foreach (Hex cell in Disk(5))
+            if (Hex.Distance(cell, board.Mouse) == 2) ring.Add(cell);
+        board.Glare = ring;
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.NextTurn());
+        Assert.AreEqual(MouseTrapBoard.StepKind.Snared, board.MouseTurn().Kind);
     }
 
     [Test]

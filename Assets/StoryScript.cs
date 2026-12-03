@@ -225,6 +225,20 @@ public static class StoryScript
         Iguana("Hold the letter up with its number, then press E to start the hunt. Every border you cross costs a step, so plan your route!"),
     };
     public static readonly DialogueLine[] LetterNoRoom = { Iguana("I have a letter for you, but your bag is full! Come back for it.") };
+    // Her book first: she had it at the Orca statue the night she was murdered. It lies in the
+    // crevice of the mound the statue stands on.
+    public static readonly DialogueLine[] BookRequest =
+    {
+        Iguana("Wait, before you go! I'll need my alchemy book. Every potion I've ever made is written in it, and so is where I left them."),
+        Iguana("The last time I had it was the night I was murdered, by the Orca statue. It must still be somewhere near there."),
+        Orca("Then that is where we will look. We will bring it back to you."),
+    };
+    public static readonly DialogueLine[] BookStillMissing = { Iguana("No sign of my book yet? I had it by the Orca statue, the night I was murdered. Look all around the mound it stands on.") };
+    public static readonly DialogueLine[] BookReturned =
+    {
+        Player("Is this your book?"),
+        Iguana("My alchemy book! Thank you, {NAME}. Now, where did I write it down..."),
+    };
     public static readonly DialogueLine[] KeepLooking = { Iguana("My potions are still out there somewhere. Keep looking!") };
 
     // Her last line; THING is written on the letter after it.

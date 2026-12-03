@@ -89,6 +89,66 @@ public class MouseTrapMarksTests
         Assert.AreEqual(0, marks.Root.childCount);
     }
 
+    // The potion's goo is blended (not added light like the walls), green with a dark rim, and
+    // bubbles swell and pop in it; the bubbles go with it.
+    [Test]
+    public void PuddlesAreDarkRimmedGreenGooWithBubblesNotGlowingLikeTheWalls()
+    {
+        marks.SetSticky(new[] { A, B });
+        Assert.AreEqual(2 * MouseTrapMarks.BubblesPerHex, marks.BubbleCount);
+        MeshRenderer drawn = Child("Sticky floor " + A).GetComponent<MeshRenderer>();
+        Assert.AreSame(marks.GooMaterial, drawn.sharedMaterial);
+        Assert.AreEqual((float)UnityEngine.Rendering.BlendMode.SrcAlpha, marks.GooMaterial.GetFloat("_SrcBlend"));
+        Assert.AreEqual((float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha, marks.GooMaterial.GetFloat("_DstBlend"));
+        float darkest = 1f, lightest = 0f;
+        foreach (Color c in Child("Sticky floor " + A).GetComponent<MeshFilter>().sharedMesh.colors)
+        {
+            darkest = Mathf.Min(darkest, c.r);
+            lightest = Mathf.Max(lightest, c.r);
+        }
+        Assert.Less(darkest, 0.4f, "A dark rim.");
+        Assert.AreEqual(1f, lightest, 1e-3f);
+        Assert.Greater(MouseTrapMarks.PoisonGreen.g, MouseTrapMarks.PoisonGreen.b * 3f, "Green, not the walls' blue.");
+        Transform bubble = Child("Bubble " + A + " 0");
+        Assert.IsNotNull(bubble);
+        var sizes = new List<float>();
+        for (int i = 0; i < 7; i++)
+        {
+            marks.Tick(0.2f);
+            sizes.Add(bubble.localScale.x);
+            Assert.Less(Vector2.Distance(Flat(bubble), field.Grid.Centre(A)), field.Grid.Radius, "In its hex.");
+        }
+        sizes.Sort();
+        Assert.Greater(sizes[sizes.Count - 1] - sizes[0], 0.5f, "They swell and pop.");
+        marks.SetSticky(new[] { B });
+        Assert.AreEqual(MouseTrapMarks.BubblesPerHex, marks.BubbleCount);
+        Assert.IsNull(Child("Bubble " + A + " 0"));
+    }
+
+    // In the fog: his orb's glimmers (replaced as a set, drawn over the fog) and the flares hanging
+    // over their hexes; Clear takes both away.
+    [Test]
+    public void GlimmersAndFlaresShowOverTheFog()
+    {
+        marks.ShowGlimmers(new[] { A, B, C });
+        Assert.AreEqual(3, marks.GlimmerCount);
+        MeshRenderer glimmer = marks.Root.Find("Glimmer 2 " + C).GetComponent<MeshRenderer>();
+        Assert.Greater(glimmer.sharedMaterial.renderQueue, MouseTrapFog.DrawOrder, "Over the fog.");
+        marks.ShowGlimmers(new[] { D });
+        Assert.AreEqual(1, marks.GlimmerCount);
+        Assert.IsNull(marks.Root.Find("Glimmer 0 " + A));
+        marks.AddFlare(B);
+        marks.AddFlare(B);
+        Assert.AreEqual(1, marks.FlareCount, "Once a hex.");
+        Transform flare = marks.Root.Find("Flare " + B);
+        marks.Tick(0.1f);
+        Assert.AreEqual(field.Grid.Centre(B).x, flare.position.x, 0.01f);
+        Assert.Greater(flare.position.y, 4f, "Hanging over its hex.");
+        Assert.Greater(flare.GetComponent<MeshRenderer>().sharedMaterial.renderQueue, MouseTrapFog.DrawOrder);
+        marks.Clear();
+        Assert.AreEqual(0, marks.GlimmerCount + marks.FlareCount);
+    }
+
     [Test]
     public void AFloorLiesOverItsHexAtTheFieldsHeight()
     {

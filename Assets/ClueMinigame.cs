@@ -68,6 +68,8 @@ public class ClueMinigame : MonoBehaviour
     // The other NPCs won't talk meanwhile (BusyNotice).
     public static bool HuntUnderway => Current != null && Current.isActiveAndEnabled &&
         (Current.State == HuntState.Playing || Current.State == HuntState.Found);
+    // The hunt is being played (potions out, steps counting), for the music.
+    public static bool HuntPlaying => Current != null && Current.isActiveAndEnabled && Current.State == HuntState.Playing;
 
     public HuntState State { get; private set; }
     public bool IsHeld { get; private set; }

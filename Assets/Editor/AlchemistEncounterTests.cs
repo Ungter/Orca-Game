@@ -1,7 +1,9 @@
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class AlchemistEncounterTests
 {
@@ -9,6 +11,7 @@ public class AlchemistEncounterTests
     private GameObject player;
     private GameObject door;
     private PickupItem letter;
+    private PickupItem book;
     private Texture2D texture;
     private Sprite letterSprite;
     private AlchemistEncounter encounter;
@@ -33,18 +36,38 @@ public class AlchemistEncounterTests
         var serialized = new SerializedObject(letter);
         serialized.FindProperty("itemName").stringValue = AlchemistEncounter.LetterItemName;
         serialized.ApplyModifiedPropertiesWithoutUndo();
-        encounter = AlchemistEncounter.Install(door, letter);
+        book = new GameObject("Alchemy Book").AddComponent<PickupItem>();
+        serialized = new SerializedObject(book);
+        serialized.FindProperty("itemName").stringValue = AlchemistEncounter.BookItemName;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        Reinstall(book);
+    }
+
+    // A fresh entrance at the door, with the given book (or none).
+    private void Reinstall(PickupItem withBook)
+    {
+        if (encounter != null)
+        {
+            encounter.Cancel();
+            Object.DestroyImmediate(encounter.gameObject);
+        }
+        encounter = AlchemistEncounter.Install(door, letter, withBook);
         typeof(AlchemistEncounter).GetMethod("Awake", PrivateInstance).Invoke(encounter, null);
     }
 
     [TearDown]
     public void TearDown()
     {
-        encounter.Cancel();
-        Object.DestroyImmediate(encounter.gameObject);
-        Object.DestroyImmediate(letter.gameObject);
-        Object.DestroyImmediate(door);
-        Object.DestroyImmediate(player);
+        // Opening the sample scene has already destroyed the scene objects.
+        if (encounter != null)
+        {
+            encounter.Cancel();
+            Object.DestroyImmediate(encounter.gameObject);
+        }
+        if (letter != null) Object.DestroyImmediate(letter.gameObject);
+        if (book != null) Object.DestroyImmediate(book.gameObject);
+        if (door != null) Object.DestroyImmediate(door);
+        if (player != null) Object.DestroyImmediate(player);
         Object.DestroyImmediate(letterSprite);
         Object.DestroyImmediate(texture);
     }
@@ -57,6 +80,7 @@ public class AlchemistEncounterTests
         Assert.AreEqual(0f, entrance.y, 1e-4f);
         Assert.AreEqual(5f, entrance.z, 1e-4f);
         Assert.IsFalse(letter.gameObject.activeSelf, "The letter can't be picked up before the alchemist gives it.");
+        Assert.IsFalse(book.gameObject.activeSelf, "The book only lies by the statue once she asks for it.");
         player.transform.position = new Vector3(12f, 0f, 5f);
         Assert.AreEqual(4f, encounter.InteractDistanceSqr(), 1e-3f);
         player.transform.position = new Vector3(13.1f, 0f, 5f);
@@ -64,7 +88,7 @@ public class AlchemistEncounterTests
     }
 
     [Test]
-    public void TheIntroductionPlaysThenTheClueLetterGoesIntoTheBag()
+    public void TheIntroductionSendsThePlayerForTheBookAndTheLetterFollowsItsReturn()
     {
         encounter.Begin();
         Assert.IsTrue(AlchemistEncounter.IsOpen);
@@ -76,6 +100,32 @@ public class AlchemistEncounterTests
             Assert.AreEqual(line.Text, encounter.CurrentLine);
             Assert.AreEqual(Speaker.Iguana, encounter.Runner.Npc);
             Assert.IsFalse(inventory.Contains(AlchemistEncounter.LetterItemName));
+            Advance();
+        }
+        Assert.AreEqual(StoryScript.BookRequest[0].Text, encounter.CurrentLine);
+        Assert.IsTrue(encounter.WantsBook);
+        Assert.IsTrue(book.gameObject.activeSelf, "Sent for it, the book lies by the statue.");
+        Assert.IsFalse(encounter.HasGivenLetter);
+        ReadThrough();
+        RunUntil(AlchemistEncounter.Phase.Idle);
+        Assert.AreEqual(0, inventory.ItemCount(), "No letter without the book.");
+
+        encounter.Begin();
+        RunUntil(AlchemistEncounter.Phase.Waiting);
+        Assert.AreEqual(StoryScript.BookStillMissing[0].Text, encounter.CurrentLine, "Without the book she only asks after it.");
+        ReadThrough();
+        RunUntil(AlchemistEncounter.Phase.Idle);
+        Assert.IsFalse(encounter.HasGivenLetter);
+
+        Assert.IsTrue(book.Collect());
+        encounter.Begin();
+        Assert.AreEqual(StoryScript.BookReturned[0].Text, encounter.CurrentLine);
+        Assert.IsFalse(inventory.Contains(AlchemistEncounter.BookItemName), "She takes her book back.");
+        Assert.IsTrue(encounter.HasReturnedBook);
+        Assert.IsFalse(encounter.WantsBook);
+        foreach (DialogueLine _ in StoryScript.BookReturned)
+        {
+            RunUntil(AlchemistEncounter.Phase.Waiting);
             Advance();
         }
         Assert.AreEqual(StoryScript.LetterGiven[0].Text, encounter.CurrentLine);
@@ -98,6 +148,95 @@ public class AlchemistEncounterTests
     }
 
     [Test]
+    public void SheAsksForHerBookByTheStatueWhereSheWasMurdered()
+    {
+        string request = string.Join(" ", System.Array.ConvertAll(StoryScript.BookRequest, line => line.Text));
+        StringAssert.Contains("book", request);
+        StringAssert.Contains("Orca statue", request);
+        StringAssert.Contains("murdered", request);
+        StringAssert.Contains("mound", StoryScript.BookStillMissing[0].Text);
+    }
+
+    [Test]
+    public void ReturningTheBookMakesRoomForTheLetterEvenInAFullBag()
+    {
+        HearIntroduction();
+        Assert.AreEqual(StoryScript.BookRequest[0].Text, encounter.CurrentLine);
+        encounter.Tick(0.01f, false, true);
+        RunUntil(AlchemistEncounter.Phase.Idle);
+        Assert.IsTrue(book.gameObject.activeSelf, "Leaving early still leaves the book out to find.");
+        for (int i = 0; i < 100 && inventory.ItemCount() < inventory.SlotCount() - 1; i++) inventory.TryAdd("Filler " + i);
+        Assert.IsTrue(book.Collect());
+        Assert.IsTrue(inventory.IsFull());
+
+        encounter.Begin();
+        Assert.AreEqual(StoryScript.BookReturned[0].Text, encounter.CurrentLine);
+        foreach (DialogueLine _ in StoryScript.BookReturned)
+        {
+            RunUntil(AlchemistEncounter.Phase.Waiting);
+            Advance();
+        }
+        Assert.AreEqual(StoryScript.LetterGiven[0].Text, encounter.CurrentLine);
+        Assert.IsTrue(inventory.Contains(AlchemistEncounter.LetterItemName));
+        Assert.IsFalse(inventory.Contains(AlchemistEncounter.BookItemName));
+    }
+
+    [Test]
+    public void DebugCompletingTheHuntTakesTheBookBackToo()
+    {
+        HearIntroduction();
+        encounter.Tick(0.01f, false, true);
+        RunUntil(AlchemistEncounter.Phase.Idle);
+        Assert.IsTrue(book.Collect());
+        var hunt = new GameObject("Potion hunt").AddComponent<ClueMinigame>();
+        try
+        {
+            typeof(ClueMinigame).GetMethod("Awake", PrivateInstance).Invoke(hunt, null);
+            typeof(ClueMinigame).GetMethod("OnEnable", PrivateInstance).Invoke(hunt, null);
+            Assert.AreEqual(hunt, ClueMinigame.Current);
+            Assert.IsTrue(encounter.DebugCompleteHunt());
+            Assert.IsTrue(encounter.HasReturnedBook);
+            Assert.IsFalse(encounter.WantsBook);
+            Assert.IsFalse(inventory.Contains(AlchemistEncounter.BookItemName));
+            Assert.IsTrue(inventory.Contains(AlchemistEncounter.LetterItemName));
+        }
+        finally
+        {
+            typeof(ClueMinigame).GetProperty("Current").SetValue(null, null);
+            Object.DestroyImmediate(hunt.gameObject);
+        }
+    }
+
+    // The book lies in the crevice where the stairs meet the wall, just below the statue's plinth.
+    [Test]
+    public void SampleSceneHidesTheBookInTheMoundUnderTheOrcaStatue()
+    {
+        string previousPath = SceneManager.GetActiveScene().path;
+        try
+        {
+            EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+            PickupItem found = null;
+            foreach (PickupItem item in Object.FindObjectsByType<PickupItem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (item.ItemName == AlchemistEncounter.BookItemName) found = item;
+            Assert.IsNotNull(found, "The scene has the Alchemy Book.");
+            Assert.IsNotNull(found.GetComponent<SpriteRenderer>().sprite);
+            GameObject statue = GameObject.Find("DolphinStatue");
+            Vector3 offset = found.transform.position - statue.GetComponentInChildren<Renderer>().bounds.center;
+            offset.y = 0f;
+            Assert.Less(offset.magnitude, 10f, "It lies by the statue.");
+            Assert.Less(found.transform.position.y, statue.GetComponentInChildren<Renderer>().bounds.min.y - 2f,
+                "Down in the crevice, below the plinth's top.");
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(previousPath))
+                EditorSceneManager.OpenScene(previousPath, OpenSceneMode.Single);
+            else
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        }
+    }
+
+    [Test]
     public void OrcaGreetsIguanaFirstAndSheAsksForHerPotions()
     {
         encounter.Begin();
@@ -106,9 +245,11 @@ public class AlchemistEncounterTests
         Assert.IsTrue(System.Array.Exists(StoryScript.IguanaMeeting, line => line.Text.Contains("potions")));
     }
 
+    // Without a book in the scene she goes straight from the introduction to the letter.
     [Test]
     public void AFullBagKeepsTheLetterForALaterVisitWithoutReplayingTheIntroduction()
     {
+        Reinstall(null);
         for (int i = 0; i < inventory.SlotCount(); i++) inventory.TryAdd("Filler " + i);
         HearIntroduction();
         Assert.AreEqual(StoryScript.LetterNoRoom[0].Text, encounter.CurrentLine);
@@ -141,6 +282,7 @@ public class AlchemistEncounterTests
         Assert.IsFalse(AlchemistEncounter.IsOpen);
         Assert.IsFalse(encounter.HasGivenLetter);
         Assert.IsFalse(inventory.Contains(AlchemistEncounter.LetterItemName));
+        Assert.IsFalse(book.gameObject.activeSelf, "Not asked for yet.");
         encounter.Begin();
         Assert.AreEqual(StoryScript.IguanaMeeting[0].Text, encounter.CurrentLine);
     }

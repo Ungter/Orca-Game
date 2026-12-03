@@ -1,9 +1,7 @@
-// The stranger's extra drawings in the lighthouse's final game (LighthouseMouseTrap,
-// MouseTrapSpyglass), from his own sprite, unlit like it:
-// - his copy in the spyglass, drawn over everything (_ZTest Always), so nothing between him and
-//   the spyglass hides him there;
-// - his outline in the main view: the sprite in one flat colour (_Solid, alpha > 0), a little bigger
-//   and just behind him, so his dark suit stands out against the dark island.
+// The stranger's outline in the lighthouse's final game (LighthouseMouseTrap), from his own sprite,
+// unlit like it: the sprite in one flat colour (_Solid, alpha > 0), a little bigger and just behind
+// him, so his dark suit stands out against the dark island. _Solid alpha 0 draws the sprite's own
+// colours; _ZTest picks the depth test.
 Shader "Orca/Villain Figure"
 {
     Properties

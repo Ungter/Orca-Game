@@ -279,6 +279,8 @@ public sealed class MouseTrapLightning : IDisposable
 
     // ---- The art -----------------------------------------------------------------------------
 
+    private int? drawOrder;
+
     private void EnsureArt()
     {
         if (bolt != null) return;
@@ -304,6 +306,22 @@ public sealed class MouseTrapLightning : IDisposable
         boltRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         boltRenderer.receiveShadows = false;
         boltRenderer.enabled = false;
+        ApplyDrawOrder();
+    }
+
+    // Draws the bolt, its sparks and its dust at this render queue from now on (over the third
+    // stage's fog).
+    public void DrawOver(int queue)
+    {
+        drawOrder = queue;
+        ApplyDrawOrder();
+    }
+
+    private void ApplyDrawOrder()
+    {
+        if (!drawOrder.HasValue) return;
+        foreach (Material material in new[] { boltMaterial, squares, puff })
+            if (material != null) material.renderQueue = drawOrder.Value;
     }
 
     private T Keep<T>(T o) where T : Object

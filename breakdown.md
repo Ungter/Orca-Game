@@ -27,12 +27,14 @@ Each section names the files involved, so you can jump straight to the code.
 - [21. Island terrain, rock shore and foliage](#21-island-terrain-rock-shore-and-foliage) - `Editor/IslandTerrain.cs`, `Editor/IslandScenery.cs`
 - [22. The story, the dialogue box and Orca](#22-the-story-the-dialogue-box-and-orca) - `Dialogue.cs`, `StoryDirector.cs`, `OrcaSpirit.cs`, `WandSpell.cs`
 - [23. Wind: falling leaves, flying petals, swaying plants](#23-wind-falling-leaves-flying-petals-swaying-plants) - `IslandWind.cs`
-- [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`, `MouseTrapWalls.cs`, `MouseTrapSpyglass.cs`
+- [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`, `MouseTrapWalls.cs`
 - [25. The final game in two stages: the spirits' powers and the sea](#25-the-final-game-in-two-stages-the-spirits-powers-and-the-sea) - `LighthouseMouseTrap.cs`, `MouseTrapBoard.cs`, `MouseTrapSea.cs`, `MouseTrapMarks.cs`
 - [26. End credits](#26-end-credits) - `EndCredits.cs`, `TitleBanner.cs`
 - [27. Controls: mouse + keys or keyboard only](#27-controls-mouse--keys-or-keyboard-only) - `ControlSettings.cs`, `CameraFollow.cs`, `ShellMinigame.cs`, `WorldHatStage.cs`, `DolphinWordPuzzle.cs`
 - [28. Menus and settings](#28-menus-and-settings) - `SettingsPanel.cs`, `TitleScreen.cs`, `PauseMenu.cs`
 - [29. The final game's music](#29-the-final-games-music) - `MouseTrapMusic.cs`, `Editor/MusicImport.cs`
+- [30. The final game's third stage: the fog](#30-the-final-games-third-stage-the-fog) - `LighthouseMouseTrap.cs`, `MouseTrapDark.cs`, `MouseTrapFog.cs`
+- [31. The game's music](#31-the-games-music) - `GameMusic.cs`, `MusicSetting.cs`, `Editor/MusicImport.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -1165,6 +1167,12 @@ cascades, plus a full re-render for SSAO's depth-normals prepass.
   is set up, and after the introduction `PickupItem.Collect()` puts it in the bag with its own
   sprite, exactly as picking it up would, so its number holds up the hunt's map (see 5b). A full
   bag gets `LetterNoRoom`; the next visit skips the introduction and offers it again.
+- **Her book first:** the scene's `Alchemy Book` pickup (`Assets/Sprites/AlchemyBook.png`, in the
+  crevice where the stairs meet the wall below the Orca statue's plinth) is switched off with the
+  letter. After the introduction Iguana asks for it (`BookRequest`: last with her by the Orca statue,
+  the night she was murdered) and it is switched on; visits without it get `BookStillMissing`. With
+  it in the bag she takes it back (`BookReturned`, a slot freed) and goes straight on to the letter.
+  Orca leads to the book while she waits for it. Without a book in the scene she skips this step.
 - **Later visits:** while potions are still out there, one line (`KeepLooking`); with all five
   found, `PotionsFound`, then `ClueMinigame.Deliver()` and `PresentClue()`: the letter slides up
   over the room (its canvas lifted to sort order 160) and "Fell" is written on the paper *under*
@@ -1599,8 +1607,7 @@ from the island's edge down into the sea, all the way round (about 1 km).
 ## 24. The lighthouse's final game: spirits and lightning
 
 **Files:** `Assets/LighthouseMouseTrap.cs`, `Assets/MouseTrapLightning.cs` (replaced
-`MouseTrapMissile.cs`), `Assets/MouseTrapWalls.cs`, `Assets/MouseTrapSpyglass.cs`,
-`Assets/Resources/MouseTrap/SpyglassLens.shader`, `Assets/Resources/MouseTrap/VillainFigure.shader`,
+`MouseTrapMissile.cs`), `Assets/MouseTrapWalls.cs`, `Assets/Resources/MouseTrap/VillainFigure.shader`,
 `Assets/Resources/DoorBeacon/DoorBeacon.shader` (reused for the beacon),
 `Assets/Resources/ClueMap/ClueGridLight.shader` (reused for the walls of light)
 
@@ -1643,16 +1650,13 @@ from the island's edge down into the sea, all the way round (about 1 km).
 - **Seeing him:** he stands `VillainHeight` (2.8) x `MouseSize` tall and leans back `VillainLean`
   (30°) about his feet, so the 62° eagle's view sees him nearly face-on instead of squashed. A flat
   copy of his sprite 1.2x his size just behind him (`Orca/Villain Figure` with `_Solid`) outlines
-  his dark suit in red. The **spyglass**
-  (`MouseTrapSpyglass`) is a round lens top-right: a second camera 30 m off him on the eagle's
-  heading, 35° down, renders 256x256 point-filtered; `Orca/Spyglass Lens` cuts it round in OnGUI
-  under a pixel brass ring. A copy of his sprite with no depth test is switched on only while that
-  camera draws (`RenderPipelineManager.beginCameraRendering`), so houses never hide him there.
+  his dark suit in red. (The top-right spyglass close-up, `MouseTrapSpyglass`, was removed; zooming
+  in on the aim does its job.)
 - **The villain's beacon:** a red column of light (the door beacon's shader, pushed away from the
   camera past his leant-back head so his sprite draws in front of it) and a pulsing red point
   light, at his feet through every hop and his escape.
 - **A clean screen:** no sponsor box and no "TRAP THE STRANGER..." goal line; the controls line
-  up top, the spirits bottom-left, the spyglass top-right. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
+  up top, the spirits bottom-left. The clue letter no longer comes up as a minimap (`MouseTrapLetter.cs` and
   `ClueMinigame`'s `BeginBoard`/`SetBoard`/`EndBoard` are gone), so `EaglePose` fits the
   island in the whole picture, in the middle.
 
@@ -1732,6 +1736,13 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   So 6 and every 3rd: winnable, the spirits roughly double the catches, and trapping him on the
   island is worth it. A person picks strikes less well than the search, so it plays harder than the
   bot's numbers.
+
+- **Countdowns and Orca's warning:** on the sea every wall of light carries a number, projected over
+  it in OnGUI on a dark tag: `MouseTrapBoard.TurnsLeft`, the turns it still holds (`SeaWallTurns`, 6,
+  when raised; `Countdown(hex)` is -1 for reefs and on the island, where nothing fades). Blue, gold
+  at 2, pulsing red at 1. The first time the sea's stage begins (once a game, not on TRY AGAIN) a card
+  under the stage name shows Orca's head and "AL CACHUD WEAKENED US! OUR POWERS ONLY LAST FOR 6
+  TURNS." with a line on the numbers, for `WarningTime` (7 s); it doesn't hold up play.
 
 ---
 
@@ -1846,11 +1857,13 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   | pt2 | 1:22.014-1:23.514 | its last bar, the way into the ending |
   | pt2 | 1:23.514-end | the final chord and its ring-out (the chord's attack is at 1:23.5, so the ending starts there, not at 1:24) |
 
-- **Game hooks:** pt1 fades in as the island splits (`Setup`). `TryStrike` asks the board
-  how his turn will end (`MouseTrapBoard.NextTurn`, no dice) for powers that give him a turn now.
-  Ending stage one calls `ToSea(dropIn)` on the click, dropIn = charge (0.9 s) + strike delay
-  (0.8 s) + his leap if he got away (1.1 s) + `StageTurnHold` (2 s). Shutting him in on the sea calls
-  `ToEnding(ChargeTime)`. `MouseTurn` and `BeginEnding` ask again as a fallback (each works once).
+- **Game hooks:** pt1 fades in as the island splits (`Setup`). As a strike lands (`Impact`, not on
+  the click, so aiming at the winning hex gives nothing away) the game asks the board how his turn
+  will end (`MouseTrapBoard.NextTurn`, no dice) for powers that give him a turn now. Ending stage one
+  calls `ToSea(dropIn)`, dropIn = strike delay (0.8 s) + his leap if he got away (1.1 s) +
+  `StageTurnHold` (2 s). Catching him for good (in the fog) calls `ToEnding(0)`, with the lightning;
+  the sea's trap leads into the fog and leaves the music alone. `MouseTurn` and `BeginEnding` ask again
+  as a fallback (each works once).
   Stage one's `Caught`/`Escaped` hold lasts `StageTurnHold`, or with music until the drop is heard
   (`SecondsToDrop` at or below 0; at most 6 s), so `BeginStageBreak`, where the view starts pulling
   out over the sea, lands on the drop about 2 s after TRAPPED! (give or take half a beat).
@@ -1886,6 +1899,86 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   silent on its own timing.
 
 ---
+
+## 30. The final game's third stage: the fog
+
+**Files:** `Assets/LighthouseMouseTrap.cs` (`BeginDarkBreak`, `TickDarkBreak`, `StartHunt`, `Spot`, `TurnBeam`,
+`RefreshLight`, the orb, the lighthouse's beams), `Assets/MouseTrapDark.cs` (the rules),
+`Assets/MouseTrapFog.cs` (the fog and the lit floors), `Assets/MouseTrapBoard.cs` (`Glare`, `HoldsCourse`,
+`SneakTo`), `Assets/MouseTrapMarks.cs` (`ShowGlimmers`, `AddFlare`), `Assets/MouseTrapLightning.cs` (`DrawOver`)
+
+- **The story:** the statue's riddle is "A SAILOR'S NIGHT GUIDE": the lighthouse. Shut in on the sea,
+  Al Cachud isn't done: he raises the orb, vanishes from his cage and hides in the fog it pulls over
+  the sea. The lighthouse does what a lighthouse does in fog: its own turning beam comes back on and
+  sweeps the sea, and wherever light falls the fog lifts. Find him, then corner him in the beam.
+- **Flow:** TRAPPED! holds `TrappedHold` (1.4 s), then `Phase.DarkBreak` (5.6 s): Al Cachud's card ("I'M NOT
+  DONE JUST YET!") while the board is rebuilt `DarkRings` (3) rings deeper; the orb rises (violet tint, the
+  sea's walls dimming to 30%); he vanishes from the cage in a purple flash; the fog rolls out; the
+  scene's `LighthouseBeam` is woken (its own clock stopped, the game turning it) and swings onto his
+  empty cage. No card from Orca in this stage; the hunt's objective line says what to do.
+- **The beam:** a wedge `BeamWidth` (20 degrees) wide from the lantern over the whole board; after each of his
+  turns it turns one notch clockwise seen from above (18 notches round). The drawn beam swings there at
+  60 degrees a second.
+- **The hunt** ("FIND AL CACHUD: WATCH FOR HIS ORB'S GLOW", in violet): he is hidden on a hex the orb
+  picked (`MouseTrapDark.Hide`: 4 to 8 hexes from the cage, at least `LurkDepth` (6) steps from the exits,
+  3 from the light, and out of the beam's next `HideTurns` (4) notches). The light fires **flares**
+  instead of walls: anywhere on the board but a wall, each lighting its hex and neighbours for good,
+  raising no wall (a glowing ball hangs over it). Each of his turns he slinks one hex
+  (`MouseTrapDark.Lurk`, `MouseTrapBoard.SneakTo`): to the dark neighbour furthest from the light (the
+  beam's next notch counting as light), never nearer the rim than `LurkDepth`; he never escapes while
+  hiding. After each of his turns (and at the start) his orb **glimmers**: a violet floor on an open hex
+  within `GlimmerReach` (3) of him, by the dice; the last 3 stay up, the newest brightest. The orca's
+  breach can't be aimed (nothing to aim at); reef and slick only in the light; the antelope's die gives
+  free flares. Light falling on his hex (a flare on or beside him, the beam turning onto him) finds him.
+- **The chase:** "THERE HE IS!" and Al Cachud's card ("CURSE THAT LIGHT! YOU'LL NEVER TAKE ME!"). He is
+  seen from now on, his orb lighting `OrbLight` (2) hexes round him, and he makes a beeline for the rim:
+  one hex a turn by the shortest way, no blunders, holding his course (`HoldsCourse`), shunning the beam
+  (`Glare`). The light raises walls of light again, only on lit hexes (beam, flares, walls, his orb
+  light), each lighting its neighbours. Every way out through the beam: caught in the light where he
+  stands ("CAUGHT IN THE LIGHT!", the beam swings onto him). No way at all: shut in. The rim: he gets
+  away; TRY AGAIN restarts the hunt from where he hid, the beam on his cage again.
+- **Tuning** (a throwaway sim on the real board, 40 random cages): the hunt with a bot firing a flare
+  at the newest glimmer took 2.5 turns on average (most 1-3, a tail to 9); a greedy chase bot (walls on
+  lit hexes within 4 of him) caught him 29 of 40 times in about 6 turns. In the real game with a naive
+  bot that only blocks his next hex, 6 seeds: hunts of 1-12 turns, chases of 6-16 turns, all escaped,
+  so it takes real cornering, and the spirits help. Before, the stage could end in 2 turns.
+- **The fog** (`MouseTrapFog`): one veil mesh, a fan per hex, `Lift` (7 m) over the lit height, violet
+  at 0.8 alpha so the grid and the rim show faintly; each hex fades over 0.2 s; lit hexes get a soft
+  rim-bright floor light. It draws at `Transparent + 50`; what must read over it is moved to `OverFog`.
+- **Fixed alongside:** the music changes when the strike that ends a stage *lands* (`Impact`), not on
+  the click, so aiming at the winning hex gives nothing away; shut in while stuck in the potion he is
+  caught on that turn; the potion's puddles are opaque toxic-green goo with a dark rim and bubbles, so
+  they never read as walls of light.
+
+---
+
+## 31. The game's music
+
+**Files:** `Assets/GameMusic.cs`, `Assets/MusicSetting.cs`, `Assets/Editor/MusicImport.cs`,
+`Assets/Resources/GameMusic/` (MainMenu, Overworld, PotionHunt, HatGame, TwentyOne, Credits), `Assets/SettingsPanel.cs`
+(the MUSIC row), `Assets/MouseTrapMusic.cs` (its volume)
+
+- **What plays when** (`GameMusic.Choose`, most important first): the end credits, Credits; the final
+  game, nothing (it has its own score, section 29); the title screen and the opening's boat ride,
+  MainMenu; the magician's hat trick (`MagicianEncounter.TrickUnderway`: from leaving his room for the
+  trick until it closes, windowed or out front), HatGame; the game of 21 (`TwentyOneGame.IsOpen`),
+  TwentyOne; the potion hunt while it is being played (`ClueMinigame.HuntPlaying`), PotionHunt;
+  anything else, Overworld.
+- **Playing:** each track loops whole (they are 27-70 s loops, 48 kHz stereo, from the composer's
+  WAVs). Two AudioSources: on a change the old track fades out over 1.2 s while the new one fades in
+  over 1.5 s from its start; going back before the old one has faded brings it back up where it is;
+  the overworld resumes where it left off. One object for the whole game (`DontDestroyOnLoad`, made when
+  play starts), so HOME and the ending's reload don't cut it. It pauses with the pause menu
+  (`AudioListener.pause`).
+- **Levels:** `Gains` even the tracks out by their RMS (credits -13.8 dB, hats and potions -16, overworld
+  -16.7, 21 -17, menu -25.6): the loud ones down to about -20 dB, the quiet title music at full. All of
+  it times the player's MUSIC volume.
+- **MUSIC volume** (`MusicSetting`): a new slider on the shared settings page (title screen and pause
+  menu), 0-100% in tenths, default 80%, saved in PlayerPrefs (`Settings.MusicVolume`). The final game's
+  score (`MouseTrapMusic`) follows it too, scaling its rendered samples on the audio thread.
+- **Import** (`MusicImport`): `Resources/GameMusic` streams from disk as Vorbis (quality 0.7), loaded in
+  the background, so the loops never sit decompressed in memory; the final game's two clips keep their
+  decompress-on-load settings, since its score reads them sample by sample.
 
 ## Shared rules for crisp pixel art
 

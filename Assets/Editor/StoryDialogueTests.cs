@@ -377,6 +377,40 @@ public class StoryDialogueTests
         Assert.IsFalse(director.TryGetDestination(out _), "Nowhere left to lead: he follows.");
     }
 
+    // Sent for Iguana's book, the way leads to it by the statue; with it in the bag, back to her.
+    [Test]
+    public void TheWayLeadsToIguanasBookThenBackToHer()
+    {
+        typeof(ClueMinigame).GetProperty("Current").SetValue(null, null);
+        StoryDirector director = NewDirector();
+        var stops = new GameObject("Stops");
+        stops.transform.SetParent(root.transform);
+        var away = new GameObject("Cachud (away)");
+        away.transform.SetParent(stops.transform);
+        away.SetActive(false);
+        Inject(director, "cachud", away.AddComponent<CachudCallout>());
+        var door = new GameObject(AlchemistEncounter.DoorName);
+        door.transform.SetParent(stops.transform);
+        door.transform.position = new Vector3(10f, 0f, 0f);
+        PickupItem book = Stop<PickupItem>(stops, new Vector3(40f, 0f, 5f));
+        var serialized = new UnityEditor.SerializedObject(book);
+        serialized.FindProperty("itemName").stringValue = AlchemistEncounter.BookItemName;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        AlchemistEncounter alchemist = AlchemistEncounter.Install(door, null, book);
+        alchemist.transform.SetParent(stops.transform);
+        Inject(director, "alchemist", alchemist);
+
+        Assert.IsTrue(director.TryGetDestination(out Vector3 goal));
+        Assert.AreEqual(alchemist.transform.position, goal, "First Iguana.");
+        typeof(AlchemistEncounter).GetProperty("HasAskedForBook").SetValue(alchemist, true);
+        book.gameObject.SetActive(true);
+        Assert.IsTrue(director.TryGetDestination(out goal));
+        Assert.AreEqual(book.transform.position, goal, "Then her book by the statue.");
+        Assert.IsTrue(book.Collect());
+        Assert.IsTrue(director.TryGetDestination(out goal));
+        Assert.AreEqual(alchemist.transform.position, goal, "With the book, back to Iguana.");
+    }
+
     private T Stop<T>(GameObject parent, Vector3 at) where T : Component
     {
         var stop = new GameObject(typeof(T).Name);

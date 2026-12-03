@@ -535,6 +535,8 @@ public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
     private bool failed;
     private long lastPaused;
     private bool wantPlay, wantSea, wantEnding;
+    // The player's MUSIC volume, handed to the audio thread.
+    private volatile float volume = 1f;
     private float dropIn, endingLead;
 
     // Null until the clips have been read.
@@ -570,6 +572,7 @@ public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
 
     private void Update()
     {
+        volume = MusicSetting.Volume;
         if (score == null && !failed) Prepare();
         MouseTrapScore s = score;
         bool paused = AudioListener.pause;
@@ -614,8 +617,16 @@ public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
     private void OnAudioFilterRead(float[] data, int channels)
     {
         MouseTrapScore s = score;
-        if (s == null) Array.Clear(data, 0, data.Length);
-        else s.Render(data, channels, rate);
+        if (s == null)
+        {
+            Array.Clear(data, 0, data.Length);
+            return;
+        }
+        s.Render(data, channels, rate);
+        // The player's MUSIC volume (read on the main thread).
+        float gain = volume;
+        if (gain >= 0.9999f) return;
+        for (int i = 0; i < data.Length; i++) data[i] *= gain;
     }
 
     public void Play()

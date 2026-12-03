@@ -5,12 +5,14 @@ using UnityEngine.UI;
 
 // Knocking on the alchemist's door (alchDoor) plays the doorway cinematic: fade into the
 // alchemist's room, where Iguana's spirit talks in the shared dialogue box (DialogueRunner, Enter to
-// continue, Esc to leave), then fade back out. After the introduction Iguana hands over the Clue
-// Letter, whose map leads the potion hunt (ClueMinigame). Until all five potions are found she
+// continue, Esc to leave), then fade back out. After the introduction Iguana sends the player for
+// her Alchemy Book, last with her by the Orca statue where she was murdered (it lies in the
+// crevice of the mound under the statue, and only from then on); she takes it back, then hands
+// over the Clue Letter, whose map leads the potion hunt (ClueMinigame). Until all five potions are found she
 // sends the player back out; once they are, she tells what she knows (StoryScript.PotionsFound,
 // which depends on which guardians the player has already heard from), then the letter comes up
-// over the room and THING is written on it, under its map. It sets itself up at the door on every scene load and keeps the letter out
-// of the world until then.
+// over the room and THING is written on it, under its map. It sets itself up at the door on every scene load and keeps the letter
+// and the book out of the world until then.
 [DefaultExecutionOrder(-50)]
 public class AlchemistEncounter : MonoBehaviour, IInteractable
 {
@@ -18,6 +20,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
 
     public const string DoorName = "alchDoor";
     public const string LetterItemName = "Clue Letter";
+    public const string BookItemName = "Alchemy Book";
     public const float FadeDuration = 0.35f;
     public const float RoomEnterDuration = 0.6f;
     // How long the written word stays up before Iguana reads it.
@@ -26,6 +29,10 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
     public static bool IsOpen { get; private set; }
     public bool HasHeardIntroduction { get; private set; }
     public bool HasGivenLetter { get; private set; }
+    public bool HasAskedForBook { get; private set; }
+    public bool HasReturnedBook { get; private set; }
+    // She has sent the player for her book and not had it back yet.
+    public bool WantsBook => book != null && HasAskedForBook && !HasReturnedBook;
     public Phase CurrentPhase { get; private set; }
     public float PhaseTime { get; private set; }
     public string CurrentLine => runner.RawText;
@@ -35,6 +42,8 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
     [SerializeField] private float talkRadius = 3f;
     // The world's Clue Letter, handed over instead of picked up.
     [SerializeField] private PickupItem letter;
+    // The world's Alchemy Book, put out once she asks for it. Without one she skips straight to the letter.
+    [SerializeField] private PickupItem book;
 
     private readonly DialogueRunner runner = new DialogueRunner();
     private Transform player;
@@ -67,13 +76,14 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
     {
         if (FindAnyObjectByType<AlchemistEncounter>() != null) return;
         GameObject door = GameObject.Find(DoorName);
-        if (door != null) Install(door, FindLetter());
+        if (door != null) Install(door, FindItem(LetterItemName), FindItem(BookItemName));
         else if (FindAnyObjectByType<CameraFollow>() != null)
             Debug.LogWarning("[AlchemistEncounter] No " + DoorName + " in the scene; the Clue Letter stays where it lies.");
     }
 
-    // An entrance at the foot of the door that holds the letter until it is handed over.
-    public static AlchemistEncounter Install(GameObject door, PickupItem letter)
+    // An entrance at the foot of the door that holds the letter until it is handed over, and the
+    // book until she asks for it.
+    public static AlchemistEncounter Install(GameObject door, PickupItem letter, PickupItem book = null)
     {
         var entrance = new GameObject("AlchemistEntrance");
         SceneManager.MoveGameObjectToScene(entrance, door.scene);
@@ -81,6 +91,8 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         AlchemistEncounter encounter = entrance.AddComponent<AlchemistEncounter>();
         encounter.letter = letter;
         if (letter != null) letter.gameObject.SetActive(false);
+        encounter.book = book;
+        if (book != null) book.gameObject.SetActive(false);
         return encounter;
     }
 
@@ -95,11 +107,11 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         return new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
     }
 
-    private static PickupItem FindLetter()
+    private static PickupItem FindItem(string itemName)
     {
         foreach (PickupItem item in FindObjectsByType<PickupItem>(FindObjectsInactive.Include))
         {
-            if (item.ItemName == LetterItemName) return item;
+            if (item.ItemName == itemName) return item;
         }
         return null;
     }
@@ -139,9 +151,10 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         return distance <= talkRadius * talkRadius ? distance : float.MaxValue;
     }
 
-    // The introduction plays until it has been heard once; after that a visit goes straight to
-    // the letter (when the bag was full last time). With the letter given: back out to the
-    // potions until all five are found, then the clue is written on it, then a goodbye.
+    // The introduction plays until it has been heard once, then she asks for her book; after that a
+    // visit checks for the book, then goes on to the letter (when the bag was full last time). With
+    // the letter given: back out to the potions until all five are found, then the clue is written
+    // on it, then a goodbye.
     public void Begin()
     {
         if (Interactables.Busy || InventoryInspection.IsOpen || PauseMenu.IsPaused || TitleScreen.IsOpen) return;
@@ -155,10 +168,10 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
             Play(StoryScript.IguanaMeeting, () =>
             {
                 HasHeardIntroduction = true;
-                OfferLetter();
+                AskForBook();
             });
         }
-        else if (!HasGivenLetter) OfferLetter();
+        else if (!HasGivenLetter) AskForBook();
         else if (clue != null && clue.IsFound)
         {
             StoryScript.PotionsFound().Play(runner, Speaker.Iguana, () =>
@@ -264,6 +277,31 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         Play(StoryScript.ClueRead, Exit);
     }
 
+    // The first time she sends the player to the statue for her book (it lies in the world from
+    // then on); later she asks after it, or takes it out of the bag and goes on to the letter.
+    private void AskForBook()
+    {
+        if (book == null || HasReturnedBook)
+        {
+            OfferLetter();
+            return;
+        }
+        InventorySystem inventory = InventorySystem.instance;
+        if (HasAskedForBook && inventory != null && inventory.TryRemove(BookItemName))
+        {
+            HasReturnedBook = true;
+            Play(StoryScript.BookReturned, OfferLetter);
+            return;
+        }
+        bool first = !HasAskedForBook;
+        if (first)
+        {
+            HasAskedForBook = true;
+            book.gameObject.SetActive(true);
+        }
+        Play(first ? StoryScript.BookRequest : StoryScript.BookStillMissing, Exit);
+    }
+
     private void OfferLetter()
     {
         HasGivenLetter = letter != null ? letter.Collect() :
@@ -277,6 +315,12 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         if (clue == null || !clue.DebugComplete()) return false;
         HasHeardIntroduction = true;
         InventorySystem inventory = InventorySystem.instance;
+        if (book != null && !HasReturnedBook)
+        {
+            HasAskedForBook = HasReturnedBook = true;
+            inventory?.TryRemove(BookItemName);
+            book.gameObject.SetActive(false);
+        }
         if (!HasGivenLetter && inventory != null)
             HasGivenLetter = inventory.Contains(LetterItemName) ||
                 (letter != null ? letter.Collect() : inventory.TryAdd(LetterItemName));

@@ -115,13 +115,21 @@ public readonly struct HexGrid
 //    the same rules (so from an exit it is his escape), unless the first stuck him or ended the game.
 //  - Foresee gives a hint: his next turn takes no blunder and breaks ties by the first hex in the
 //    board's order, which PredictStep and SuggestStrike then rely on.
+//  - Glare (the third stage's lighthouse beam): hexes he fears and never steps onto while he has
+//    another way to an exit. When every way out runs through the glare (or a wall) he is caught in
+//    the light where he stands (a Snared step, the board Trapped); pushed into it, likewise.
+//  - Holding his course (HoldsCourse, the third stage): between equally short steps he takes the one
+//    that turns him least from the way his last step went (Course, StartCourse after a reset), then
+//    the first in the board's order, so where he goes next can be read.
+//  - Shut in while stuck in a sticky hex, he is trapped on the turn he loses, not a turn later.
 // The search (CanTrapWithin) knows only guards, treated as lasting for as long as it looks; it
 // ignores stickiness, fading strikes and gusts, so it is a proof only on boards without them.
 public sealed class MouseTrapBoard
 {
     public enum Outcome { Playing, Trapped, Escaped }
 
-    public enum StepKind { None, Moved, Escaped, Trapped, Stuck, Waited }
+    // Snared: caught in the light (every way out ran through the glare), where he stood.
+    public enum StepKind { None, Moved, Escaped, Trapped, Stuck, Waited, Snared }
 
     public const double DefaultBlunderChance = 1.0 / 3.0;
 
@@ -165,7 +173,7 @@ public sealed class MouseTrapBoard
         public int Left;
     }
 
-    private enum Plan { Escape, Trap, Wait, Step }
+    private enum Plan { Escape, Trap, Wait, Step, Forced }
 
     private readonly HashSet<Hex> cells;
     private readonly HashSet<Hex> walls;
@@ -210,6 +218,29 @@ public sealed class MouseTrapBoard
     public bool IsStuck => stuck;
     // The hint is on: his next turn takes no blunder and breaks ties by the board's order.
     public bool Foreseen { get; private set; }
+    // The hexes of light he shuns (the lighthouse's beam); the game moves them as the beam turns.
+    // Reset keeps them.
+    public IReadOnlyCollection<Hex> Glare
+    {
+        get => glare;
+        set => glare = value != null ? new HashSet<Hex>(value) : new HashSet<Hex>();
+    }
+    public bool IsGlare(Hex hex) => glare.Contains(hex);
+    private HashSet<Hex> glare = new HashSet<Hex>();
+    // Ties between equally short steps go to the one nearest his course (settings; Course is the
+    // direction, 0 to 5, his last step went, -1 for none yet).
+    public bool HoldsCourse { get; set; }
+    public int StartCourse
+    {
+        get => startCourse;
+        set
+        {
+            startCourse = value;
+            Course = value;
+        }
+    }
+    public int Course { get; private set; } = -1;
+    private int startCourse = -1;
     // The share of his steps (0 to 1) that are blunders off the shortest way.
     public double BlunderChance { get; set; } = DefaultBlunderChance;
     // The villain's dice (blunders, ties between equally short ways, which way he swims off).
@@ -262,6 +293,7 @@ public sealed class MouseTrapBoard
         pushed.Clear();
         stuck = false;
         Foreseen = false;
+        Course = startCourse;
         Turn = 0;
         Strikes = 0;
         State = Outcome.Playing;
@@ -380,6 +412,10 @@ public sealed class MouseTrapBoard
             if (planned.Count == 0) break;
             Mouse = planned[random.Next(planned.Count)];
             pushed.Add(Mouse);
+            if (!IsGlare(Mouse)) continue;
+            // Thrown into the light: caught.
+            State = Outcome.Trapped;
+            break;
         }
         return pushed.Count;
     }
@@ -401,8 +437,41 @@ public sealed class MouseTrapBoard
             gone.Add(extraStrike.Value);
         }
         if (PlanStep(gone, planned) != Plan.Step) return Mouse;
+        if (HoldsCourse) return ByCourse(planned);
         planned.Sort(Compare);
         return planned[0];
+    }
+
+    // Of equally short steps, the one turning him least from his course, then the first in the
+    // board's order.
+    private Hex ByCourse(List<Hex> options)
+    {
+        Hex best = options[0];
+        int bestTurn = int.MaxValue;
+        foreach (Hex hex in options)
+        {
+            int turn = Turning(DirectionTo(Mouse, hex));
+            if (turn > bestTurn || turn == bestTurn && Compare(hex, best) >= 0) continue;
+            best = hex;
+            bestTurn = turn;
+        }
+        return best;
+    }
+
+    // How far (0 to 3 sixths of a turn) a step in a direction turns him from his course.
+    private int Turning(int direction)
+    {
+        if (Course < 0 || direction < 0) return 0;
+        int turn = Math.Abs(direction - Course) % 6;
+        return Math.Min(turn, 6 - turn);
+    }
+
+    // The direction (0 to 5) from a hex to its neighbour, or -1 if they aren't neighbours.
+    public static int DirectionTo(Hex from, Hex to)
+    {
+        for (int d = 0; d < 6; d++)
+            if (from.Neighbour(d) == to) return d;
+        return -1;
     }
 
     // How his next turn would end as the board stands: Trapped with no open shore left to reach,
@@ -411,10 +480,14 @@ public sealed class MouseTrapBoard
     // nothing and rolls no dice.
     public Outcome NextTurn()
     {
-        if (State != Outcome.Playing || stuck) return Outcome.Playing;
-        switch (PlanStep(sunk, planned))
+        if (State != Outcome.Playing) return Outcome.Playing;
+        Plan plan = PlanStep(sunk, planned);
+        // Stuck, he loses the turn: only being shut in (or cornered in the light) ends it.
+        if (stuck) return plan == Plan.Trap || plan == Plan.Forced ? Outcome.Trapped : Outcome.Playing;
+        switch (plan)
         {
-            case Plan.Trap: return Outcome.Trapped;
+            case Plan.Trap:
+            case Plan.Forced: return Outcome.Trapped;
             case Plan.Escape: return Outcome.Escaped;
             default: return Outcome.Playing;
         }
@@ -482,7 +555,14 @@ public sealed class MouseTrapBoard
         if (stuck)
         {
             stuck = false;
-            result = new Step(StepKind.Stuck, start, start, -1);
+            // Shut in (or cornered in the light) while stuck: caught now, not after the turn he loses.
+            Plan plan = PlanStep(sunk, planned);
+            if (plan == Plan.Trap || plan == Plan.Forced)
+            {
+                State = Outcome.Trapped;
+                result = new Step(plan == Plan.Forced ? StepKind.Snared : StepKind.Trapped, start, start, -1);
+            }
+            else result = new Step(StepKind.Stuck, start, start, -1);
         }
         else
         {
@@ -493,6 +573,42 @@ public sealed class MouseTrapBoard
                 result = new Step(second.Kind, start, result.To, second.From, second.To, second.Direction, second.Blunder, true);
             }
         }
+        Foreseen = false;
+        EndTurn();
+        return result;
+    }
+
+    // His turn taken the caller's way (the third stage's lurking in the fog): the turn clock ticks; if
+    // he is stuck the turn is lost, if no exit at all can be reached he is trapped, else he steps to
+    // next when it is an open neighbour (or waits); then, as after any turn, strikes fade, spills
+    // grow and guards leave.
+    public Step SneakTo(Hex next)
+    {
+        if (State != Outcome.Playing) return new Step(StepKind.None, Mouse, Mouse, -1);
+        Turn++;
+        faded.Clear();
+        spread.Clear();
+        Hex start = Mouse;
+        Step result;
+        if (!ShoreDistances().ContainsKey(Mouse))
+        {
+            stuck = false;
+            State = Outcome.Trapped;
+            result = new Step(StepKind.Trapped, start, start, -1);
+        }
+        else if (stuck)
+        {
+            stuck = false;
+            result = new Step(StepKind.Stuck, start, start, -1);
+        }
+        else if (next != Mouse && IsOpen(next) && Hex.Distance(next, Mouse) == 1)
+        {
+            Course = DirectionTo(start, next);
+            Mouse = next;
+            if (sticky.Contains(Mouse)) stuck = true;
+            result = new Step(StepKind.Moved, start, Mouse, -1);
+        }
+        else result = new Step(StepKind.Waited, start, start, -1);
         Foreseen = false;
         EndTurn();
         return result;
@@ -519,6 +635,11 @@ public sealed class MouseTrapBoard
             State = Outcome.Trapped;
             return new Step(StepKind.Trapped, Mouse, Mouse, -1);
         }
+        if (plan == Plan.Forced)
+        {
+            State = Outcome.Trapped;
+            return new Step(StepKind.Snared, Mouse, Mouse, -1);
+        }
         if (plan == Plan.Wait) return new Step(StepKind.Waited, from, from, -1);
         // Now and then a blunder: an open neighbour off every shortest way (always rolled, so a
         // seed gives the same game whatever the board). Foreseen, he rolls but never blunders.
@@ -534,32 +655,46 @@ public sealed class MouseTrapBoard
             if (astray.Count > 0)
             {
                 Mouse = astray[random.Next(astray.Count)];
+                Course = DirectionTo(from, Mouse);
                 if (sticky.Contains(Mouse)) stuck = true;
                 return new Step(StepKind.Moved, from, Mouse, -1, true);
             }
         }
-        if (Foreseen)
+        if (HoldsCourse) Mouse = ByCourse(planned);
+        else if (Foreseen)
         {
             planned.Sort(Compare);
             Mouse = planned[0];
         }
         else Mouse = planned[random.Next(planned.Count)];
+        Course = DirectionTo(from, Mouse);
         if (sticky.Contains(Mouse)) stuck = true;
         return new Step(StepKind.Moved, from, Mouse, -1);
     }
 
     // What he would do from where he stands, with the hexes in gone shut: Escape from an exit, Trap
-    // with no open shore to reach, Wait when he already stands on the nearest guarded shore, else Step,
-    // with the open neighbours one nearer the target in best (in direction order).
+    // with no open shore to reach, Forced when every way out runs through the glare, Wait when he
+    // already stands on the nearest guarded shore, else Step, with the open neighbours one nearer
+    // the target in best (in direction order). He keeps out of the glare while he can.
     private Plan PlanStep(HashSet<Hex> gone, List<Hex> best)
     {
         best.Clear();
         if (IsExit(Mouse)) return Plan.Escape;
-        Dictionary<Hex, int> toShore = ShoreDistances(gone, true);
+        HashSet<Hex> shunned = gone;
+        if (glare.Count > 0)
+        {
+            shunned = new HashSet<Hex>(gone);
+            foreach (Hex lit in glare)
+                if (lit != Mouse) shunned.Add(lit);
+        }
+        Dictionary<Hex, int> toShore = ShoreDistances(shunned, true);
         if (!toShore.ContainsKey(Mouse))
         {
+            // Every way out runs through the light: cornered in it.
+            if (shunned != gone && ShoreDistances(gone, true).ContainsKey(Mouse)) return Plan.Forced;
             // No open exit in reach: make for the guarded shore, and wait there.
             if (guards.Count == 0) return Plan.Trap;
+            shunned = gone;
             toShore = ShoreDistances(gone);
             if (!toShore.ContainsKey(Mouse)) return Plan.Trap;
         }
@@ -567,7 +702,7 @@ public sealed class MouseTrapBoard
         for (int d = 0; d < 6; d++)
         {
             Hex next = Mouse.Neighbour(d);
-            if (IsOpen(next, gone) && toShore.TryGetValue(next, out int distance) && distance == here - 1) best.Add(next);
+            if (IsOpen(next, shunned) && toShore.TryGetValue(next, out int distance) && distance == here - 1) best.Add(next);
         }
         return best.Count > 0 ? Plan.Step : Plan.Wait;
     }

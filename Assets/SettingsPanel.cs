@@ -50,7 +50,7 @@ public static class FrameRateSetting
 }
 
 // The SETTINGS page, shared by the title screen and the pause menu: MAX FPS, BRIGHTNESS, CONTROLS,
-// MOUSE SENSITIVITY and TURN SPEED, then BACK, on a dark wooden board under a parchment banner,
+// MOUSE SENSITIVITY, TURN SPEED and MUSIC (MusicSetting), then BACK, on a dark wooden board under a parchment banner,
 // drawn with the pause menu's pixel art and PixelFont. Every row but CONTROLS is a slider; CONTROLS
 // is a pair of buttons, KEYBOARD and MOUSE+KEYS, the chosen one lit (ControlSettings).
 //
@@ -63,8 +63,8 @@ public static class FrameRateSetting
 // owner's).
 public sealed class SettingsPanel
 {
-    public enum Row { MaxFps, Brightness, Controls, Sensitivity, TurnSpeed, Back }
-    public const int RowCount = 6;
+    public enum Row { MaxFps, Brightness, Controls, Sensitivity, TurnSpeed, Music, Back }
+    public const int RowCount = 7;
 
     // Layout in art pixels, from the board's top-left.
     public const int Pad = 8;
@@ -82,12 +82,12 @@ public sealed class SettingsPanel
     private const int FirstRow = Pad + BannerHeight + SectionGap;
     private const int SliderPitch = PixelFont.CapHeight + LabelGap + KnobHeight + RowGap;
     private const int TogglePitch = PixelFont.CapHeight + LabelGap + ToggleHeight + RowGap;
-    private const int BackTop = FirstRow + SliderPitch * 4 + TogglePitch + 1;
+    private const int BackTop = FirstRow + SliderPitch * 5 + TogglePitch + 1;
     private const int HelpTop = BackTop + PixelButton.Height + SectionGap;
     public const int Height = HelpTop + PixelFont.CapHeight + Pad;
 
     public const string Title = "SETTINGS";
-    private static readonly string[] Titles = { "MAX FPS", "BRIGHTNESS", "CONTROLS", "MOUSE SENSITIVITY", "TURN SPEED" };
+    private static readonly string[] Titles = { "MAX FPS", "BRIGHTNESS", "CONTROLS", "MOUSE SENSITIVITY", "TURN SPEED", "MUSIC" };
     private const string KeysHelp = "[W/S] [A/D] CHANGE    [ESC] BACK";
 
     private static readonly Color Ink = new Color32(59, 36, 22, 255);
@@ -164,6 +164,7 @@ public sealed class SettingsPanel
             case Row.Brightness: return BrightnessSetting.StopCount;
             case Row.Sensitivity: return ControlSettings.SensitivityStops.Length;
             case Row.TurnSpeed: return ControlSettings.TurnSpeedStops.Length;
+            case Row.Music: return MusicSetting.StopCount;
             default: return 2;
         }
     }
@@ -176,6 +177,7 @@ public sealed class SettingsPanel
             case Row.Brightness: return BrightnessSetting.NearestStop(BrightnessSetting.Value);
             case Row.Sensitivity: return ControlSettings.NearestStop(ControlSettings.SensitivityStops, ControlSettings.Sensitivity);
             case Row.TurnSpeed: return ControlSettings.NearestStop(ControlSettings.TurnSpeedStops, ControlSettings.TurnSpeed);
+            case Row.Music: return MusicSetting.Stop;
             default: return ControlSettings.UsesMouse ? 1 : 0;
         }
     }
@@ -190,6 +192,7 @@ public sealed class SettingsPanel
             case Row.Brightness: BrightnessSetting.Set(BrightnessSetting.StopValue(stop)); break;
             case Row.Sensitivity: ControlSettings.SetSensitivity(ControlSettings.SensitivityStops[stop]); break;
             case Row.TurnSpeed: ControlSettings.SetTurnSpeed(ControlSettings.TurnSpeedStops[stop]); break;
+            case Row.Music: MusicSetting.SetStop(stop); break;
             case Row.Controls: ControlSettings.Set(stop == 0 ? ControlMode.KeyboardOnly : ControlMode.MouseAndKeyboard); break;
         }
     }
@@ -202,6 +205,7 @@ public sealed class SettingsPanel
             case Row.Brightness: return Percent(BrightnessSetting.Value);
             case Row.Sensitivity: return Percent(ControlSettings.Sensitivity);
             case Row.TurnSpeed: return Percent(ControlSettings.TurnSpeed);
+            case Row.Music: return Percent(MusicSetting.Volume);
             default: return "";
         }
     }

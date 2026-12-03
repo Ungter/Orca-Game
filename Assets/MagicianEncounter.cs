@@ -29,6 +29,9 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
 
     public static bool IsOpen { get; private set; }
     public static bool BlocksMovement => IsOpen;
+    // The hat trick is on (from leaving the room for it until it closes), for the music.
+    public static bool TrickUnderway => active != null && active.isActiveAndEnabled &&
+        (active.CurrentPhase == Phase.LeavingForTrick || active.CurrentPhase == Phase.EnteringTrick || active.CurrentPhase == Phase.Playing);
     public bool HasWand { get; private set; }
     public bool HasRequestedWand { get; private set; }
     // True from the first E at the door. The house's windows light up once the player is back outside.
