@@ -2884,7 +2884,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (active != this)
         {
             if (active == null && entrance != null && IsUnlocked)
-                InteractPrompt.Draw(entrance.position + Vector3.up * 2f, 10f, "E", "Climb the lighthouse", 3, prompt);
+                InteractPrompt.Draw(entrance.position + Vector3.up * 2f, 10f, "E", "Enter the lighthouse", 3, prompt);
             return;
         }
         int p = Mathf.Max(1, Mathf.RoundToInt(3f * InteractPrompt.UIScale()));

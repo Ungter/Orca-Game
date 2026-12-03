@@ -1611,6 +1611,16 @@ from the island's edge down into the sea, all the way round (about 1 km).
 `Assets/Resources/DoorBeacon/DoorBeacon.shader` (reused for the beacon),
 `Assets/Resources/ClueMap/ClueGridLight.shader` (reused for the walls of light)
 
+- **The door:** the game starts at a wooden door (`Assets/Models/LighthouseDoor.fbx`,
+  "Lighthouse island/Mouse trap/Lighthouse door", 5.5 m tall, box collider, a warm "Door lamp" point
+  light in front of it, range 9, intensity 6). It now stands on the front (west) wall of the stair
+  house beside the tower, where it was moved by hand. `MouseTrapSetup.PlaceDoor` (also run by
+  Tools > Orca > Set Up Mouse Trap) keeps a door that is already in the scene where it is, and only
+  puts a new one on the tower (190 degrees round it, its back 0.2 m into the wall) when there is
+  none. Either way `PlaceEntrance` moves the "Mouse trap entrance" (where "[E] Enter the
+  lighthouse" shows, within 4 m) straight out from the door's face (`EntranceOut` 0.3 m to
+  `EntranceReach` 3 m), into the middle of the first stretch of level ground (normal.y at least
+  0.8) with room for the player. In front of the moved door that is the grass about 1.5 m out.
 - **Charging:** Space/E locks the aimed hex in. The three ghost heads bottom-left (Orca, Panther,
   Iguana), then Antelope's sprite (`LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`)
   hover in a faint halo and charge over `ChargeTime` (0.9 s), each

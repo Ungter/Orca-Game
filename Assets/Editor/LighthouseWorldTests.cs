@@ -64,6 +64,43 @@ public class LighthouseWorldTests
         Assert.Less(fit.RidePoint.z + radius, localMast.min.z, "Stand clear of the mast.");
     }
 
+    // The door model stands by the tower (wherever it has been moved to), its front facing away
+    // from it; the final game's [E] spot is just in front of it, on walkable ground with room for
+    // the player.
+    [Test]
+    public void TheLighthouseDoorStartsTheFinalGame()
+    {
+        LighthouseMouseTrap trap = lighthouse.GetComponentInChildren<LighthouseMouseTrap>(true);
+        Assert.IsNotNull(trap);
+        Transform door = trap.transform.Find(MouseTrapSetup.DoorName);
+        Assert.IsNotNull(door, "The door is in the scene.");
+        Assert.IsTrue(PrefabUtility.IsPartOfPrefabInstance(door.gameObject));
+        Assert.AreEqual(MouseTrapSetup.DoorModelPath, AssetDatabase.GetAssetPath(PrefabUtility.GetCorrespondingObjectFromSource(door.gameObject)));
+        Renderer[] parts = door.GetComponentsInChildren<Renderer>();
+        Bounds bounds = parts[0].bounds;
+        foreach (Renderer part in parts) bounds.Encapsulate(part.bounds);
+        Assert.AreEqual(MouseTrapSetup.DoorHeight, bounds.size.y, 0.05f);
+
+        Transform tower = lighthouse.transform.Find(MouseTrapSetup.TowerPath);
+        Vector3 axis = tower.GetComponent<Renderer>().bounds.center;
+        Vector3 outward = door.position - axis;
+        outward.y = 0f;
+        Assert.Greater(Vector3.Dot(door.forward, outward.normalized), 0.5f, "Its front faces away from the tower.");
+
+        Vector3 entrance = trap.Entrance.position;
+        Vector3 gap = entrance - door.position;
+        gap.y = 0f;
+        Vector3 ahead = door.forward;
+        ahead.y = 0f;
+        Assert.Greater(Vector3.Dot(gap.normalized, ahead.normalized), 0.99f, "The [E] spot is in front of the door.");
+        Assert.Less(gap.magnitude, MouseTrapSetup.EntranceReach + 1.5f);
+        Assert.Less(Mathf.Abs(entrance.y - bounds.min.y), 1f, "About level with the door's foot.");
+        Assert.IsTrue(Physics.Raycast(entrance + Vector3.up * 0.3f, Vector3.down, out RaycastHit hit, 0.6f), "Ground under the [E] spot.");
+        Assert.GreaterOrEqual(hit.normal.y, MouseTrapSetup.LevelGround, "Level enough to stand on.");
+        Assert.IsFalse(Physics.CheckCapsule(entrance + Vector3.up * 0.6f, entrance + Vector3.up * 1.35f, 0.42f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore), "Room for the player at the door.");
+    }
+
     [Test]
     public void FerryLandingAndLighthouseEntranceAreOnSolidWalkableSurfaces()
     {

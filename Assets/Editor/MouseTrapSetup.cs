@@ -8,8 +8,10 @@ using UnityEngine.SceneManagement;
 // Tools > Orca > Set Up Mouse Trap: puts the lighthouse's final game (LighthouseMouseTrap) into
 // the open scene and makes what it needs:
 // - "Lighthouse island/Mouse trap" with the game, wired to the stair up the lighthouse
-//   (Lighthouse-aiStandardSurface6 12), a "Mouse trap entrance" at the stair's foot where the
-//   [E] prompt shows, and the lantern (Supplied lighthouse/pCylinder3) the player looks out from;
+//   (Lighthouse-aiStandardSurface6 12), the lantern (Supplied lighthouse/pCylinder3) the player
+//   looks out from, a "Lighthouse door" (Assets/Models/LighthouseDoor.fbx) on the tower's west
+//   side facing the walkable rock at its foot, and a "Mouse trap entrance" in front of that door
+//   where the [E] prompt shows (PlaceDoor);
 // - its materials in Resources/MouseTrap (the seams, the cleared view, the hex beam);
 // - readable copies of the big paved meshes on the main island a player build can't read back
 //   (Assets/Generated/MouseTrap), so they can be cut into hexes too.
@@ -20,6 +22,22 @@ public static class MouseTrapSetup
     public const string GeneratedFolder = "Assets/Generated/MouseTrap";
     public const string TriggerName = "Lighthouse-aiStandardSurface6 12";
     public const string LookoutPath = "Supplied lighthouse/pCylinder3";
+    public const string TowerPath = "Supplied lighthouse/pCylinder1";
+    public const string DoorModelPath = "Assets/Models/LighthouseDoor.fbx";
+    public const string DoorName = "Lighthouse door";
+    // The door's height in metres (the player stands about 3.8), where it sits round the tower
+    // (degrees from +x towards +z: just south of west, clear of the stair house), how far into the
+    // tower's curved wall its back goes, and how far in front of it the [E] spot is at most (the
+    // nearest level ground with room for the player within EntranceReach of the door).
+    public const float DoorHeight = 5.5f;
+    public const float DoorAngle = 190f;
+    public const float DoorInset = 0.2f;
+    public const float EntranceOut = 0.3f;
+    public const float EntranceReach = 3f;
+    public const float LevelGround = 0.8f;
+    public static readonly Color DoorLampColour = new Color(1f, 0.78f, 0.45f);
+    public const float DoorLampRange = 9f;
+    public const float DoorLampIntensity = 6f;
 
     [MenuItem("Tools/Orca/Set Up Mouse Trap")]
     public static void SetUpOpenScene()
@@ -58,13 +76,147 @@ public static class MouseTrapSetup
             entrance = new GameObject("Mouse trap entrance").transform;
             entrance.SetParent(holder, false);
         }
-        entrance.position = StairFoot(trigger);
+        if (PlaceDoor(island, holder, entrance) == null) entrance.position = StairFoot(trigger);
         LighthouseMouseTrap trap = holder.GetComponent<LighthouseMouseTrap>();
         if (trap == null) trap = holder.gameObject.AddComponent<LighthouseMouseTrap>();
         trap.Configure(trigger, entrance, lookout);
         BakeReadableCopies(scene, trap);
         EditorUtility.SetDirty(trap);
         return trap;
+    }
+
+    // The entrance (the game's [E] spot) in front of the door. A door already in the scene stays
+    // wherever it has been moved to; without one, the door model is put on the tower, its front
+    // facing out, its foot on the ground. Null without a door and without the tower or the model.
+    public static Transform PlaceDoor(GameObject island, Transform holder, Transform entrance)
+    {
+        Transform placed = holder.Find(DoorName);
+        if (placed == null) placed = NewDoor(island, holder);
+        if (placed == null) return null;
+        PlaceEntrance(placed, entrance);
+        return placed;
+    }
+
+    // The [E] spot straight out from the door's face: the middle of the first stretch of level
+    // ground there with room for the player.
+    public static void PlaceEntrance(Transform door, Transform entrance)
+    {
+        Bounds own = OwnBounds(door);
+        Vector3 outward = door.forward;
+        outward.y = 0f;
+        outward.Normalize();
+        Vector3 foot = door.TransformPoint(new Vector3(own.center.x, own.min.y, own.max.z));
+        entrance.position = StandingSpot(foot, outward, foot + outward * EntranceOut, foot.y);
+        EditorUtility.SetDirty(entrance);
+    }
+
+    // The door's renderers' bounds in its own space (its collider when it has one).
+    private static Bounds OwnBounds(Transform door)
+    {
+        if (door.TryGetComponent(out BoxCollider box)) return new Bounds(box.center, box.size);
+        Bounds bounds = new Bounds(Vector3.zero, Vector3.zero);
+        bool first = true;
+        foreach (MeshFilter part in door.GetComponentsInChildren<MeshFilter>())
+        {
+            if (part.sharedMesh == null) continue;
+            Bounds mesh = part.sharedMesh.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3((i & 1) == 0 ? mesh.min.x : mesh.max.x, (i & 2) == 0 ? mesh.min.y : mesh.max.y, (i & 4) == 0 ? mesh.min.z : mesh.max.z);
+                Vector3 local = door.InverseTransformPoint(part.transform.TransformPoint(corner));
+                if (first) { bounds = new Bounds(local, Vector3.zero); first = false; }
+                else bounds.Encapsulate(local);
+            }
+        }
+        return bounds;
+    }
+
+    private static Transform NewDoor(GameObject island, Transform holder)
+    {
+        Transform towerBody = island.transform.Find(TowerPath);
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(DoorModelPath);
+        Renderer towerRenderer = towerBody != null ? towerBody.GetComponent<Renderer>() : null;
+        if (towerRenderer == null || model == null) return null;
+
+        var door = (GameObject)PrefabUtility.InstantiatePrefab(model, holder.gameObject.scene);
+        door.name = DoorName;
+        door.transform.SetParent(holder, false);
+        // Measured upright and unturned at its own size, then scaled to DoorHeight.
+        door.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        door.transform.localScale = Vector3.one;
+        Bounds own = RendererBounds(door);
+        float scale = DoorHeight / Mathf.Max(1e-5f, own.size.y);
+        door.transform.localScale = Vector3.one * scale / Mathf.Max(1e-5f, holder.lossyScale.y);
+
+        Bounds body = towerRenderer.bounds;
+        float radius = Mathf.Min(body.extents.x, body.extents.z);
+        float angle = DoorAngle * Mathf.Deg2Rad;
+        var outward = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+        var axis = new Vector3(body.center.x, 0f, body.center.z);
+        float depth = own.size.z * scale;
+        float ground = GroundAt(axis + outward * (radius + depth + 0.3f), body.min.y);
+        // Local +z out of the tower; the model's centre lifted so its foot is on the ground and its
+        // back pressed DoorInset into the wall.
+        Quaternion turn = Quaternion.LookRotation(outward, Vector3.up);
+        Vector3 centre = axis + outward * (radius - DoorInset + depth * 0.5f);
+        centre.y = ground + own.extents.y * scale;
+        door.transform.SetPositionAndRotation(centre - turn * (own.center * scale), turn);
+
+        var box = door.AddComponent<BoxCollider>();
+        box.center = own.center;
+        box.size = own.size;
+        foreach (Renderer part in door.GetComponentsInChildren<Renderer>()) part.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+
+        // A warm lamp over the door: the tower's west side is in the moon's shadow, where the dark
+        // wood would otherwise read as a black hole.
+        var lamp = new GameObject("Door lamp").AddComponent<Light>();
+        lamp.transform.SetParent(door.transform, false);
+        lamp.transform.position = axis + outward * (radius + depth + 2.5f) + Vector3.up * (ground + DoorHeight * 0.9f);
+        lamp.type = LightType.Point;
+        lamp.color = DoorLampColour;
+        lamp.range = DoorLampRange;
+        lamp.intensity = DoorLampIntensity;
+        lamp.shadows = LightShadows.None;
+
+        EditorUtility.SetDirty(door);
+        return door.transform;
+    }
+
+    private static Bounds RendererBounds(GameObject root)
+    {
+        Renderer[] parts = root.GetComponentsInChildren<Renderer>();
+        if (parts.Length == 0) return new Bounds(root.transform.position, Vector3.zero);
+        Bounds bounds = parts[0].bounds;
+        foreach (Renderer part in parts) bounds.Encapsulate(part.bounds);
+        return bounds;
+    }
+
+    // Straight out from the door's face (from EntranceOut out to EntranceReach), the middle of the
+    // first stretch of level ground with room for the player, well clear of where it slopes off;
+    // the fallback point otherwise.
+    private static Vector3 StandingSpot(Vector3 face, Vector3 outward, Vector3 fallback, float fallbackGround)
+    {
+        Physics.SyncTransforms();
+        var run = new List<Vector3>();
+        for (float out_ = EntranceOut; out_ <= EntranceReach + 1e-3f; out_ += 0.1f)
+        {
+            Vector3 p = face + outward * out_;
+            bool level = Physics.Raycast(new Vector3(p.x, p.y + 3f, p.z), Vector3.down, out RaycastHit hit, 80f) && hit.normal.y >= LevelGround &&
+                !Physics.CheckCapsule(hit.point + Vector3.up * 0.6f, hit.point + Vector3.up * 1.35f, 0.42f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (level) run.Add(hit.point);
+            else if (run.Count > 0) break;
+        }
+        if (run.Count > 0) return run[run.Count / 2];
+        fallback.y = GroundAt(fallback, fallbackGround);
+        return fallback;
+    }
+
+    // The highest ground under a point (from 40 above it), or fallback.
+    private static float GroundAt(Vector3 point, float fallback)
+    {
+        Physics.SyncTransforms();
+        return Physics.Raycast(new Vector3(point.x, point.y + 40f, point.z), Vector3.down, out RaycastHit hit, 80f)
+            ? hit.point.y : fallback;
     }
 
     // The low end of the stair: the middle of its lowest points.
