@@ -284,7 +284,7 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
         }
         CurrentPhase = Phase.Moored;
         active = null;
-        // Orca crosses too; on the lighthouse island the stranger may be waiting (StoryDirector).
+        // Orca crosses too; on the lighthouse island Ollie may be waiting (StoryDirector).
         if (!cancelled) StoryDirector.OnFerryLanded(landing, AtLighthouse ? Vector3.right : mainBoatRotation * Vector3.forward, AtLighthouse);
     }
 

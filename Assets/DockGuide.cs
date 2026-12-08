@@ -4,7 +4,8 @@ using UnityEngine.Rendering;
 // Makes the way to the lighthouse obvious once the Orca statue's riddle is read: a column of light rising
 // from the main island's landing (the Door Beacon shader) with a marker and distance over it, or
 // an arrow at the screen's edge pointing the way while it is off screen. Over on the lighthouse
-// island it points the player up the lighthouse instead, until the final game starts. It stays
+// island it points the player to the lighthouse's door instead (the final game's entrance, where
+// its [E] prompt shows), until the final game starts. It stays
 // out of the way while anything else holds the screen. Added to the story director.
 [DisallowMultipleComponent]
 public class DockGuide : MonoBehaviour
@@ -29,6 +30,7 @@ public class DockGuide : MonoBehaviour
 
     private LighthouseFerry ferry;
     private LighthouseIsland island;
+    private LighthouseMouseTrap trap;
     private Transform player;
     private bool finaleSeen;
     private GameObject beam;
@@ -58,6 +60,14 @@ public class DockGuide : MonoBehaviour
         {
             target = ferry.MainLanding;
             return Goal.Dock;
+        }
+        // The door: the final game's entrance just in front of it (the island's own entrance is the
+        // tower's foot, behind the door since it was moved onto the stair house).
+        if (trap == null) trap = FindAnyObjectByType<LighthouseMouseTrap>();
+        if (trap != null && trap.Entrance != null)
+        {
+            target = trap.Entrance.position;
+            return Goal.Lighthouse;
         }
         if (island == null) return Goal.None;
         target = island.Entrance;

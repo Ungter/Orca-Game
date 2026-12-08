@@ -5,7 +5,8 @@ using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
-// The fog of the final game's third stage (LighthouseMouseTrap, MouseTrapDark): a misty violet veil
+// The fog of the final game's third stage (LighthouseMouseTrap, MouseTrapDark), the mana of Ollie's
+// broken orb: a misty deep-blue veil
 // over every hex of the board that isn't lit, laid a little over the walls of light (Lift) so it
 // dims whatever stands in a fogged hex (old walls, reefs, the grid's outlines, which still show
 // faintly through it), and a soft pale light on the floor of every lit hex, brightest at its rim,
@@ -24,12 +25,13 @@ public sealed class MouseTrapFog : IDisposable
     public const float FadeTime = 0.2f;
     // How high over the board's lit height the veil lies: over the walls of light.
     public const float Lift = MouseTrapWalls.WallHeight + 2f;
-    // How dark a fogged hex is (its alpha), and its colour: a deep blue-violet night.
+    // How dark a fogged hex is (its alpha), and its colour: a deep night blue, dark enough that the
+    // pale walls of light, the warm beam and the shard's bright blue glimmers all read over it.
     public const float Thickness = 0.8f;
-    public static readonly Color FogColour = new Color(0.15f, 0.12f, 0.24f, Thickness);
-    // The lit hexes' floor light: added, pale blue, a little over the ground; how strong at the
+    public static readonly Color FogColour = new Color(0.04f, 0.09f, 0.22f, Thickness);
+    // The lit hexes' floor light: added, a pale icy blue, a little over the ground; how strong at the
     // middle and at the rim.
-    public static readonly Color LightColour = new Color(0.55f, 0.9f, 1f) * 0.9f;
+    public static readonly Color LightColour = new Color(0.72f, 0.88f, 1f) * 0.9f;
     private const float LightLift = 0.35f;
     private const float LightMiddle = 0.06f;
     private const float LightRim = 0.32f;

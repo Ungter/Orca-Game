@@ -7,19 +7,21 @@ using UnityEngine.SceneManagement;
 // their name and whether he may show them around. Either way he comes along and joins every
 // conversation: accepted, he leads the player to whoever the story needs next; declined, he follows
 // them (and the doors' beacons light the way instead). It also plays the conversations that belong
-// to no one character: "Anything?" once every guardian's clue is found, the riddle the Orca statue's
-// anagram spells (A SAILOR'S NIGHT GUIDE: the lighthouse, back to the dock for the boat, see
-// DockGuide), and the stranger waiting on the lighthouse island (OnFerryLanded).
+// to no one character: "Anything?" once every guardian's clue is found, Ollie loitering by the Orca
+// statue (StatueOllie) from the player's first talk with a second guardian until they go to solve
+// its anagram, the riddle the anagram leads to (a card with the poem, RiddleCard, then the reading:
+// the lighthouse, back to the dock for the boat, see DockGuide), and Ollie waiting with the orb on
+// the lighthouse island (OnFerryLanded): his confrontation, his getaway in a blue blast
+// (OllieVanish), and Orca leaving to gather the guardians, so the player goes up alone.
 [DefaultExecutionOrder(-60)]
 public class StoryDirector : MonoBehaviour
 {
     public const string DefaultName = "Alethi";
     public static readonly string[] ClueWords = { "LOSS", "AIR", "THING", StoryScript.PantherWord };
-    // How long the stranger takes to fade away once the confrontation is over.
-    public const float VillainFade = 1.2f;
-    // His height on the lighthouse island, and how far inland from the landing he stands.
-    public const float VillainHeight = 2f;
-    public const float VillainDistance = 5f;
+    // How far inland from the lighthouse island's landing Ollie stands.
+    public const float OllieDistance = 5f;
+    // How often (seconds) the director checks whether Ollie should be at the statue.
+    public const float StatueCheckInterval = 0.5f;
 
     private static string playerName = DefaultName;
     private static bool following;
@@ -30,7 +32,8 @@ public class StoryDirector : MonoBehaviour
     public static bool OrcaFollowing => following;
     // The player answered Orca's offer with NO: the doors' beacons light the way instead of him.
     public static bool ExploringAlone { get; private set; }
-    public static bool IsTalking => Current != null && Current.runner.IsActive;
+    // A conversation, the riddle's card or Ollie's getaway holds the screen: the player stays put.
+    public static bool IsTalking => Current != null && (Current.runner.IsActive || Current.riddleCard != null || Current.vanish != null);
 
     public bool HasArrived { get; private set; }
     public bool OrcaWaitsAtStatue { get; private set; }
@@ -40,9 +43,18 @@ public class StoryDirector : MonoBehaviour
     // The statue's riddle has been read; from then on the way leads back to the dock.
     public bool HasReadRiddle { get; private set; }
     public bool SolvedRiddleAlone { get; private set; }
-    // The stranger on the lighthouse island has had his say.
+    // Ollie on the lighthouse island has had his say (and got away, once OllieVanish is over).
     public bool HasConfronted { get; private set; }
-    public GameObject Villain => villain;
+    // After Ollie's getaway Orca has gone to gather the guardians: he no longer travels along.
+    public bool OrcaHasLeft { get; private set; }
+    // Ollie by the statue (null while he isn't there), and whether he has left it for good.
+    public StatueOllie StatueOllie => statueOllie;
+    public bool StatueOllieGone { get; private set; }
+    // Ollie on the lighthouse island, until he vanishes.
+    public OllieFigure LighthouseOllie => lighthouseOllie;
+    // The riddle's card while it is up, and Ollie's getaway while it plays.
+    public RiddleCard RiddleCard => riddleCard;
+    public OllieVanish Vanish => vanish;
     public OrcaSpirit Orca => orca;
     public DialogueRunner Runner => runner;
 
@@ -58,8 +70,13 @@ public class StoryDirector : MonoBehaviour
     private DigSite dig;
     private DolphinWordPuzzle statue;
     private LighthouseFerry ferry;
-    private GameObject villain;
-    private float villainFade = -1f;
+    private StatueOllie statueOllie;
+    private float nextStatueCheck;
+    // Iguana's door has opened at least once (her first conversation has started).
+    private bool metIguana;
+    private RiddleCard riddleCard;
+    private OllieFigure lighthouseOllie;
+    private OllieVanish vanish;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -129,6 +146,23 @@ public class StoryDirector : MonoBehaviour
         return true;
     }
 
+    // E at Ollie by the statue: his lines in the story's box (Esc leaves them). Repeatable.
+    public static bool TalkToOllie()
+    {
+        StoryDirector story = Current;
+        if (story == null || story.statueOllie == null || IsTalking) return false;
+        story.runner.Escapable = true;
+        story.runner.Play(Speaker.Ollie, StoryScript.OllieAtStatue);
+        return true;
+    }
+
+    // The statue is opening to be solved (DolphinWordPuzzle): Ollie, if he is there, leaves for good.
+    public static void OnStatueOpened()
+    {
+        StoryDirector story = Current;
+        if (story != null && story.statueOllie != null) story.DismissStatueOllie();
+    }
+
     private void Awake()
     {
         Current = this;
@@ -138,9 +172,12 @@ public class StoryDirector : MonoBehaviour
         ExploringAlone = false;
     }
 
+    // Ollie's figures hang under the director, so they go with it; Orca and the getaway are cleared here.
     private void OnDestroy()
     {
         if (Current == this) Current = null;
+        vanish?.Dispose();
+        vanish = null;
         if (orca == null) return;
         if (Application.isPlaying) Destroy(orca.gameObject);
         else DestroyImmediate(orca.gameObject);
@@ -157,7 +194,23 @@ public class StoryDirector : MonoBehaviour
             return;
         }
         Guide();
+        if (AlchemistEncounter.IsOpen) metIguana = true;
+        if (Time.unscaledTime >= nextStatueCheck)
+        {
+            nextStatueCheck = Time.unscaledTime + StatueCheckInterval;
+            RefreshStatueOllie();
+        }
 
+        if (riddleCard != null)
+        {
+            TickRiddle(Time.unscaledDeltaTime, DialogueInput.Read());
+            return;
+        }
+        if (vanish != null)
+        {
+            StepVanish(Time.unscaledDeltaTime);
+            return;
+        }
         if (runner.IsActive)
         {
             DialogueInput input = DialogueInput.Read();
@@ -167,10 +220,57 @@ public class StoryDirector : MonoBehaviour
             return;
         }
 
-        FadeVillain();
         if (!HasArrived && sawTitle && player != null && !Interactables.Busy) BeginArrival();
         else if (HasArrived && !HasSaidAllHints && following && !Interactables.Busy && HoldsEveryClue()) SayAllHints();
-        else if (HasArrived && !following && !OrcaWaitsAtStatue && HoldsEveryClue()) WaitAtStatue();
+        // Orca gone to gather the guardians does not come back to wait at the statue.
+        else if (HasArrived && !following && !OrcaHasLeft && !OrcaWaitsAtStatue && HoldsEveryClue()) WaitAtStatue();
+    }
+
+    // Puts Ollie by the statue once the player has started talking to a second guardian (Antelope
+    // out of his door, Iguana's door opened, Panther visited, or their clue already in the bag), and
+    // takes him away for good once the anagram is solved. Public so tests can drive it.
+    public void RefreshStatueOllie()
+    {
+        if (StatueOllieGone) return;
+        if (statue == null) statue = FindAnyObjectByType<DolphinWordPuzzle>();
+        if (statue == null) return;
+        if (statue.IsSolved || statue.HasReadRiddle || HasReadRiddle)
+        {
+            DismissStatueOllie();
+            return;
+        }
+        if (statueOllie != null || GuardiansMet() < 2) return;
+        Vector3 from = player != null ? player.position : statue.transform.position + Vector3.back;
+        Vector3 at = StatueOllie.SpotBesideStatue(statue.Bounds, from, player);
+        OllieFigure figure = OllieFigure.Create(transform, at, Speaker.Ollie, "Ollie by the statue");
+        if (figure == null) return;
+        // Lit like the player, so he darkens in shadow as they do.
+        figure.gameObject.AddComponent<SpriteLightTint>();
+        statueOllie = figure.gameObject.AddComponent<StatueOllie>();
+    }
+
+    // How many guardians the player has at least started talking to.
+    public int GuardiansMet()
+    {
+        if (cachud == null) cachud = FindAnyObjectByType<CachudCallout>();
+        if (alchemist == null) alchemist = FindAnyObjectByType<AlchemistEncounter>();
+        if (magician == null) magician = FindAnyObjectByType<MagicianEncounter>();
+        if (AlchemistEncounter.IsOpen) metIguana = true;
+        int met = 0;
+        if (cachud != null && cachud.HasComeOut || StoryScript.HasHeardFrom(StoryScript.Guardian.Antelope)) met++;
+        if (metIguana || alchemist != null && (alchemist.HasHeardIntroduction || alchemist.HasGivenLetter) ||
+            StoryScript.HasHeardFrom(StoryScript.Guardian.Iguana)) met++;
+        if (magician != null && magician.HasVisited || StoryScript.HasHeardFrom(StoryScript.Guardian.Panther)) met++;
+        return met;
+    }
+
+    private void DismissStatueOllie()
+    {
+        StatueOllieGone = true;
+        if (statueOllie == null) return;
+        if (Application.isPlaying) Destroy(statueOllie.gameObject);
+        else DestroyImmediate(statueOllie.gameObject);
+        statueOllie = null;
     }
 
     // Every guardian heard from: Orca asks, and the player heads for the statue.
@@ -183,24 +283,38 @@ public class StoryDirector : MonoBehaviour
 
     // The solved anagram spells A SAILOR'S NIGHT GUIDE: the player either has it or Orca helps
     // (StoryScript.RiddleChoices); either way the lighthouse is next, by the boat at the dock.
+    // First the riddle comes up on its card (RiddleCard); putting it away reads it out.
     public static bool BeginRiddle()
     {
         StoryDirector story = Current;
         if (story == null) return false;
-        story.runner.Escapable = false;
-        story.runner.Play(Speaker.Orca, StoryScript.RiddleRead, null, StoryScript.RiddleChoices, choice =>
-        {
-            story.SolvedRiddleAlone = choice == 0;
-            story.HasReadRiddle = true;
-            story.runner.Play(Speaker.Orca, StoryScript.Concat(choice == 0 ? StoryScript.RiddleSolved : StoryScript.RiddleHelped,
-                StoryScript.BackToTheDock), () => story.runner.Escapable = true);
-        });
+        story.riddleCard = new RiddleCard();
         return true;
     }
 
+    // One frame of the riddle's card; once it is put away the reading starts. Public so tests can drive it.
+    public void TickRiddle(float deltaTime, DialogueInput input)
+    {
+        if (riddleCard == null || !riddleCard.Tick(deltaTime, input)) return;
+        riddleCard = null;
+        ReadRiddle();
+    }
+
+    private void ReadRiddle()
+    {
+        runner.Escapable = false;
+        runner.Play(Speaker.Orca, StoryScript.RiddleRead, null, StoryScript.RiddleChoices, choice =>
+        {
+            SolvedRiddleAlone = choice == 0;
+            HasReadRiddle = true;
+            runner.Play(Speaker.Orca, StoryScript.Concat(choice == 0 ? StoryScript.RiddleSolved : StoryScript.RiddleHelped,
+                StoryScript.BackToTheDock), () => runner.Escapable = true);
+        });
+    }
+
     // The ferry has put the player ashore (inland: the way into the island from the landing).
-    // Orca crosses with them; the first time on the lighthouse island, once the statue's riddle is
-    // read, the stranger is waiting there.
+    // Orca crosses with them (until he has left to gather the guardians); the first time on the
+    // lighthouse island, once the statue's riddle is read, Ollie is waiting there with the orb.
     public static void OnFerryLanded(Vector3 landing, Vector3 inland, bool atLighthouse)
     {
         StoryDirector story = Current;
@@ -231,58 +345,46 @@ public class StoryDirector : MonoBehaviour
         orca.Follow();
     }
 
+    // Ollie with the orb (OllieWithOrb's sprite) stands inland of the landing and has his say; the
+    // last line closes the box and his getaway plays (OllieVanish), then LighthouseAfterVanish, and
+    // Orca leaves to gather the guardians. Nothing in it can be skipped or escaped.
     private void Confront(Vector3 landing, Vector3 inland)
     {
         HasConfronted = true;
-        ShowVillain(landing + inland * VillainDistance);
-        runner.Escapable = false;
-        runner.Play(Speaker.Villain, StoryScript.LighthouseConfrontation, () =>
-        {
-            runner.Escapable = true;
-            villainFade = 0f;
-        });
-    }
-
-    // The stranger (Al Cachud's sprite) standing on the island, turned to the camera.
-    private void ShowVillain(Vector3 at)
-    {
-        DialoguePortraitSet set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
-        DialoguePortraitSet.Entry entry = set != null ? set.Find(Speaker.Villain) : null;
-        if (entry == null || entry.sprite == null) return;
+        Vector3 at = landing + inland * OllieDistance;
         if (Physics.Raycast(at + Vector3.up * 20f, Vector3.down, out RaycastHit ground, 40f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             at = ground.point;
-        villain = new GameObject("Stranger");
-        SceneManager.MoveGameObjectToScene(villain, gameObject.scene);
-        var figure = villain.AddComponent<SpriteRenderer>();
-        figure.sprite = entry.sprite;
-        Bounds size = entry.sprite.bounds;
-        float scale = VillainHeight / Mathf.Max(size.size.y, 0.01f);
-        villain.transform.localScale = Vector3.one * scale;
-        villain.transform.position = at + Vector3.up * (-size.min.y * scale);
-        villainFade = -1f;
-        FaceCamera();
-    }
-
-    private void FadeVillain()
-    {
-        if (villain == null) return;
-        FaceCamera();
-        if (villainFade < 0f) return;
-        villainFade += Time.unscaledDeltaTime;
-        SpriteRenderer figure = villain.GetComponent<SpriteRenderer>();
-        figure.color = new Color(1f, 1f, 1f, 1f - Mathf.Clamp01(villainFade / VillainFade));
-        if (villainFade < VillainFade) return;
-        Destroy(villain);
-        villain = null;
-    }
-
-    private void FaceCamera()
-    {
+        lighthouseOllie = OllieFigure.Create(transform, at, Speaker.OllieWithOrb, "Ollie at the lighthouse");
+        // The view swings round to him (the follow camera eases there).
         Camera view = Camera.main;
-        if (view == null || villain == null) return;
-        Vector3 facing = villain.transform.position - view.transform.position;
-        facing.y = 0f;
-        if (facing.sqrMagnitude > 0.01f) villain.transform.rotation = Quaternion.LookRotation(facing, Vector3.up);
+        CameraFollow follow = view != null ? view.GetComponent<CameraFollow>() : null;
+        if (follow != null) follow.LookTowards(at);
+        runner.Escapable = false;
+        runner.Play(Speaker.OllieWithOrb, StoryScript.LighthouseConfrontation, () =>
+            vanish = new OllieVanish(lighthouseOllie, at, transform, gameObject.scene));
+    }
+
+    // One frame of Ollie's getaway; once it is over Orca calls after the player. Public so tests can drive it.
+    public void StepVanish(float deltaTime)
+    {
+        if (vanish == null) return;
+        vanish.Step(deltaTime);
+        if (!vanish.IsDone) return;
+        vanish.Dispose();
+        vanish = null;
+        lighthouseOllie = null;
+        runner.Escapable = false;
+        runner.Play(Speaker.Orca, StoryScript.LighthouseAfterVanish, OrcaLeaves);
+    }
+
+    // Orca goes to gather the guardians: he fades away and no longer travels along, so the player
+    // climbs the lighthouse alone (the ferry, the final game and the ending carry on without him).
+    private void OrcaLeaves()
+    {
+        runner.Escapable = true;
+        OrcaHasLeft = true;
+        SetFollowing(false);
+        if (orca != null) orca.Vanish();
     }
 
     private void SpawnAtDock(OpeningVoyage voyage)
@@ -334,10 +436,12 @@ public class StoryDirector : MonoBehaviour
 
     // The next stop: Antelope (and the fountain for his dice, then the game of 21), Iguana (her book
     // by the statue, then back with the potions), Panther (his grave, the dig site for his wand, then his trick), the
-    // Orca statue and finally the boat at the dock, for the lighthouse.
+    // Orca statue and finally the boat at the dock, for the lighthouse. Nowhere once Orca has left
+    // to gather the guardians.
     public bool TryGetDestination(out Vector3 goal)
     {
         goal = default;
+        if (OrcaHasLeft) return false;
         FindStops();
         InventorySystem inventory = InventorySystem.instance;
         bool Has(string item) => inventory != null && inventory.Contains(item);
@@ -432,10 +536,11 @@ public class StoryDirector : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!runner.IsActive) return;
+        if (!runner.IsActive && riddleCard == null) return;
         int depth = GUI.depth;
         GUI.depth = -900;
-        runner.Draw();
+        if (riddleCard != null) riddleCard.Draw();
+        else runner.Draw();
         GUI.depth = depth;
     }
 }

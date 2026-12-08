@@ -1,8 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// The rules of the final game's third stage (LighthouseMouseTrap): shut in on the sea, Al Cachud
-// raises his orb, blinks out of his cage and hides in the fog the orb pulls over the sea. The
+// The rules of the final game's third stage (LighthouseMouseTrap): shut in on the sea, Ollie
+// raises the shard of his broken orb, blinks out of his cage and hides in the fog, the orb's mana,
+// over the sea ("the orb" and "his orb" below: its shard). The
 // lighthouse is a sailor's night guide (the statue's riddle): its own beam turns through the fog and
 // lifts it wherever it falls. The stage has two parts:
 //

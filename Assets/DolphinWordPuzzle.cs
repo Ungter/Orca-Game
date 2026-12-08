@@ -4,8 +4,8 @@ using UnityEngine.InputSystem;
 // The Orca statue's anagram. The guardians' clue words (LOSS, AIR, THING, A DE GUI) supply the
 // letter bank as they are discovered; move tiles between the bank and the answer slots to spell
 // A SAILOR'S NIGHT GUIDE. A letter dropped on its right slot locks in there (it turns green and
-// can't be moved again, nor anything swapped onto it). Closing the solved statue reads the riddle
-// (StoryDirector.BeginRiddle).
+// can't be moved again, nor anything swapped onto it). Closing the solved statue brings up the
+// riddle's card and then reads it (StoryDirector.BeginRiddle).
 //
 // Two ways to move tiles, both always on (the mouse only with the mouse controls, ControlSettings):
 // - Mouse: drag a tile and drop it on another place (they swap).
@@ -55,6 +55,8 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     public int AvailableLetterCount { get; private set; }
     public int LockedCount { get; private set; }
     public bool IsLocked(int slot) => slot >= 0 && slot < Answer.Length && locked[slot];
+    // Everything the statue draws, found on Awake: Orca and Ollie stand round it.
+    public Bounds Bounds => bounds;
 
     [SerializeField] private float interactRadius = 2.5f;
     [SerializeField] private float hintOffsetY = 10f;
@@ -184,8 +186,10 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         Open();
     }
 
+    // Opening it to solve sends Ollie away from beside the statue for good (StoryDirector).
     private void Open()
     {
+        StoryDirector.OnStatueOpened();
         RefreshClues();
         CancelDrag();
         solvedFor = 0f;

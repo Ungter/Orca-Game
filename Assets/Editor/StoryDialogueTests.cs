@@ -123,7 +123,7 @@ public class StoryDialogueTests
     {
         Assert.AreEqual(UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Sprites/magician.png"), DialoguePortraits.Get(Speaker.Magician).Texture);
         Assert.IsNull(typeof(DialoguePortraits).GetProperty("QuestionMarkTexture"), "The question mark is gone.");
-        foreach (Speaker speaker in new[] { Speaker.Orca, Speaker.Iguana, Speaker.Panther, Speaker.Player, Speaker.AlCachud, Speaker.Magician, Speaker.Antelope, Speaker.Villain })
+        foreach (Speaker speaker in new[] { Speaker.Orca, Speaker.Iguana, Speaker.Panther, Speaker.Player, Speaker.Ollie, Speaker.Magician, Speaker.Antelope, Speaker.OllieWithOrb })
         {
             Portrait portrait = DialoguePortraits.Get(speaker);
             Assert.IsTrue(portrait.IsValid, speaker + " has art.");
@@ -133,8 +133,11 @@ public class StoryDialogueTests
         var set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
         Assert.IsNotNull(set);
         Assert.IsNotNull(set.Find(Speaker.Orca).ghostHead, "Ghost heads are preferred.");
-        Assert.AreEqual(set.Find(Speaker.AlCachud).sprite, set.Find(Speaker.Villain).sprite, "The stranger wears Al Cachud's suit.");
-        Assert.AreEqual("???", DialoguePortraits.DisplayName(Speaker.Villain));
+        Assert.AreEqual("Assets/Sprites/al_cachud.png", UnityEditor.AssetDatabase.GetAssetPath(set.Find(Speaker.Ollie).sprite), "Ollie wears Al Cachud's old suit.");
+        Assert.AreEqual("Assets/Sprites/al_cachudOrb.png", UnityEditor.AssetDatabase.GetAssetPath(set.Find(Speaker.OllieWithOrb).sprite), "And holds the orb at the lighthouse.");
+        Assert.AreEqual("OLLIE", DialoguePortraits.DisplayName(Speaker.Ollie));
+        Assert.AreEqual("OLLIE", DialoguePortraits.DisplayName(Speaker.OllieWithOrb));
+        Assert.AreEqual("Assets/Sprites/Ghost_antelope_head.png", UnityEditor.AssetDatabase.GetAssetPath(set.Find(Speaker.Antelope).ghostHead), "Antelope talks with his ghost head too.");
     }
 
     [Test]
@@ -255,6 +258,10 @@ public class StoryDialogueTests
         typeof(DolphinWordPuzzle).GetProperty("IsSolved").SetValue(statue, true);
         statue.Close();
         Assert.IsTrue(statue.HasReadRiddle);
+        Assert.IsNotNull(director.RiddleCard, "The riddle comes up on its card first.");
+        Assert.IsFalse(director.Runner.IsActive);
+        director.TickRiddle(1f, DialogueInput.Continue);
+        Assert.IsNull(director.RiddleCard);
         Assert.AreEqual("A sailor's night guide.....", director.Runner.Text);
         ReadUntil(director.Runner, DialogueRunner.State.Choosing);
         CollectionAssert.AreEqual(StoryScript.RiddleChoices, director.Runner.Choices);
@@ -377,9 +384,9 @@ public class StoryDialogueTests
         Assert.IsFalse(director.TryGetDestination(out _), "Nowhere left to lead: he follows.");
     }
 
-    // Sent for Iguana's book, the way leads to it by the statue; with it in the bag, back to her.
+    // Sent for Iguana's grimoire, the way leads to it by the statue; with it in the bag, back to her.
     [Test]
-    public void TheWayLeadsToIguanasBookThenBackToHer()
+    public void TheWayLeadsToIguanasGrimoireThenBackToHer()
     {
         typeof(ClueMinigame).GetProperty("Current").SetValue(null, null);
         StoryDirector director = NewDirector();
@@ -393,6 +400,7 @@ public class StoryDialogueTests
         door.transform.SetParent(stops.transform);
         door.transform.position = new Vector3(10f, 0f, 0f);
         PickupItem book = Stop<PickupItem>(stops, new Vector3(40f, 0f, 5f));
+        book.gameObject.name = AlchemistEncounter.BookItemName;
         var serialized = new UnityEditor.SerializedObject(book);
         serialized.FindProperty("itemName").stringValue = AlchemistEncounter.BookItemName;
         serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -405,10 +413,10 @@ public class StoryDialogueTests
         typeof(AlchemistEncounter).GetProperty("HasAskedForBook").SetValue(alchemist, true);
         book.gameObject.SetActive(true);
         Assert.IsTrue(director.TryGetDestination(out goal));
-        Assert.AreEqual(book.transform.position, goal, "Then her book by the statue.");
+        Assert.AreEqual(book.transform.position, goal, "Then her grimoire by the statue.");
         Assert.IsTrue(book.Collect());
         Assert.IsTrue(director.TryGetDestination(out goal));
-        Assert.AreEqual(alchemist.transform.position, goal, "With the book, back to Iguana.");
+        Assert.AreEqual(alchemist.transform.position, goal, "With the grimoire, back to Iguana.");
     }
 
     private T Stop<T>(GameObject parent, Vector3 at) where T : Component

@@ -70,6 +70,11 @@ public sealed class OpeningVoyage : IDisposable
     private bool released;
 
     public Phase CurrentPhase { get; private set; }
+    // While true the crossing waits where it is: Tick only keeps the boat riding the waves (Float),
+    // so the boat stays put and the camera stays as it was. Off by default; the opening holds the
+    // boat out at sea while Ollie phones the player (OpeningPhoneCall). A jump already under way
+    // still finishes, so the player is never left hanging in the air.
+    public bool Held { get; set; }
     public bool IsWaitingForJump => CurrentPhase == Phase.Waiting;
     public bool HasLanded => CurrentPhase == Phase.Landed;
     public float CrossingDuration => duration;
@@ -145,9 +150,15 @@ public sealed class OpeningVoyage : IDisposable
     }
 
     // Moves the crossing on by deltaTime. jump: SPACE this frame; only taken once the boat is in.
+    // While Held, the boat just rides the waves where it is.
     public void Tick(float deltaTime, bool jump)
     {
         if (released || player == null) return;
+        if (Held && CurrentPhase != Phase.Jumping)
+        {
+            Float();
+            return;
+        }
         time += deltaTime;
         switch (CurrentPhase)
         {

@@ -94,6 +94,7 @@ public class MagicianEncounterTests
         inventory.TryAdd("Another clue");
         encounter.Begin();
         Assert.AreEqual(StoryScript.WandReturned[0].Text, encounter.CurrentLine);
+        Assert.AreEqual("Excellent! Let us begin! Are you ready?", encounter.CurrentLine);
         Assert.IsTrue(inventory.Contains(MagicianEncounter.WandItemName));
         RunUntil(MagicianEncounter.Phase.Waiting);
         Assert.IsTrue(encounter.HasWand);
@@ -219,6 +220,7 @@ public class MagicianEncounterTests
             ReadAndAdvance();
         }
         StringAssert.Contains("wand", heard);
+        StringAssert.Contains("forest behind this building", heard);
         StringAssert.Contains("grave", heard);
     }
 

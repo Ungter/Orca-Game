@@ -38,10 +38,10 @@ MonoBehaviour:
     sprite: {fileID: 21300000, guid: f640586b9eb038440a4f3b44a92bd5e5, type: 3}
     spriteFacesLeft: 0
   - speaker: 7
-    ghostHead: {fileID: 0}
+    ghostHead: {fileID: 2800000, guid: 4ca34130ada534c4d8b7682e91a62fb8, type: 3}
     sprite: {fileID: -146543577, guid: 2175b55fecc3cb44e8b455238b9129ef, type: 3}
     spriteFacesLeft: 0
   - speaker: 8
     ghostHead: {fileID: 0}
-    sprite: {fileID: 21300000, guid: c3e14336faa79864299bce18f5e21fa2, type: 3}
+    sprite: {fileID: 21300000, guid: 6f6bbcbaaf53d0a4ea2a5566e60a3c66, type: 3}
     spriteFacesLeft: 0

@@ -169,19 +169,13 @@ public class TwentyOneMatchTests
     [TestCase(1)]
     [TestCase(2)]
     [TestCase(3)]
-    public void EachDieFaceHasTheRightNumberOfPips(int face)
+    public void EachDieFaceIsItsOwnPixelArtFromTheDiceFolder(int face)
     {
-        var texture = TwentyOneDieArt.Create(face);
-        try
-        {
-            int dark = 0;
-            for (int y = 9; y <= 24; y++)
-            for (int x = 7; x <= 22; x++)
-                if (texture.GetPixel(x, y).r < 0.3f) dark++;
-            Assert.AreEqual(face * 9, dark);
-            Assert.AreEqual(UnityEngine.FilterMode.Point, texture.filterMode);
-        }
-        finally { UnityEngine.Object.DestroyImmediate(texture); }
+        UnityEngine.Texture2D texture = TwentyOneDieArt.Face(face);
+        Assert.AreEqual("Assets/Resources/Dice/dice" + face + ".png", UnityEditor.AssetDatabase.GetAssetPath(texture));
+        Assert.AreSame(texture, TwentyOneDieArt.Face(face), "The faces are shared, loaded once.");
+        Assert.AreEqual(UnityEngine.FilterMode.Point, texture.filterMode);
+        Assert.AreEqual(1, texture.mipmapCount, "Crisp pixels: no mipmaps.");
     }
 
     [Test]

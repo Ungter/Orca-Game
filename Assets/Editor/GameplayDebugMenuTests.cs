@@ -138,7 +138,8 @@ public class GameplayDebugMenuTests
         var actorObject = new GameObject("Debug Cachud");
         actorObject.transform.SetParent(root.transform);
         var actor = actorObject.AddComponent<CachudCallout>();
-        actor.GetComponent<SpriteRenderer>().sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/al_cachud.png");
+        actor.GetComponent<SpriteRenderer>().sprite = (Sprite)System.Array.Find(AssetDatabase.LoadAllAssetsAtPath("Assets/Sprites/Antelope_Sprite.png"),
+            asset => asset is Sprite sprite && sprite.name == "Antelope_Sprite_0");
         typeof(CachudCallout).GetField("<HasDice>k__BackingField", Private).SetValue(actor, true);
         var sprites = new Sprite[4];
         string[] names = { "Orca", "Panther", "Gazelle", "Iguana" };

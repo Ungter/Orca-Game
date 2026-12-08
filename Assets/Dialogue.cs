@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-public enum Speaker { None, Player, Orca, AlCachud, Iguana, Magician, Panther, Antelope, Villain }
+// Ollie is the villain (he used to be Al Cachud); OllieWithOrb is him holding the orb, at the
+// lighthouse and in the final game's first stage. The values are serialized as numbers, so keep the order.
+public enum Speaker { None, Player, Orca, Ollie, Iguana, Magician, Panther, Antelope, OllieWithOrb }
 
 // One line of a conversation. AsksName stops after the line for the player to type their name.
 public readonly struct DialogueLine
@@ -78,12 +80,26 @@ public struct DialogueInput
 }
 
 // The art shown for each speaker: a ghost head where one exists, else their normal sprite.
+// With Frames above 1 the texture holds that many frames stacked top to bottom (the phone ringing
+// with one arc, then two): UV is the top frame's, each next frame sits FrameStep lower, and they
+// flip FramesPerSecond times a second while the speaker talks.
 public struct Portrait
 {
     public Texture2D Texture;
     public Rect UV;
     public bool FacesLeft;
+    public int Frames;
+    public float FrameStep;
+    public float FramesPerSecond;
     public bool IsValid => Texture != null;
+
+    // Which frame shows time seconds into a line; always the first for a single picture.
+    public int FrameAt(float time) =>
+        Frames > 1 && FramesPerSecond > 0f ? Mathf.FloorToInt(Mathf.Max(0f, time) * FramesPerSecond) % Frames : 0;
+
+    // The texture coordinates of one frame.
+    public Rect FrameUV(int frame) =>
+        Frames > 1 ? new Rect(UV.x, UV.y - (frame % Frames) * FrameStep, UV.width, UV.height) : UV;
 }
 
 public static class DialoguePortraits
@@ -91,6 +107,7 @@ public static class DialoguePortraits
     public const string SetResource = "DialoguePortraits";
 
     private static readonly Dictionary<Speaker, Portrait> Cache = new Dictionary<Speaker, Portrait>();
+    private static readonly Dictionary<Texture2D, Portrait> StackCache = new Dictionary<Texture2D, Portrait>();
     private static DialoguePortraitSet set;
     private static bool setLoaded;
 
@@ -99,8 +116,8 @@ public static class DialoguePortraits
         switch (speaker)
         {
             case Speaker.Player: return StoryDirector.PlayerName.ToUpperInvariant();
-            case Speaker.AlCachud: return "AL CACHUD";
-            case Speaker.Villain: return "???";
+            case Speaker.Ollie:
+            case Speaker.OllieWithOrb: return "OLLIE";
             case Speaker.None: return "";
             default: return speaker.ToString().ToUpperInvariant();
         }
@@ -139,10 +156,6 @@ public static class DialoguePortraits
                 Sprite body = player != null ? player.FrontIdle : null;
                 if (body == null && player != null && player.TryGetComponent(out SpriteRenderer drawn)) body = drawn.sprite;
                 return body != null ? FromSprite(body, false) : default;
-            case Speaker.AlCachud:
-                CachudCallout cachud = UnityEngine.Object.FindAnyObjectByType<CachudCallout>();
-                return cachud != null && cachud.TryGetComponent(out SpriteRenderer suit) && suit.sprite != null
-                    ? FromSprite(suit.sprite, false) : default;
             case Speaker.Orca:
                 return TopFrame("TitleScreen/Orca Sprite", true);
             case Speaker.Panther:
@@ -150,6 +163,34 @@ public static class DialoguePortraits
             default:
                 return default;
         }
+    }
+
+    // frames pictures stacked top to bottom in one texture as one portrait that flips between them
+    // (framesPerSecond) while its speaker talks. Every frame is trimmed to the same box, the drawn
+    // part of all of them, so nothing jumps as it flips. Worked out once per texture.
+    public static Portrait Stacked(Texture2D texture, int frames, float framesPerSecond, bool facesLeft = false)
+    {
+        if (texture == null) return default;
+        frames = Mathf.Max(1, frames);
+        if (!StackCache.TryGetValue(texture, out Portrait portrait) || !portrait.IsValid || portrait.Frames != frames)
+        {
+            texture.filterMode = FilterMode.Point;
+            float step = 1f / frames;
+            Rect box = default;
+            for (int i = 0; i < frames; i++)
+            {
+                Rect drawn = Trim(texture, new Rect(0f, 1f - (i + 1) * step, 1f, step));
+                // Moved up into the top frame's place.
+                drawn.y += i * step;
+                box = i == 0 ? drawn : Rect.MinMaxRect(Mathf.Min(box.xMin, drawn.xMin), Mathf.Min(box.yMin, drawn.yMin),
+                    Mathf.Max(box.xMax, drawn.xMax), Mathf.Max(box.yMax, drawn.yMax));
+            }
+            portrait = new Portrait { Texture = texture, UV = box, Frames = frames, FrameStep = step };
+            StackCache[texture] = portrait;
+        }
+        portrait.FacesLeft = facesLeft;
+        portrait.FramesPerSecond = framesPerSecond;
+        return portrait;
     }
 
     private static Portrait FromSprite(Sprite sprite, bool facesLeft)
@@ -268,7 +309,13 @@ public sealed class DialogueRunner
     // The line is out in full: waiting for Enter, a choice or a name.
     public bool IsWaiting => IsActive && !IsTyping;
     public bool Escapable { get; set; } = true;
+    // What the corner says Esc does while it can end the conversation.
+    public string EscapeHint { get; set; } = "[ESC] LEAVE";
     public Speaker Npc { get; private set; }
+    // Art shown for the character on the left instead of their usual portrait (Ollie's ringing
+    // phone); invalid for the usual one. Set only by the Play that takes it, cleared by every other
+    // Play and by Stop, so it never leaks into another conversation.
+    public Portrait NpcPortrait { get; private set; }
     public IReadOnlyList<Speaker> RightSide => right;
     public int Index => index;
     public int LineCount => lines.Count;
@@ -281,14 +328,21 @@ public sealed class DialogueRunner
     public IReadOnlyList<string> Choices => choices ?? Array.Empty<string>();
     public string NameDraft { get; private set; } = "";
 
-    public static string Substitute(string text) => (text ?? "").Replace("{NAME}", StoryDirector.PlayerName);
+    // {NAME} is the player's name as typed; {NAME!} is it shouted, in capitals.
+    public static string Substitute(string text) =>
+        (text ?? "").Replace("{NAME!}", StoryDirector.PlayerName.ToUpperInvariant()).Replace("{NAME}", StoryDirector.PlayerName);
 
     // npc: the character on the left (None for nobody). done runs after the last line; with
     // options, the last line instead ends in a choice and chose gets the picked index.
     public void Play(Speaker npc, IList<DialogueLine> script, Action done = null, string[] options = null,
-        Action<int> chose = null)
+        Action<int> chose = null) => Play(npc, default, script, done, options, chose);
+
+    // As Play, with npcPortrait drawn on the left instead of the speaker's own portrait.
+    public void Play(Speaker npc, Portrait npcPortrait, IList<DialogueLine> script, Action done = null,
+        string[] options = null, Action<int> chose = null)
     {
         bool keepAppearance = chaining || IsActive;
+        NpcPortrait = npcPortrait;
         lines.Clear();
         if (script != null) lines.AddRange(script);
         choices = options != null && options.Length > 0 ? options : null;
@@ -297,6 +351,7 @@ public sealed class DialogueRunner
         if (lines.Count == 0)
         {
             CurrentState = State.Idle;
+            NpcPortrait = default;
             Action then = choices == null ? done : null;
             choices = null;
             onChoice = null;
@@ -330,6 +385,7 @@ public sealed class DialogueRunner
     public void Stop()
     {
         CurrentState = State.Idle;
+        NpcPortrait = default;
         lines.Clear();
         choices = null;
         onChoice = null;
@@ -443,13 +499,14 @@ public sealed class DialogueRunner
         int size = Mathf.Clamp(Mathf.RoundToInt(height * 0.42f), 56, 150);
         int bottom = boxY + Mathf.Min(26, boxHeight / 2);
         int slide = Mathf.RoundToInt((1f - ease) * (size + 16));
-        if (Npc != Speaker.None) DrawPortrait(Npc, 8 - slide, bottom, size, true);
+        if (Npc != Speaker.None)
+            DrawPortrait(Npc, NpcPortrait.IsValid ? NpcPortrait : DialoguePortraits.Get(Npc), 8 - slide, bottom, size, true);
         int x = width - 8 + slide;
         for (int i = right.Count - 1; i >= 0; i--)
         {
             Portrait portrait = DialoguePortraits.Get(right[i]);
             int w = PortraitWidth(portrait, size);
-            DrawPortrait(right[i], x - w, bottom, size, false);
+            DrawPortrait(right[i], portrait, x - w, bottom, size, false);
             x -= w + (i > 0 && right[i - 1] == Speaker.Orca ? -Mathf.RoundToInt(size * 0.12f) : 4);
         }
 
@@ -473,7 +530,7 @@ public sealed class DialogueRunner
             GUI.color = new Color(1f, 1f, 1f, ease);
             GUI.DrawTexture(new Rect(keyX, keyY, key.width, key.height), key);
             string hint = CurrentState == State.Naming ? "TYPE YOUR NAME" :
-                CurrentState == State.Choosing ? "[UP/DOWN] PICK" : Escapable ? "[ESC] LEAVE" : "";
+                CurrentState == State.Choosing ? "[UP/DOWN] PICK" : Escapable ? EscapeHint ?? "" : "";
             if (hint.Length > 0)
                 PixelFont.Draw(keyX - 4 - PixelFont.Measure(hint), keyY + 2, hint, Fade(Ink, ease * 0.6f));
         }
@@ -489,9 +546,10 @@ public sealed class DialogueRunner
         return Mathf.RoundToInt(size * Mathf.Min(aspect, 1.25f));
     }
 
-    private void DrawPortrait(Speaker speaker, int x, int bottom, int size, bool leftSide)
+    // A speaker's portrait standing on bottom; a portrait with frames flips through them while its
+    // speaker's line types and rests on the first otherwise.
+    private void DrawPortrait(Speaker speaker, Portrait portrait, int x, int bottom, int size, bool leftSide)
     {
-        Portrait portrait = DialoguePortraits.Get(speaker);
         if (!portrait.IsValid) return;
         int w = PortraitWidth(portrait, size);
         float aspect = portrait.UV.width * portrait.Texture.width / Mathf.Max(1f, portrait.UV.height * portrait.Texture.height);
@@ -503,7 +561,7 @@ public sealed class DialogueRunner
         }
         bool talking = speaker == CurrentSpeaker;
         int bob = talking && IsTyping ? -Mathf.RoundToInt(Mathf.Abs(Mathf.Sin(time * 11f)) * 3f) : 0;
-        Rect uv = portrait.UV;
+        Rect uv = portrait.FrameUV(talking && IsTyping ? portrait.FrameAt(time) : 0);
         if (leftSide == portrait.FacesLeft) uv = new Rect(uv.xMax, uv.y, -uv.width, uv.height);
         GUI.color = talking || CurrentSpeaker == Speaker.None ? Color.white : Dim;
         GUI.DrawTextureWithTexCoords(new Rect(x, bottom - h + bob, w, h), portrait.Texture, uv);

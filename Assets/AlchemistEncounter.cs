@@ -6,13 +6,14 @@ using UnityEngine.UI;
 // Knocking on the alchemist's door (alchDoor) plays the doorway cinematic: fade into the
 // alchemist's room, where Iguana's spirit talks in the shared dialogue box (DialogueRunner, Enter to
 // continue, Esc to leave), then fade back out. After the introduction Iguana sends the player for
-// her Alchemy Book, last with her by the Orca statue where she was murdered (it lies in the
-// crevice of the mound under the statue, and only from then on); she takes it back, then hands
-// over the Clue Letter, whose map leads the potion hunt (ClueMinigame). Until all five potions are found she
+// the Grimoire Panther wrote her and hid (it lies in the crevice of the mound under the Orca
+// statue, and only from then on); she takes it back, asks for her potions and hands over the
+// Clue Letter, whose map leads the potion hunt (ClueMinigame). What she says follows on from
+// the meeting: a player who had heard from another guardian asked about the orb (AskedAboutOrb). Until all five potions are found she
 // sends the player back out; once they are, she tells what she knows (StoryScript.PotionsFound,
 // which depends on which guardians the player has already heard from), then the letter comes up
 // over the room and THING is written on it, under its map. It sets itself up at the door on every scene load and keeps the letter
-// and the book out of the world until then.
+// and the grimoire out of the world until then.
 [DefaultExecutionOrder(-50)]
 public class AlchemistEncounter : MonoBehaviour, IInteractable
 {
@@ -20,7 +21,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
 
     public const string DoorName = "alchDoor";
     public const string LetterItemName = "Clue Letter";
-    public const string BookItemName = "Alchemy Book";
+    public const string BookItemName = "Grimoire";
     public const float FadeDuration = 0.35f;
     public const float RoomEnterDuration = 0.6f;
     // How long the written word stays up before Iguana reads it.
@@ -31,7 +32,11 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
     public bool HasGivenLetter { get; private set; }
     public bool HasAskedForBook { get; private set; }
     public bool HasReturnedBook { get; private set; }
-    // She has sent the player for her book and not had it back yet.
+    // At the meeting the player had heard from another guardian, so asked her about the orb.
+    public bool AskedAboutOrb { get; private set; }
+    // She has asked for her potions (after the grimoire, or straight after the meeting without one).
+    public bool HasRequestedPotions { get; private set; }
+    // She has sent the player for her grimoire and not had it back yet.
     public bool WantsBook => book != null && HasAskedForBook && !HasReturnedBook;
     public Phase CurrentPhase { get; private set; }
     public float PhaseTime { get; private set; }
@@ -42,7 +47,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
     [SerializeField] private float talkRadius = 3f;
     // The world's Clue Letter, handed over instead of picked up.
     [SerializeField] private PickupItem letter;
-    // The world's Alchemy Book, put out once she asks for it. Without one she skips straight to the letter.
+    // The world's Grimoire, put out once she asks for it. Without one she goes straight on to the potions.
     [SerializeField] private PickupItem book;
 
     private readonly DialogueRunner runner = new DialogueRunner();
@@ -82,7 +87,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
     }
 
     // An entrance at the foot of the door that holds the letter until it is handed over, and the
-    // book until she asks for it.
+    // grimoire until she asks for it.
     public static AlchemistEncounter Install(GameObject door, PickupItem letter, PickupItem book = null)
     {
         var entrance = new GameObject("AlchemistEntrance");
@@ -151,8 +156,8 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         return distance <= talkRadius * talkRadius ? distance : float.MaxValue;
     }
 
-    // The introduction plays until it has been heard once, then she asks for her book; after that a
-    // visit checks for the book, then goes on to the letter (when the bag was full last time). With
+    // The introduction plays until it has been heard once, then she asks for her grimoire; after that a
+    // visit checks for the grimoire, then goes on to the letter (when the bag was full last time). With
     // the letter given: back out to the potions until all five are found, then the clue is written
     // on it, then a goodbye.
     public void Begin()
@@ -165,7 +170,8 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         ClueMinigame clue = ClueMinigame.Current;
         if (!HasGivenLetter && !HasHeardIntroduction)
         {
-            Play(StoryScript.IguanaMeeting, () =>
+            AskedAboutOrb = StoryScript.HasHeardFromAnother(StoryScript.Guardian.Iguana);
+            Play(StoryScript.IguanaMeetingFor(AskedAboutOrb), () =>
             {
                 HasHeardIntroduction = true;
                 AskForBook();
@@ -277,20 +283,26 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         Play(StoryScript.ClueRead, Exit);
     }
 
-    // The first time she sends the player to the statue for her book (it lies in the world from
-    // then on); later she asks after it, or takes it out of the bag and goes on to the letter.
+    // The first time she sends the player for the grimoire (it lies in the world from then on);
+    // later she asks after it, or takes it out of the bag, asks for her potions and goes on to the
+    // letter. Without a grimoire she asks for the potions straight away.
     private void AskForBook()
     {
         if (book == null || HasReturnedBook)
         {
-            OfferLetter();
+            if (HasRequestedPotions) OfferLetter();
+            else
+            {
+                HasRequestedPotions = true;
+                Play(StoryScript.PotionsRequest(AskedAboutOrb), OfferLetter);
+            }
             return;
         }
         InventorySystem inventory = InventorySystem.instance;
         if (HasAskedForBook && inventory != null && inventory.TryRemove(BookItemName))
         {
-            HasReturnedBook = true;
-            Play(StoryScript.BookReturned, OfferLetter);
+            HasReturnedBook = HasRequestedPotions = true;
+            Play(StoryScript.GrimoireReturned(AskedAboutOrb), OfferLetter);
             return;
         }
         bool first = !HasAskedForBook;
@@ -299,7 +311,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
             HasAskedForBook = true;
             book.gameObject.SetActive(true);
         }
-        Play(first ? StoryScript.BookRequest : StoryScript.BookStillMissing, Exit);
+        Play(first ? StoryScript.GrimoireRequest : StoryScript.GrimoireStillMissing, Exit);
     }
 
     private void OfferLetter()
@@ -318,6 +330,7 @@ public class AlchemistEncounter : MonoBehaviour, IInteractable
         if (book != null && !HasReturnedBook)
         {
             HasAskedForBook = HasReturnedBook = true;
+            HasRequestedPotions = true;
             inventory?.TryRemove(BookItemName);
             book.gameObject.SetActive(false);
         }

@@ -32,11 +32,12 @@ public class TwentyOneGameTests
         previousInventory = InventorySystem.instance;
         inventory = root.AddComponent<InventorySystem>();
         Call(inventory, "Awake");
-        var npc = new GameObject("Al Cachud test");
+        var npc = new GameObject("Antelope test");
         npc.transform.SetParent(root.transform);
         npc.transform.position = Vector3.up * 1000f;
         actor = npc.AddComponent<CachudCallout>();
-        actor.GetComponent<SpriteRenderer>().sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/al_cachud.png");
+        actor.GetComponent<SpriteRenderer>().sprite = (Sprite)System.Array.Find(AssetDatabase.LoadAllAssetsAtPath("Assets/Sprites/Antelope_Sprite.png"),
+            asset => asset is Sprite sprite && sprite.name == "Antelope_Sprite_0");
         Set(actor, "<HasDice>k__BackingField", true);
         Set(actor, "player", player);
         player.position = npc.transform.position + Vector3.back * 2f;
@@ -491,7 +492,7 @@ public class TwentyOneGameTests
     }
 
     [Test]
-    public void AlCachudSitsAcrossTheTableAndTheCameraSeesOnlyTheRoom()
+    public void AntelopeSitsAcrossTheTableAndTheCameraSeesOnlyTheRoom()
     {
         Assert.IsTrue(game.Begin(actor, player, testCamera));
         TwentyOneTable table = game.View.Table;
@@ -581,7 +582,7 @@ public class TwentyOneGameTests
         Until(TwentyOneGame.Phase.OpponentRolling);
         Until(TwentyOneGame.Phase.Throwing);
         Assert.Greater(room.InverseTransformPoint(table.Die.position).z, TwentyOneTable.FeltHalfDepth,
-            "Al Cachud throws from his side.");
+            "Antelope throws from his side.");
         Until(TwentyOneGame.Phase.TakingTiles);
         Assert.AreEqual(game.Match.LastRoll, table.DieUpFace);
         Until(TwentyOneGame.Phase.PlayerRolling);

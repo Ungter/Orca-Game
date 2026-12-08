@@ -29,15 +29,18 @@ public sealed class EndCredits : MonoBehaviour
         ("Programmers:", "Ted, Eshan"),
         ("3D Artist:", "Xander"),
         ("Artists:", "Alex, Max"),
+        ("Special Guest Artist:", "Reece"),
     };
     // The folk on the stickers, down the left edge then down the right, and each one's slant in degrees.
     public static readonly Speaker[] StickerFolk =
-        { Speaker.Orca, Speaker.Magician, Speaker.Iguana, Speaker.Panther, Speaker.Antelope, Speaker.AlCachud };
+        { Speaker.Orca, Speaker.Magician, Speaker.Iguana, Speaker.Panther, Speaker.Antelope, Speaker.Ollie };
     private static readonly float[] StickerSlant = { -11f, 7f, -5f, 9f, -7f, 12f };
 
     // Screen pixels per art pixel at 1280x720 (as the title screen), rounded to a whole number.
     private const int PixelSize = 4;
-    // The roll rises this many art pixels a second. The scroll is blown up to the biggest whole
+    // The roll rises this many art pixels a second, moving a whole screen pixel at a time (not a
+    // whole art pixel, which stepped it only Speed times a second), so it glides at the game's frame
+    // rate. The scroll is blown up to the biggest whole
     // multiple (up to MaxBannerScale) that fills no more than BannerShare of the width, leaving the
     // edges to the stickers.
     private const float Speed = 16f;
@@ -234,7 +237,8 @@ public sealed class EndCredits : MonoBehaviour
         // Draw in art pixels from the top middle of the screen: one GUI unit is a p x p block.
         Matrix4x4 artMatrix = Matrix4x4.TRS(new Vector3(Mathf.Round(Screen.width * 0.5f), 0f, 0f), Quaternion.identity, new Vector3(p, p, 1f));
         GUI.matrix = artMatrix;
-        float top = Mathf.Round(Screen.height / (float)p - scroll);
+        // In art pixels, but on a whole screen pixel: every block stays square and sharp.
+        float top = Mathf.Round(Screen.height - scroll * p) / p;
         TitleBanner.DrawOrca(0f, top + ScrollTop, Time.unscaledTime, alpha);
         TitleBanner.DrawScroll(artMatrix, Mathf.Floor(-TitleBanner.ScrollWidth * scale * 0.5f), top + ScrollTop, scale, alpha);
         GUI.matrix = artMatrix;

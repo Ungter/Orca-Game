@@ -367,6 +367,10 @@ public class MouseTrapWorldTests
         Assert.AreEqual(1, trap.Glimmers.Count);
         foreach (Hex wall in trap.SeaBoard.Sunk) Assert.IsTrue(trap.Board.IsWall(wall));
         foreach (Hex cell in trap.Board.Cells) Assert.AreEqual(trap.InBeam(cell), trap.IsLit(cell));
+        Assert.AreEqual(1, trap.OrbBreaks, "TRY AGAIN in the fog doesn't play the orb's cutscene again.");
+        Assert.IsTrue(trap.OrbBroken);
+        Assert.AreSame(PortraitSprite(Speaker.Ollie), trap.VillainArt, "Still his plain sprite.");
+        Assert.IsFalse(trap.HeldOrb.gameObject.activeSelf, "No orb in his hand.");
     }
 
     // Found and cornered, every way out running through the beam, he is caught in the light where he
@@ -716,6 +720,12 @@ public class MouseTrapWorldTests
             "The three ghost heads, then Antelope.");
         foreach (Speaker spirit in LighthouseMouseTrap.Spirits)
             Assert.IsTrue(DialoguePortraits.Get(spirit).IsValid, spirit + "'s art is there to draw.");
+        // Antelope is a ghost head like the others now, not his sprite.
+        var set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
+        Assert.AreEqual("Assets/Sprites/Ghost_antelope_head.png", UnityEditor.AssetDatabase.GetAssetPath(set.Find(Speaker.Antelope).ghostHead));
+        Assert.AreSame(set.Find(Speaker.Antelope).ghostHead, DialoguePortraits.Get(Speaker.Antelope).Texture, "Antelope's head is drawn bottom-left.");
+        foreach (Speaker spirit in LighthouseMouseTrap.Spirits)
+            Assert.AreEqual(FilterMode.Point, DialoguePortraits.Get(spirit).Texture.filterMode, spirit + "'s head is drawn crisply.");
 
         void AssertOverHim()
         {
@@ -919,7 +929,7 @@ public class MouseTrapWorldTests
         Assert.IsFalse(trap.Board.Contains(trap.Sea.Grid.At(trap.Mouse.position.x, trap.Mouse.position.z)), "Off the sea's board.");
         RunUntil(LighthouseMouseTrap.Phase.Lost);
         Assert.AreEqual(LighthouseMouseTrap.LoseText, trap.Ending);
-        Assert.AreEqual("You solved the mystery, but the stranger got away...", trap.Ending);
+        Assert.AreEqual("You solved the mystery, but Ollie got away...", trap.Ending);
         Assert.IsFalse(trap.Retry(), "TRY AGAIN can't be pressed the moment the line shows.");
         trap.Tick(0.3f);
         Assert.Greater(trap.Fade, 0f, "The sea darkens behind the line...");
@@ -958,6 +968,10 @@ public class MouseTrapWorldTests
         RunUntilAiming();
         Assert.AreEqual(1, trap.Retries);
         Assert.IsNull(trap.Ending);
+        Assert.AreEqual(1, trap.OrbBreaks, "TRY AGAIN on the sea doesn't play the orb's cutscene again.");
+        Assert.IsTrue(trap.OrbBroken, "The orb stays broken...");
+        Assert.AreSame(PortraitSprite(Speaker.Ollie), trap.VillainArt, "...his hand empty...");
+        Assert.IsTrue(trap.Shard.gameObject.activeInHierarchy, "...the shard by it.");
         Assert.AreEqual(LighthouseMouseTrap.Stage.Sea, trap.CurrentStage, "Still on the sea: the island stays won.");
         Assert.AreEqual(MouseTrapBoard.Outcome.Playing, trap.Board.State);
         Assert.AreEqual(start, trap.Board.Mouse, "Back where he took to the water.");
@@ -1143,7 +1157,7 @@ public class MouseTrapWorldTests
         Assert.IsTrue(trap.TryStrike());
         RunUntil(LighthouseMouseTrap.Phase.Caught);
         RunUntil(LighthouseMouseTrap.Phase.Ending);
-        Assert.AreEqual("You solved the mystery and captured the stranger", trap.Ending);
+        Assert.AreEqual("You solved the mystery and captured Ollie", trap.Ending);
         RunUntil(LighthouseMouseTrap.Phase.Credits);
         Assert.IsTrue(EndCredits.IsShowing, "The credits roll after the winning line.");
         EndCredits.Finish();
@@ -1312,7 +1326,7 @@ public class MouseTrapWorldTests
         ToSea(true);
         trap.Tick(1f);
         Assert.AreEqual(1f, trap.WarningAlpha, 1e-3f, "Orca's warning is up as the sea's stage begins.");
-        StringAssert.Contains("AL CACHUD WEAKENED US", LighthouseMouseTrap.WeakenedText);
+        StringAssert.Contains("OLLIE WEAKENED US", LighthouseMouseTrap.WeakenedText);
         StringAssert.Contains(LighthouseMouseTrap.SeaWallTurns + " TURNS", LighthouseMouseTrap.WeakenedText);
         Hex home = trap.Board.Mouse;
         trap.Board.GustEvery = 0;
@@ -1456,17 +1470,175 @@ public class MouseTrapWorldTests
         public void Dispose() => Calls.Add("Dispose");
     }
 
+    // Without music, shut in on the island: TRAPPED! for CaughtBeat, the orb's cutscene for
+    // OrbBreakTime, then the rest of StageTurnHold, then the view pulls out over the sea.
     [Test]
-    public void WithoutMusicStageOneTurnsToTheSeaStageTurnHoldAfterHeIsShutIn()
+    public void WithoutMusicShutInOnTheIslandTheOrbBreaksThenTheHoldThenTheSea()
     {
         Play();
         AimToShutHimIn();
         Assert.IsTrue(trap.TryStrike());
         RunUntil(LighthouseMouseTrap.Phase.Caught);
-        for (float t = 0.05f; t < LighthouseMouseTrap.StageTurnHold - 0.1f; t += 0.05f) trap.Tick(0.05f);
-        Assert.AreEqual(LighthouseMouseTrap.Phase.Caught, trap.CurrentPhase);
-        for (int i = 0; i < 4; i++) trap.Tick(0.05f);
+        float t = 0f;
+        for (; t < LighthouseMouseTrap.CaughtBeat - 0.1f; t += 0.05f) trap.Tick(0.05f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.Caught, trap.CurrentPhase, "TRAPPED! first.");
+        for (int i = 0; i < 4; i++, t += 0.05f) trap.Tick(0.05f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.OrbBreak, trap.CurrentPhase, "Then the orb's cutscene.");
+        float total = LighthouseMouseTrap.StageTurnHold + LighthouseMouseTrap.OrbBreakTime;
+        for (; t < total - 0.15f; t += 0.05f) trap.Tick(0.05f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.OrbBreak, trap.CurrentPhase, "Held through the cutscene and the hold after it.");
+        for (int i = 0; i < 5; i++) trap.Tick(0.05f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.StageBreak, trap.CurrentPhase, "StageTurnHold + OrbBreakTime after he is shut in.");
+    }
+
+    // His sprite from the dialogue portraits (Ollie: plain; OllieWithOrb: holding the orb).
+    private static Sprite PortraitSprite(Speaker speaker) =>
+        Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource).Find(speaker).sprite;
+
+    // Shut in on the island, after TRAPPED!: the orb's cutscene. The view closes in on him while the
+    // orb in his hand trembles harder and harder and cracks; nothing the player presses changes a
+    // thing. It bursts in blue: his sprite (and his outline) turns plain and its shard is left glowing
+    // by his hand, into the sea's stage.
+    [Test]
+    public void ShutInOnTheIslandHisOrbBreaksInACutsceneAndLeavesAShard()
+    {
+        Play();
+        Sprite holding = PortraitSprite(Speaker.OllieWithOrb), plain = PortraitSprite(Speaker.Ollie);
+        Assert.IsNotNull(holding);
+        Assert.IsNotNull(plain);
+        Assert.AreNotSame(holding, plain);
+        Assert.AreSame(holding, trap.VillainArt, "Stage one: he holds the orb.");
+        Assert.AreSame(holding, trap.Outline.sprite, "His outline follows his sprite.");
+        Assert.IsFalse(trap.OrbBroken);
+        Assert.IsFalse(trap.HeldOrb.gameObject.activeSelf, "The orb's own art only shows as it breaks.");
+        Assert.IsFalse(trap.Shard.gameObject.activeSelf);
+        float height = trap.Mouse.GetComponentInChildren<SpriteRenderer>().bounds.size.y;
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.Caught);
+        float far = Vector3.Distance(view.transform.position, trap.Mouse.position);
+        RunUntil(LighthouseMouseTrap.Phase.OrbBreak);
+        Assert.AreEqual(1, trap.OrbBreaks);
+        Hex aim = trap.Aim;
+        float tremble = -1f;
+        int cracks = 0;
+        for (float t = 0f; t < LighthouseMouseTrap.OrbShatterAt - 0.15f; t += 0.1f)
+        {
+            // Every key and click is ignored.
+            trap.Tick(0.1f, Vector2Int.up, true);
+            Assert.IsFalse(trap.HandlePointer(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f), true, true, 1f));
+            Assert.AreEqual(LighthouseMouseTrap.Phase.OrbBreak, trap.CurrentPhase);
+            Assert.IsFalse(trap.OrbBroken, "Not broken yet.");
+            Assert.IsTrue(trap.HeldOrb.gameObject.activeInHierarchy, "The orb in his hand.");
+            Assert.GreaterOrEqual(trap.OrbTremble, tremble, "Trembling harder and harder.");
+            Assert.GreaterOrEqual(trap.OrbCracks, cracks, "Cracking more and more.");
+            tremble = trap.OrbTremble;
+            cracks = trap.OrbCracks;
+        }
+        Assert.Greater(tremble, 0.5f);
+        Assert.AreEqual(3, cracks, "Cracked all over just before it bursts.");
+        Assert.AreEqual(aim, trap.Aim, "The aim didn't move.");
+        Assert.AreEqual(0f, trap.ZoomTarget, "No zooming.");
+        float near = Vector3.Distance(view.transform.position, trap.Mouse.position);
+        Assert.Less(near, far * 0.5f, "The view has closed in on him.");
+        for (int i = 0; i < 4; i++) trap.Tick(0.1f);
+        Assert.IsTrue(trap.OrbBroken, "It bursts.");
+        Assert.Greater(trap.Flash, 0f, "In a blue flash.");
+        Assert.AreSame(plain, trap.VillainArt, "His hand is empty now.");
+        Assert.AreSame(plain, trap.Outline.sprite, "And his outline's.");
+        Assert.AreEqual(height, trap.Mouse.GetComponentInChildren<SpriteRenderer>().bounds.size.y, height * 0.05f, "Just as tall.");
+        Assert.IsFalse(trap.HeldOrb.gameObject.activeSelf);
+        Assert.IsTrue(trap.Shard.gameObject.activeInHierarchy, "Its shard is left.");
+        Assert.Less(Vector3.Distance(trap.Shard.position, trap.Mouse.position), LighthouseMouseTrap.MouseSize * LighthouseMouseTrap.VillainHeight, "By him.");
+        Assert.Greater(trap.ShardLight.intensity, 0f, "Glowing.");
+        Assert.Greater(trap.ShardLight.color.b, trap.ShardLight.color.r, "Blue.");
+        RunUntil(LighthouseMouseTrap.Phase.StageBreak);
+        Assert.IsTrue(trap.CaughtOnIsland);
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(LighthouseMouseTrap.Stage.Sea, trap.CurrentStage);
+        Assert.IsTrue(trap.Shard.gameObject.activeInHierarchy, "The shard goes with him onto the sea.");
+        Assert.AreSame(plain, trap.VillainArt);
+        Assert.AreEqual(0f, trap.Flash);
+
+        // Left and begun again: the orb whole in his hand once more, no shard, nothing left over.
+        trap.Abort();
+        Assert.IsNull(trap.Shard);
+        Assert.IsNull(trap.HeldOrb);
+        Play();
+        Assert.AreSame(holding, trap.VillainArt);
+        Assert.IsFalse(trap.OrbBroken);
+        Assert.AreEqual(0, trap.OrbBreaks);
+        Assert.IsFalse(trap.Shard.gameObject.activeSelf);
+    }
+
+    // Got away from the island, his orb stays whole: no cutscene, his sprite holding it on the sea.
+    // Shut in on the sea, it bursts as the fog's break begins, and its shard rises instead.
+    [Test]
+    public void GotAwayFromTheIslandHisOrbBreaksOnlyAsTheFogBegins()
+    {
+        Play();
+        trap.Board.PlaceMouse(OpenShore());
+        Assert.IsTrue(trap.AimAt(OpenAwayFromMouse()));
+        Assert.IsTrue(trap.TryStrike());
+        for (float t = 0f; t < 20f && trap.CurrentPhase != LighthouseMouseTrap.Phase.StageBreak; t += 0.1f)
+        {
+            trap.Tick(0.1f);
+            Assert.AreNotEqual(LighthouseMouseTrap.Phase.OrbBreak, trap.CurrentPhase, "No cutscene when he gets away.");
+        }
         Assert.AreEqual(LighthouseMouseTrap.Phase.StageBreak, trap.CurrentPhase);
+        RunUntilAiming();
+        trap.Board.BlunderChance = 0.0;
+        Assert.AreEqual(0, trap.OrbBreaks);
+        Assert.IsFalse(trap.OrbBroken);
+        Assert.AreSame(PortraitSprite(Speaker.OllieWithOrb), trap.VillainArt, "On the sea he still holds it.");
+        Assert.IsFalse(trap.Shard.gameObject.activeSelf, "No shard yet.");
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.DarkBreak);
+        trap.Tick(0.2f);
+        Assert.IsFalse(trap.OrbBroken, "It trembles first...");
+        Assert.IsTrue(trap.HeldOrb.gameObject.activeInHierarchy);
+        Assert.Greater(trap.OrbTremble, 0f);
+        for (int i = 0; i < 4; i++) trap.Tick(0.1f);
+        Assert.IsTrue(trap.OrbBroken, "...then bursts as the fog's break begins.");
+        Assert.AreSame(PortraitSprite(Speaker.Ollie), trap.VillainArt);
+        Assert.AreSame(PortraitSprite(Speaker.Ollie), trap.Outline.sprite);
+        Assert.IsTrue(trap.Shard.gameObject.activeInHierarchy, "The shard is what rises.");
+        for (int i = 0; i < 8; i++) trap.Tick(0.1f);
+        Assert.Greater(trap.ShardRaised, 0.5f);
+        Assert.Greater(trap.Shard.position.y, trap.Mouse.position.y + LighthouseMouseTrap.MouseSize, "Over his head.");
+        RunUntil(LighthouseMouseTrap.Phase.Aiming);
+        Assert.AreEqual(0, trap.OrbBreaks, "Never the island's cutscene.");
+    }
+
+    // Stage three is in blues, not violets: the fog, its lit floors, the shard's glimmers, glow and
+    // light, the screen's tint and the hunt's line (which names Ollie and his shard). The glimmers
+    // stand out from the fog and from the pale lit floors.
+    [Test]
+    public void TheFogStageIsInShadesOfBlue()
+    {
+        void AssertBlue(Color c, string what)
+        {
+            Assert.Greater(c.b, c.r, what + " is blue, not violet.");
+            Assert.GreaterOrEqual(c.g, c.r, what + " has no purple in it.");
+        }
+        AssertBlue(MouseTrapFog.FogColour, "The fog");
+        AssertBlue(MouseTrapFog.LightColour, "The lit floors");
+        AssertBlue(MouseTrapMarks.ShardBlue, "The glimmers");
+        AssertBlue(LighthouseMouseTrap.ShardBlue, "The shard");
+        AssertBlue(LighthouseMouseTrap.ShardIce, "The hunt's line");
+        AssertBlue(LighthouseMouseTrap.DarkTint, "The tint");
+        Assert.Less(MouseTrapFog.FogColour.maxColorComponent, 0.3f, "The fog is deep and dark...");
+        Assert.Greater(MouseTrapMarks.ShardBlue.maxColorComponent, 0.9f, "...the glimmers bright over it...");
+        Assert.Greater(MouseTrapFog.LightColour.r - MouseTrapMarks.ShardBlue.r, 0.2f, "...and bluer than the pale lit floors.");
+        StringAssert.Contains("OLLIE", LighthouseMouseTrap.HuntText);
+        StringAssert.Contains("SHARD", LighthouseMouseTrap.HuntText);
+
+        Play();
+        ToSea(true);
+        ToDark();
+        AssertBlue(trap.Fog.Material.GetColor("_Color"), "The fog's veil");
+        AssertBlue(trap.ShardLight.color, "The shard's light");
     }
 
     [Test]
@@ -1493,15 +1665,50 @@ public class MouseTrapWorldTests
         CollectionAssert.DoesNotContain(music.Calls, "ToSea", "Not on the click.");
         RunUntilImpact();
         CollectionAssert.Contains(music.Calls, "ToSea", "As the lightning lands.");
-        Assert.AreEqual(LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.StageTurnHold, music.DropIn, 1e-4f,
-            "The drop asked for StageTurnHold after he is shut in.");
+        Assert.AreEqual(LighthouseMouseTrap.StrikeDelay + LighthouseMouseTrap.OrbBreakTime + LighthouseMouseTrap.StageTurnHold, music.DropIn, 1e-4f,
+            "The drop asked for StageTurnHold after he is shut in and the orb's cutscene.");
         RunUntil(LighthouseMouseTrap.Phase.Caught);
-        for (int i = 0; i < 40; i++) trap.Tick(0.1f);
-        Assert.AreEqual(LighthouseMouseTrap.Phase.Caught, trap.CurrentPhase, "Held while pt2 builds to its drop.");
+        RunUntil(LighthouseMouseTrap.Phase.OrbBreak);
+        for (int i = 0; i < 60; i++) trap.Tick(0.1f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.OrbBreak, trap.CurrentPhase, "Held after the cutscene while pt2 builds to its drop.");
+        Assert.IsTrue(trap.OrbBroken);
         music.DropComing = false;
         trap.Tick(0.1f);
         Assert.AreEqual(LighthouseMouseTrap.Phase.StageBreak, trap.CurrentPhase, "The view pulls out over the sea on the drop.");
         CollectionAssert.DoesNotContain(music.Calls, "ToEnding");
+    }
+
+    // The cutscene always plays out in full, even should the drop come early; then the view pulls
+    // out at once. A drop that never comes is waited for at most MaxDropWait after the cutscene.
+    [Test]
+    public void TheOrbsCutsceneIsNeverCutShortByTheDropAndTheDropIsNotWaitedForForever()
+    {
+        var music = new FakeMusic { DropComing = true };
+        trap.Music = music;
+        Play();
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.OrbBreak);
+        trap.Tick(0.5f);
+        music.DropComing = false;
+        float t = 0.5f;
+        for (; t < LighthouseMouseTrap.OrbBreakTime - 0.15f; t += 0.1f)
+        {
+            trap.Tick(0.1f);
+            Assert.AreEqual(LighthouseMouseTrap.Phase.OrbBreak, trap.CurrentPhase, "The cutscene plays out.");
+        }
+        for (int i = 0; i < 3; i++) trap.Tick(0.1f);
+        Assert.AreEqual(LighthouseMouseTrap.Phase.StageBreak, trap.CurrentPhase, "Then straight out over the sea.");
+
+        trap.Abort();
+        music = new FakeMusic { DropComing = true };
+        trap.Music = music;
+        Play();
+        AimToShutHimIn();
+        Assert.IsTrue(trap.TryStrike());
+        RunUntil(LighthouseMouseTrap.Phase.OrbBreak, 30f);
+        RunUntil(LighthouseMouseTrap.Phase.StageBreak, 30f);
+        Assert.IsTrue(trap.CaughtOnIsland, "A drop that never comes doesn't hold the game up.");
     }
 
     [Test]

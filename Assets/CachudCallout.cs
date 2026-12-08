@@ -2,11 +2,11 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Antelope's spirit, the guardian who keeps the game of twenty-one (the class keeps its old name:
-// the house was Al Cachud's). He keeps to the house (pasted__building2) until the player knocks
+// the house was once meant for another character). He keeps to the house (pasted__building2) until the player knocks
 // on its door (pasted__pCube54, E): the camera pans to the door, it swings open, he walks out
-// (CachudDoorway) and the conversation starts (StoryScript.AntelopeMeeting: he'll only talk to a
-// player who beats him, with his dice, lost by the fountain) - and once the dice are back, a game
-// of twenty-one. Afterwards he stays outside the door and E talks to him again. Without the door in
+// (CachudDoorway) and the conversation starts (StoryScript.AntelopeMeeting: he sets the player
+// two tasks before he'll talk; the first is to find the dice he hid around the island) - and once
+// the dice are back, the second task: the real test, a game of twenty-one. Afterwards he stays outside the door and E talks to him again. Without the door in
 // the scene he simply talks where he stands. The lines play in the shared dialogue box (DialogueRunner).
 [DefaultExecutionOrder(200)]
 [DisallowMultipleComponent]
@@ -30,7 +30,7 @@ public class CachudCallout : MonoBehaviour, IInteractable
     public Phase CurrentPhase { get; private set; }
     // He has come out of his house (or, without the door, been talked to).
     public bool HasComeOut { get; private set; }
-    // He has told the player about the Antelope and the fountain.
+    // He has set the player his two tasks and sent them for the dice he hid.
     public bool HasRequestedDice { get; private set; }
     public bool HasDice { get; private set; }
     public bool IsReadyForGame => HasDice;
@@ -327,8 +327,9 @@ public class CachudCallout : MonoBehaviour, IInteractable
         shotBlend = 0f;
     }
 
-    // The first meeting: he'll speak only to a player who beats him, with the dice lost by the
-    // fountain; then he waits for them; with them back (or already back) the game of 21 follows.
+    // The first meeting: two tasks before he'll talk, the first being the dice he hid around the
+    // island; then he waits for them; with them back (or already back) the real test, the game of
+    // 21, follows.
     private void StartDialogue()
     {
         if (HasDice) Play(StoryScript.AntelopeRematch, RequestGame);

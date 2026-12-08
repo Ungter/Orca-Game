@@ -13398,7 +13398,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 21300000, guid: 5d14e005f5aeca84f9bb41a15011dd90, type: 3}
+  m_Sprite: {fileID: 21300000, guid: d2d534b01c126654e804aa10858c1017, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -21850,7 +21850,7 @@ GameObject:
   - component: {fileID: 758337844}
   - component: {fileID: 758337843}
   m_Layer: 0
-  m_Name: Alchemy Book
+  m_Name: Grimoire
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -21868,7 +21868,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5275b7fc1f939474f989653995223c82, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PickupItem
-  itemName: Alchemy Book
+  itemName: Grimoire
   inventorySprite: {fileID: 0}
   pickupRadius: 2.5
   hintOffsetY: 20
@@ -21947,7 +21947,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 21300000, guid: 58107a081a387c645ad7bd1092865e42, type: 3}
+  m_Sprite: {fileID: 21300000, guid: b88a134c9d77c4b4ab09fca57dc66eab, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0

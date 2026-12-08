@@ -36,7 +36,7 @@ public class AlchemistEncounterTests
         var serialized = new SerializedObject(letter);
         serialized.FindProperty("itemName").stringValue = AlchemistEncounter.LetterItemName;
         serialized.ApplyModifiedPropertiesWithoutUndo();
-        book = new GameObject("Alchemy Book").AddComponent<PickupItem>();
+        book = new GameObject("Grimoire").AddComponent<PickupItem>();
         serialized = new SerializedObject(book);
         serialized.FindProperty("itemName").stringValue = AlchemistEncounter.BookItemName;
         serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -80,7 +80,7 @@ public class AlchemistEncounterTests
         Assert.AreEqual(0f, entrance.y, 1e-4f);
         Assert.AreEqual(5f, entrance.z, 1e-4f);
         Assert.IsFalse(letter.gameObject.activeSelf, "The letter can't be picked up before the alchemist gives it.");
-        Assert.IsFalse(book.gameObject.activeSelf, "The book only lies by the statue once she asks for it.");
+        Assert.IsFalse(book.gameObject.activeSelf, "The grimoire only lies by the statue once she asks for it.");
         player.transform.position = new Vector3(12f, 0f, 5f);
         Assert.AreEqual(4f, encounter.InteractDistanceSqr(), 1e-3f);
         player.transform.position = new Vector3(13.1f, 0f, 5f);
@@ -88,7 +88,7 @@ public class AlchemistEncounterTests
     }
 
     [Test]
-    public void TheIntroductionSendsThePlayerForTheBookAndTheLetterFollowsItsReturn()
+    public void TheIntroductionSendsThePlayerForTheGrimoireAndTheLetterFollowsItsReturn()
     {
         encounter.Begin();
         Assert.IsTrue(AlchemistEncounter.IsOpen);
@@ -100,34 +100,33 @@ public class AlchemistEncounterTests
             Assert.AreEqual(line.Text, encounter.CurrentLine);
             Assert.AreEqual(Speaker.Iguana, encounter.Runner.Npc);
             Assert.IsFalse(inventory.Contains(AlchemistEncounter.LetterItemName));
+            Assert.IsFalse(book.gameObject.activeSelf, "The meeting ends before she asks for anything.");
             Advance();
         }
-        Assert.AreEqual(StoryScript.BookRequest[0].Text, encounter.CurrentLine);
+        Assert.AreEqual(StoryScript.GrimoireRequest[0].Text, encounter.CurrentLine);
         Assert.IsTrue(encounter.WantsBook);
-        Assert.IsTrue(book.gameObject.activeSelf, "Sent for it, the book lies by the statue.");
+        Assert.IsFalse(encounter.HasRequestedPotions, "The potions come after the grimoire.");
+        Assert.IsTrue(book.gameObject.activeSelf, "Sent for it, the grimoire lies by the statue.");
         Assert.IsFalse(encounter.HasGivenLetter);
         ReadThrough();
         RunUntil(AlchemistEncounter.Phase.Idle);
-        Assert.AreEqual(0, inventory.ItemCount(), "No letter without the book.");
+        Assert.AreEqual(0, inventory.ItemCount(), "No letter without the grimoire.");
 
         encounter.Begin();
         RunUntil(AlchemistEncounter.Phase.Waiting);
-        Assert.AreEqual(StoryScript.BookStillMissing[0].Text, encounter.CurrentLine, "Without the book she only asks after it.");
+        Assert.AreEqual(StoryScript.GrimoireStillMissing[0].Text, encounter.CurrentLine, "Without the grimoire she only asks after it.");
         ReadThrough();
         RunUntil(AlchemistEncounter.Phase.Idle);
         Assert.IsFalse(encounter.HasGivenLetter);
 
         Assert.IsTrue(book.Collect());
         encounter.Begin();
-        Assert.AreEqual(StoryScript.BookReturned[0].Text, encounter.CurrentLine);
-        Assert.IsFalse(inventory.Contains(AlchemistEncounter.BookItemName), "She takes her book back.");
+        Assert.AreEqual(StoryScript.GrimoireReturned(false)[0].Text, encounter.CurrentLine);
+        Assert.IsFalse(inventory.Contains(AlchemistEncounter.BookItemName), "She takes her grimoire back.");
         Assert.IsTrue(encounter.HasReturnedBook);
+        Assert.IsTrue(encounter.HasRequestedPotions);
         Assert.IsFalse(encounter.WantsBook);
-        foreach (DialogueLine _ in StoryScript.BookReturned)
-        {
-            RunUntil(AlchemistEncounter.Phase.Waiting);
-            Advance();
-        }
+        ReadLines(StoryScript.GrimoireReturned(false));
         Assert.AreEqual(StoryScript.LetterGiven[0].Text, encounter.CurrentLine);
         Assert.IsTrue(encounter.HasGivenLetter);
         Assert.AreEqual(AlchemistEncounter.LetterItemName, inventory.GetItem(0));
@@ -148,41 +147,80 @@ public class AlchemistEncounterTests
     }
 
     [Test]
-    public void SheAsksForHerBookByTheStatueWhereSheWasMurdered()
+    public void SheAsksForTheGrimoirePantherHidAroundTheIsland()
     {
-        string request = string.Join(" ", System.Array.ConvertAll(StoryScript.BookRequest, line => line.Text));
-        StringAssert.Contains("book", request);
-        StringAssert.Contains("Orca statue", request);
-        StringAssert.Contains("murdered", request);
-        StringAssert.Contains("mound", StoryScript.BookStillMissing[0].Text);
+        string request = string.Join(" ", System.Array.ConvertAll(StoryScript.GrimoireRequest, line => line.Text));
+        StringAssert.Contains("grimoire", request);
+        StringAssert.Contains("Panther", request);
+        StringAssert.Contains("hid", request);
+        StringAssert.Contains("Orca statue", request, "She hints at where it is, in her own words.");
+        StringAssert.Contains("grimoire", StoryScript.GrimoireStillMissing[0].Text);
+        StringAssert.Contains("Orca statue", StoryScript.GrimoireStillMissing[0].Text, "And again when the player comes back without it.");
+        foreach (bool askedAboutOrb in new[] { false, true })
+        {
+            DialogueLine[] meeting = StoryScript.IguanaMeetingFor(askedAboutOrb);
+            Assert.AreEqual(Speaker.Iguana, meeting[meeting.Length - 1].Speaker, "The meeting ends on Iguana's answer.");
+            foreach (DialogueLine line in meeting)
+            {
+                StringAssert.DoesNotContain("grimoire", line.Text, "The meeting ends before any request.");
+                StringAssert.DoesNotContain("potions", line.Text, "The meeting ends before any request.");
+            }
+            string potions = string.Join(" ", System.Array.ConvertAll(StoryScript.PotionsRequest(askedAboutOrb), line => line.Text));
+            StringAssert.Contains("potions", potions);
+            Assert.AreEqual(askedAboutOrb, potions.Contains("orb"), "Only a player who asked about the orb is promised more about it.");
+            DialogueLine[] returned = StoryScript.GrimoireReturned(askedAboutOrb);
+            StringAssert.Contains("grimoire", returned[0].Text);
+            CollectionAssert.IsSubsetOf(System.Array.ConvertAll(StoryScript.PotionsRequest(askedAboutOrb), line => line.Text),
+                System.Array.ConvertAll(returned, line => line.Text), "Taking the grimoire back, she asks for her potions.");
+        }
+    }
+
+    // Whether the player asked about the orb is decided at the meeting (had they heard from another
+    // guardian then?) and her later lines follow on from it, even if they have heard from one since.
+    [TestCase(true)]
+    [TestCase(false)]
+    public void AskingAboutTheOrbAtTheMeetingCarriesIntoTheGrimoiresReturn(bool heardFromAntelopeFirst)
+    {
+        if (heardFromAntelopeFirst) inventory.RevealClueWords(StoryScript.AntelopeWords);
+        encounter.Begin();
+        ReadLines(StoryScript.IguanaMeetingFor(heardFromAntelopeFirst));
+        Assert.AreEqual(heardFromAntelopeFirst, encounter.AskedAboutOrb);
+        Assert.AreEqual(StoryScript.GrimoireRequest[0].Text, encounter.CurrentLine);
+        encounter.Tick(0.01f, false, true);
+        RunUntil(AlchemistEncounter.Phase.Idle);
+
+        if (!heardFromAntelopeFirst) inventory.RevealClueWords(StoryScript.AntelopeWords);
+        Assert.IsTrue(StoryScript.HasHeardFromAnother(StoryScript.Guardian.Iguana));
+        Assert.IsTrue(book.Collect());
+        encounter.Begin();
+        Assert.AreEqual(heardFromAntelopeFirst, encounter.AskedAboutOrb, "Decided at the meeting, not now.");
+        ReadLines(StoryScript.GrimoireReturned(heardFromAntelopeFirst));
+        Assert.AreEqual(StoryScript.LetterGiven[0].Text, encounter.CurrentLine);
+        Assert.IsTrue(encounter.HasGivenLetter);
     }
 
     [Test]
-    public void ReturningTheBookMakesRoomForTheLetterEvenInAFullBag()
+    public void ReturningTheGrimoireMakesRoomForTheLetterEvenInAFullBag()
     {
         HearIntroduction();
-        Assert.AreEqual(StoryScript.BookRequest[0].Text, encounter.CurrentLine);
+        Assert.AreEqual(StoryScript.GrimoireRequest[0].Text, encounter.CurrentLine);
         encounter.Tick(0.01f, false, true);
         RunUntil(AlchemistEncounter.Phase.Idle);
-        Assert.IsTrue(book.gameObject.activeSelf, "Leaving early still leaves the book out to find.");
+        Assert.IsTrue(book.gameObject.activeSelf, "Leaving early still leaves the grimoire out to find.");
         for (int i = 0; i < 100 && inventory.ItemCount() < inventory.SlotCount() - 1; i++) inventory.TryAdd("Filler " + i);
         Assert.IsTrue(book.Collect());
         Assert.IsTrue(inventory.IsFull());
 
         encounter.Begin();
-        Assert.AreEqual(StoryScript.BookReturned[0].Text, encounter.CurrentLine);
-        foreach (DialogueLine _ in StoryScript.BookReturned)
-        {
-            RunUntil(AlchemistEncounter.Phase.Waiting);
-            Advance();
-        }
+        Assert.AreEqual(StoryScript.GrimoireReturned(false)[0].Text, encounter.CurrentLine);
+        ReadLines(StoryScript.GrimoireReturned(false));
         Assert.AreEqual(StoryScript.LetterGiven[0].Text, encounter.CurrentLine);
         Assert.IsTrue(inventory.Contains(AlchemistEncounter.LetterItemName));
         Assert.IsFalse(inventory.Contains(AlchemistEncounter.BookItemName));
     }
 
     [Test]
-    public void DebugCompletingTheHuntTakesTheBookBackToo()
+    public void DebugCompletingTheHuntTakesTheGrimoireBackToo()
     {
         HearIntroduction();
         encounter.Tick(0.01f, false, true);
@@ -207,9 +245,9 @@ public class AlchemistEncounterTests
         }
     }
 
-    // The book lies in the crevice where the stairs meet the wall, just below the statue's plinth.
+    // The grimoire lies in the crevice where the stairs meet the wall, just below the statue's plinth.
     [Test]
-    public void SampleSceneHidesTheBookInTheMoundUnderTheOrcaStatue()
+    public void SampleSceneHidesTheGrimoireInTheMoundUnderTheOrcaStatue()
     {
         string previousPath = SceneManager.GetActiveScene().path;
         try
@@ -218,8 +256,16 @@ public class AlchemistEncounterTests
             PickupItem found = null;
             foreach (PickupItem item in Object.FindObjectsByType<PickupItem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (item.ItemName == AlchemistEncounter.BookItemName) found = item;
-            Assert.IsNotNull(found, "The scene has the Alchemy Book.");
-            Assert.IsNotNull(found.GetComponent<SpriteRenderer>().sprite);
+            Assert.IsNotNull(found, "The scene has the Grimoire.");
+            Assert.AreEqual("Grimoire", found.gameObject.name);
+            Sprite art = found.GetComponent<SpriteRenderer>().sprite;
+            Assert.IsNotNull(art);
+            Assert.AreEqual("Assets/Sprites/Grimoire.png", AssetDatabase.GetAssetPath(art));
+            Assert.AreEqual("Grimoire_0", art.name, "The top frame of the sheet.");
+            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/Grimoire.png");
+            Assert.AreEqual(SpriteImportMode.Multiple, importer.spriteImportMode);
+            Assert.AreEqual(256f, importer.spritePixelsPerUnit);
+            Assert.AreEqual(FilterMode.Point, importer.filterMode);
             GameObject statue = GameObject.Find("DolphinStatue");
             Vector3 offset = found.transform.position - statue.GetComponentInChildren<Renderer>().bounds.center;
             offset.y = 0f;
@@ -242,16 +288,38 @@ public class AlchemistEncounterTests
         encounter.Begin();
         Assert.AreEqual("Iguana! My friend, it's good to see you.", encounter.CurrentLine);
         CollectionAssert.AreEqual(new[] { Speaker.Orca, Speaker.Player }, encounter.Runner.RightSide);
-        Assert.IsTrue(System.Array.Exists(StoryScript.IguanaMeeting, line => line.Text.Contains("potions")));
+        Assert.IsTrue(System.Array.Exists(StoryScript.PotionsRequest(false), line => line.Text.Contains("potions")));
     }
 
-    // Without a book in the scene she goes straight from the introduction to the letter.
+    // Without a grimoire in the scene she asks for her potions straight after the meeting, then
+    // hands over the letter.
+    [Test]
+    public void WithoutAGrimoireSheAsksForThePotionsRightAfterTheMeetingThenGivesTheLetter()
+    {
+        Reinstall(null);
+        HearIntroduction();
+        Assert.IsTrue(encounter.HasHeardIntroduction);
+        Assert.IsTrue(encounter.HasRequestedPotions);
+        Assert.IsFalse(encounter.WantsBook);
+        Assert.AreEqual(StoryScript.PotionsRequest(false)[0].Text, encounter.CurrentLine);
+        Assert.IsFalse(encounter.HasGivenLetter, "The letter only comes after the request.");
+        ReadLines(StoryScript.PotionsRequest(false));
+        Assert.AreEqual(StoryScript.LetterGiven[0].Text, encounter.CurrentLine);
+        Assert.IsTrue(encounter.HasGivenLetter);
+        Assert.IsTrue(inventory.Contains(AlchemistEncounter.LetterItemName));
+        ReadThrough();
+        RunUntil(AlchemistEncounter.Phase.Idle);
+    }
+
+    // Without a grimoire in the scene she goes from the potions request to the letter; a full bag
+    // keeps it for later, and the request isn't repeated.
     [Test]
     public void AFullBagKeepsTheLetterForALaterVisitWithoutReplayingTheIntroduction()
     {
         Reinstall(null);
         for (int i = 0; i < inventory.SlotCount(); i++) inventory.TryAdd("Filler " + i);
         HearIntroduction();
+        ReadLines(StoryScript.PotionsRequest(false));
         Assert.AreEqual(StoryScript.LetterNoRoom[0].Text, encounter.CurrentLine);
         Assert.IsFalse(encounter.HasGivenLetter);
         Assert.IsFalse(inventory.Contains(AlchemistEncounter.LetterItemName));
@@ -296,6 +364,17 @@ public class AlchemistEncounterTests
             Advance();
         }
         RunUntil(AlchemistEncounter.Phase.Waiting);
+    }
+
+    // Reads the given lines in order, checking each is the one on screen.
+    private void ReadLines(DialogueLine[] lines)
+    {
+        foreach (DialogueLine line in lines)
+        {
+            RunUntil(AlchemistEncounter.Phase.Waiting);
+            Assert.AreEqual(line.Text, encounter.CurrentLine);
+            Advance();
+        }
     }
 
     private void ReadThrough()

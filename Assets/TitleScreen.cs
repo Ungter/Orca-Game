@@ -5,10 +5,12 @@ using UnityEngine.SceneManagement;
 
 // Title screen shown when the game starts. The camera circles high above the island while a
 // parchment "The Magic of Moore Isle" scroll floats over the island, the orca leaps
-// out from behind it and wooden PLAY, SETTINGS and EXIT buttons (the pause menu's buttons) wait
-// side by side below; A/D (arrows) pick one and Enter presses it, or the mouse clicks one. PLAY
-// flies out to the player's boat and rides with it in to the dock (OpeningVoyage); SPACE jumps onto
-// the dock, then the camera eases into gameplay and, with control handed back, the CONTROLS panel
+// out from behind it and a small row of wooden SETTINGS, PLAY and EXIT buttons (the pause menu's
+// buttons, PLAY in the middle) waits below; A/D (arrows) pick one and Enter presses it, or the mouse clicks one. PLAY
+// flies out to the player's boat behind a dark room where Ollie phones the player (OpeningPhoneCall:
+// the phone rings, E answers, Esc hangs up) while the boat waits at sea; once the call ends the room
+// fades off onto the boat already under way, and it rides with the boat
+// in to the dock (OpeningVoyage); SPACE jumps onto the dock, then the camera eases into gameplay and, with control handed back, the CONTROLS panel
 // is armed (ControlsHint). SETTINGS swaps the scroll and buttons for the settings page shared with
 // the pause menu (SettingsPanel); Esc or BACK goes back. EXIT quits the game. It opens on every load of a
 // gameplay scene, including the pause menu's HOME.
@@ -19,6 +21,9 @@ public class TitleScreen : MonoBehaviour
     public static bool IsOpen { get; private set; }
     // The opening's boat ride while it runs, so the story can put Orca on the dock it comes in to.
     public static OpeningVoyage ActiveVoyage => current != null ? current.opening : null;
+    // Ollie's phone call that holds the boat at the start of the opening, while it is on.
+    public static OpeningPhoneCall ActiveCall =>
+        current != null && current.call != null && !current.call.IsOver ? current.call : null;
     private static TitleScreen current;
 
     // Screen pixels per art pixel at 1280x720; rounded to a whole number at any resolution.
@@ -62,8 +67,14 @@ public class TitleScreen : MonoBehaviour
     // Layout in art pixels below the scroll.
     private const int SectionGap = 6;
     private const int DividerHalfWidth = 40;
-    // Room between the buttons in their row: enough for the "> <" selection arrows.
+    // Room between the buttons in their row, in the buttons' own pixels: enough for the "> <"
+    // selection arrows.
     private const int ButtonGap = 12;
+    // The buttons are drawn at this share of the title's pixel size (whole screen pixels, at least
+    // one), so they make a modest row under the scroll instead of filling the bottom of the screen.
+    private const float ButtonScale = 0.6f;
+    // The buttons left to right: SETTINGS, PLAY in the middle, EXIT.
+    private static readonly int[] RowOrder = { SettingsButton, PlayButton, ExitButton };
 
     // From high over the island the scene's fog hid it completely and the moon left it too dark
     // to read. While the title is up, and through the flight and the crossing, the fog thins so
@@ -102,6 +113,8 @@ public class TitleScreen : MonoBehaviour
     private Vector3 flightStartPosition;
     private Quaternion flightStartRotation;
     private OpeningVoyage opening;
+    // Rings from PLAY; the boat stays put until it is over.
+    private OpeningPhoneCall call;
     // Seconds since the hand-off to gameplay began.
     private float handoffTime;
     private bool handingOff;
@@ -184,6 +197,7 @@ public class TitleScreen : MonoBehaviour
 
     private void OnDestroy()
     {
+        call?.End();
         opening?.Dispose();
         if (current == this) current = null;
         Thaw(cameraRigs);
@@ -331,6 +345,13 @@ public class TitleScreen : MonoBehaviour
                 if (flightTime >= arrival) Finish();
                 return;
             }
+            if (call != null && call.IsShowing)
+            {
+                // The phone can be answered while the camera is still flying down behind the dark
+                // room; the boat waits. After the call it keeps ticking while the room fades off.
+                Keyboard answerKeys = Keyboard.current;
+                call.Tick(dt, answerKeys != null && answerKeys.eKey.wasPressedThisFrame, DialogueInput.Read());
+            }
             if (flightTime < arrival)
             {
                 // The boat rides the waves while the camera flies down to it.
@@ -339,7 +360,8 @@ public class TitleScreen : MonoBehaviour
             }
             if (!handingOff)
             {
-                // The boat sets off once the camera has reached it; SPACE jumps ashore once it is in.
+                // The boat sets off once the camera has reached it and the call is over (until then
+                // it is held); SPACE jumps ashore once it is in.
                 Keyboard jumpKeys = Keyboard.current;
                 opening.Tick(dt, jumpKeys != null && jumpKeys.spaceKey.wasPressedThisFrame);
                 if (opening.HasLanded)
@@ -372,13 +394,14 @@ public class TitleScreen : MonoBehaviour
         }
         if (keyboard != null)
         {
+            // A/D step along the row as it stands on screen.
             if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame)
             {
-                selectedButton = Mathf.Max(0, selectedButton - 1);
+                selectedButton = RowOrder[Mathf.Max(0, Slot(selectedButton) - 1)];
             }
             if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame)
             {
-                selectedButton = Mathf.Min(ButtonCount - 1, selectedButton + 1);
+                selectedButton = RowOrder[Mathf.Min(ButtonCount - 1, Slot(selectedButton) + 1)];
             }
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
@@ -401,7 +424,7 @@ public class TitleScreen : MonoBehaviour
         hoveredButton = -1;
         for (int i = 0; i < ButtonCount; i++)
         {
-            if (ArtToScreen(layout, new Rect(ButtonX(i), layout.ButtonTop, PixelButton.Width, PixelButton.Height)).Contains(pointer))
+            if (ButtonScreenRect(layout, i).Contains(pointer))
             {
                 hoveredButton = i;
             }
@@ -505,6 +528,8 @@ public class TitleScreen : MonoBehaviour
         // Without a dock to sail to, PLAY just flies down to the player where they stand.
         if (!OpeningVoyage.TryCreate(map != null ? map.transform : null, player, out opening))
             Thaw(cameraRigs);
+        // Ollie rings before the boat sets off; there is no call without a boat to hold.
+        else call = new OpeningPhoneCall(opening);
     }
 
     private void Finish()
@@ -535,6 +560,8 @@ public class TitleScreen : MonoBehaviour
         public float BannerHeight;
         public float DividerTop;
         public float ButtonTop;
+        // Screen pixels per button art pixel.
+        public int ButtonPixel;
     }
 
     private Layout ComputeLayout()
@@ -547,6 +574,7 @@ public class TitleScreen : MonoBehaviour
         layout.Left = Mathf.Ceil(-layout.Origin.x / p);
         layout.Right = Mathf.Floor((Screen.width - layout.Origin.x) / p);
         layout.Bottom = Mathf.Floor(Screen.height / (float)p);
+        layout.ButtonPixel = Mathf.Max(1, Mathf.RoundToInt(p * ButtonScale));
 
         // The scroll is as large a whole-number multiple as fits within the side margins.
         layout.BannerArtWidth = TitleBanner.ScrollWidth;
@@ -558,7 +586,7 @@ public class TitleScreen : MonoBehaviour
 
         // Orca, scroll, divider and buttons are centred as one block, so the scroll sits mid-screen.
         float orcaRise = TitleBanner.OrcaRise;
-        float below = SectionGap + InventoryPixelArt.Gem.Length + SectionGap + PixelButton.Height;
+        float below = SectionGap + InventoryPixelArt.Gem.Length + SectionGap + PixelButton.Height * layout.ButtonPixel / (float)p;
         float blockHeight = orcaRise + layout.BannerHeight + below;
         layout.BannerTop = Mathf.Round((layout.Bottom - blockHeight) * 0.5f) + orcaRise;
         layout.DividerTop = layout.BannerTop + layout.BannerHeight + SectionGap;
@@ -566,25 +594,31 @@ public class TitleScreen : MonoBehaviour
         return layout;
     }
 
-    // The buttons stand in one row, centred.
+    // A button's place in the row, 0 at the left.
+    private static int Slot(int button) => Mathf.Max(0, System.Array.IndexOf(RowOrder, button));
+
+    // The buttons stand in one row, centred, PLAY in the middle; x in the buttons' own pixels from
+    // the screen's centre.
     private static float ButtonX(int button)
     {
         float row = ButtonCount * PixelButton.Width + (ButtonCount - 1) * ButtonGap;
-        return Mathf.Floor(-row * 0.5f) + button * (PixelButton.Width + ButtonGap);
+        return Mathf.Floor(-row * 0.5f) + Slot(button) * (PixelButton.Width + ButtonGap);
+    }
+
+    // Draws in the buttons' pixels: the row's top at y 0, the screen's centre at x 0.
+    private static Matrix4x4 ButtonMatrix(Layout layout) =>
+        Matrix4x4.TRS(new Vector3(layout.Origin.x, layout.Origin.y + layout.ButtonTop * layout.Pixel, 0f), Quaternion.identity,
+            new Vector3(layout.ButtonPixel, layout.ButtonPixel, 1f));
+
+    private static Rect ButtonScreenRect(Layout layout, int button)
+    {
+        int b = layout.ButtonPixel;
+        return new Rect(layout.Origin.x + ButtonX(button) * b, layout.Origin.y + layout.ButtonTop * layout.Pixel,
+            PixelButton.Width * b, PixelButton.Height * b);
     }
 
     // Where a button sits on screen (IMGUI, top-left origin; tests click there).
-    public Rect ButtonRect(int button)
-    {
-        Layout layout = ComputeLayout();
-        return ArtToScreen(layout, new Rect(ButtonX(button), layout.ButtonTop, PixelButton.Width, PixelButton.Height));
-    }
-
-    private static Rect ArtToScreen(Layout layout, Rect art)
-    {
-        int p = layout.Pixel;
-        return new Rect(layout.Origin.x + art.x * p, layout.Origin.y + art.y * p, art.width * p, art.height * p);
-    }
+    public Rect ButtonRect(int button) => ButtonScreenRect(ComputeLayout(), button);
 
     private void OnGUI()
     {
@@ -623,12 +657,13 @@ public class TitleScreen : MonoBehaviour
                 DrawDivider(layout);
 
                 GUI.color = new Color(1f, 1f, 1f, uiOpacity);
+                GUI.matrix = ButtonMatrix(layout);
                 for (int i = 0; i < ButtonCount; i++)
                 {
                     bool held = pressedButton == i && hoveredButton == i;
-                    PixelButton.Draw(ButtonX(i), layout.ButtonTop, ButtonLabels[i], selectedButton == i, held);
+                    PixelButton.Draw(ButtonX(i), 0f, ButtonLabels[i], selectedButton == i, held);
                 }
-                PixelButton.DrawSelection(ButtonX(selectedButton), layout.ButtonTop);
+                PixelButton.DrawSelection(ButtonX(selectedButton), 0f);
             }
         }
 
@@ -640,6 +675,12 @@ public class TitleScreen : MonoBehaviour
             CinematicOverlay.DrawBars(bars);
             if (!handingOff)
                 InteractPrompt.Draw(opening.JumpPromptAnchor, 10f, JumpKey, null, 3, opening.PromptAlpha);
+        }
+
+        if (starting && call != null)
+        {
+            GUI.matrix = previousMatrix;
+            call.Draw();
         }
 
         if (veil > 0f)

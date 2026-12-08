@@ -63,9 +63,8 @@ public sealed class TwentyOneView : System.IDisposable
         turn.color = Gold;
         for (int i = 0; i < 3; i++)
         {
-            Texture2D texture = TwentyOneDieArt.Create(i + 1);
-            owned.Add(texture);
-            dice[i] = Sprite.Create(texture, new Rect(0f, 0f, 32f, 32f), Vector2.one * 0.5f, 32f);
+            Texture2D texture = TwentyOneDieArt.Face(i + 1);
+            dice[i] = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), Vector2.one * 0.5f, texture.width);
             owned.Add(dice[i]);
         }
         die = Picture("Cycling die", diePanel.transform, dice[0], new Vector2(0f, 24f), Vector2.one * 112f);

@@ -228,11 +228,13 @@ public class CachudCalloutTests
                 if (sceneRoot.TryGetComponent(out CachudCallout found)) actor = found;
             Assert.IsNotNull(actor);
             SpriteRenderer sprite = actor.GetComponent<SpriteRenderer>();
-            Assert.AreEqual("Assets/Sprites/Antelope_Sprite.png", AssetDatabase.GetAssetPath(sprite.sprite), "Antelope's spirit, not Al Cachud.");
+            Assert.AreEqual("Assets/Sprites/Antelope_Sprite.png", AssetDatabase.GetAssetPath(sprite.sprite), "Antelope's spirit, not Ollie.");
             Assert.AreEqual("Antelope_Sprite_0", sprite.sprite.name, "The upper of the sheet's two frames.");
             Assert.AreEqual(0f, sprite.sprite.pivot.y, "Standing on his hooves.");
-            Assert.AreSame(sprite.sprite, Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource).Find(Speaker.Antelope).sprite,
-                "He talks with the same picture.");
+            DialoguePortraitSet.Entry portrait = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource).Find(Speaker.Antelope);
+            Assert.AreEqual("Assets/Sprites/Ghost_antelope_head.png", AssetDatabase.GetAssetPath(portrait.ghostHead),
+                "In the dialogue box he talks with his ghost head, like the other guardians.");
+            Assert.AreSame(portrait.ghostHead, DialoguePortraits.Get(Speaker.Antelope).Texture, "The ghost head wins over his world sprite.");
             var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/Antelope_Sprite.png");
             Assert.AreEqual(FilterMode.Point, importer.filterMode);
             Assert.IsTrue(importer.alphaIsTransparency);
@@ -246,7 +248,7 @@ public class CachudCalloutTests
     }
 
     [Test]
-    public void TheMeetingTellsOfTheAntelopeAndTheFountainThenHeWaitsForTheDice()
+    public void TheMeetingSetsTwoTasksAndAsksForTheHiddenDiceThenHeWaitsForThem()
     {
         int games = 0;
         callout.GameRequested += () => games++;
@@ -255,13 +257,18 @@ public class CachudCalloutTests
         Assert.AreEqual(StoryScript.AntelopeMeeting[0].Text, callout.CurrentLine);
         Assert.AreEqual(Speaker.Antelope, callout.Runner.Npc);
         Assert.AreEqual(0, callout.VisibleCharacters);
-        bool heardFountain = false;
+        int index = 0;
         while (callout.CurrentPhase == CachudCallout.Phase.Typing || callout.CurrentPhase == CachudCallout.Phase.Waiting)
         {
-            heardFountain |= callout.CurrentLine.Contains("fountain");
+            Assert.AreEqual(StoryScript.AntelopeMeeting[index++].Text, callout.CurrentLine);
             ReadAndAdvance();
         }
-        Assert.IsTrue(heardFountain);
+        Assert.AreEqual(StoryScript.AntelopeMeeting.Length, index);
+        StringAssert.Contains("two tasks", StoryScript.AntelopeMeeting[StoryScript.AntelopeMeeting.Length - 2].Text);
+        string request = StoryScript.AntelopeMeeting[StoryScript.AntelopeMeeting.Length - 1].Text;
+        StringAssert.Contains("hidden a dice", request, "His first task: the dice he hid.");
+        StringAssert.Contains("around this island", request);
+        StringAssert.Contains("next task", request);
         Assert.IsTrue(callout.HasRequestedDice);
         Assert.AreEqual(CachudCallout.Phase.Returning, callout.CurrentPhase);
         callout.Tick(CachudCallout.ReturnDuration);
@@ -297,7 +304,7 @@ public class CachudCalloutTests
     }
 
     [Test]
-    public void LeavingMidMeetingReplaysItAndAfterwardsHeAsksAboutTheFountain()
+    public void LeavingMidMeetingReplaysItAndAfterwardsHeAsksAfterTheHiddenDice()
     {
         Assert.IsTrue(callout.TryKnock());
         callout.Tick(CachudCallout.PanDuration);
@@ -317,6 +324,7 @@ public class CachudCalloutTests
         Assert.IsTrue(callout.TryTalk());
         callout.Tick(CachudCallout.PanDuration);
         Assert.AreEqual(StoryScript.AntelopeWaiting[0].Text, callout.CurrentLine);
+        StringAssert.Contains("hidden somewhere around this island", callout.CurrentLine);
     }
 
     [Test]
@@ -324,7 +332,7 @@ public class CachudCalloutTests
     {
         VisitWithoutDice();
         inventory.TryAdd("Other clue");
-        inventory.TryAdd(CachudCallout.DiceItemName, AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Dice.png"));
+        inventory.TryAdd(CachudCallout.DiceItemName, AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/dice/diceWorldSprite.png"));
         inventory.TryAdd("Another clue");
         int games = 0;
         callout.GameRequested += () =>
@@ -337,10 +345,15 @@ public class CachudCalloutTests
         Assert.IsTrue(callout.TryTalk());
         callout.Tick(CachudCallout.PanDuration);
         Assert.AreEqual(StoryScript.AntelopeDiceReturned[0].Text, callout.CurrentLine);
+        StringAssert.StartsWith("Well done. Now the real test begins", callout.CurrentLine);
+        Assert.AreEqual(Speaker.Antelope, callout.Runner.CurrentSpeaker);
         Assert.IsTrue(inventory.Contains(CachudCallout.DiceItemName));
         ReadAndAdvance();
-        StringAssert.Contains("count", callout.CurrentLine);
+        Assert.AreEqual(StoryScript.AntelopeDiceReturned[1].Text, callout.CurrentLine);
+        Assert.AreEqual(Speaker.Orca, callout.Runner.CurrentSpeaker, "Orca promises to help with the game.");
+        StringAssert.Contains("Just trust ME", callout.CurrentLine);
         Assert.IsTrue(inventory.Contains(CachudCallout.DiceItemName));
+        Assert.AreEqual(0, games, "No game until the last line is read.");
         ReadAndAdvance();
         Assert.IsFalse(inventory.Contains(CachudCallout.DiceItemName));
         Assert.AreEqual(2, inventory.ItemCount());
@@ -432,7 +445,7 @@ public class CachudCalloutTests
     }
 
     [Test]
-    public void SceneDiceUseTransparentPixelArtAndSitInsideTheFountainWithinReachOfTheRim()
+    public void SceneDiceUseTheirWorldSpriteAndSitInsideTheFountainWithinReachOfTheRim()
     {
         var scene = EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Additive);
         try
@@ -449,9 +462,13 @@ public class CachudCalloutTests
             Assert.IsNotNull(water);
             var data = new SerializedObject(dice);
             Assert.AreEqual(CachudCallout.DiceItemName, data.FindProperty("itemName").stringValue);
-            Assert.AreEqual("Assets/Sprites/Dice.png", AssetDatabase.GetAssetPath(dice.GetComponent<SpriteRenderer>().sprite));
-            var importer = (TextureImporter)AssetImporter.GetAtPath("Assets/Sprites/Dice.png");
+            const string art = "Assets/Sprites/dice/diceWorldSprite.png";
+            Assert.AreEqual(art, AssetDatabase.GetAssetPath(dice.GetComponent<SpriteRenderer>().sprite));
+            var importer = (TextureImporter)AssetImporter.GetAtPath(art);
+            Assert.AreEqual(SpriteImportMode.Single, importer.spriteImportMode);
+            Assert.AreEqual(192f, importer.spritePixelsPerUnit);
             Assert.AreEqual(FilterMode.Point, importer.filterMode);
+            Assert.AreEqual(TextureImporterCompression.Uncompressed, importer.textureCompression);
             Assert.IsTrue(importer.alphaIsTransparency);
             Assert.IsFalse(importer.mipmapEnabled);
             var waterData = new SerializedObject(water);

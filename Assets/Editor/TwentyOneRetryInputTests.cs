@@ -44,11 +44,12 @@ public class TwentyOneRetryInputTests
         root = new GameObject("Twenty-one retry test");
         player = new GameObject("Test player").transform;
         player.SetParent(root.transform);
-        var npc = new GameObject("Al Cachud test");
+        var npc = new GameObject("Antelope test");
         npc.transform.SetParent(root.transform);
         npc.transform.position = Vector3.up * 1000f;
         actor = npc.AddComponent<CachudCallout>();
-        actor.GetComponent<SpriteRenderer>().sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/al_cachud.png");
+        actor.GetComponent<SpriteRenderer>().sprite = (Sprite)System.Array.Find(AssetDatabase.LoadAllAssetsAtPath("Assets/Sprites/Antelope_Sprite.png"),
+            asset => asset is Sprite sprite && sprite.name == "Antelope_Sprite_0");
         Set(actor, "<HasDice>k__BackingField", true);
         Set(actor, "player", player);
         player.position = npc.transform.position + Vector3.back * 2f;

@@ -18,6 +18,7 @@ public class EndCreditsTests
             ("Programmers:", "Ted, Eshan"),
             ("3D Artist:", "Xander"),
             ("Artists:", "Alex, Max"),
+            ("Special Guest Artist:", "Reece"),
         }, EndCredits.Credits);
         foreach (var (role, names) in EndCredits.Credits)
             foreach (char c in role + " " + names + EndCredits.Thanks)

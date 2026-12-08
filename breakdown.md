@@ -21,7 +21,7 @@ Each section names the files involved, so you can jump straight to the code.
 - [15. Dolphin statue letter puzzle](#15-dolphin-statue-letter-puzzle) - `DolphinWordPuzzle.cs`
 - [16. The magician's lantern](#16-the-magicians-lantern) - `PlayerLantern.cs`, `MagicianEncounter.cs`
 - [17. The alchemist's letter](#17-the-alchemists-letter) - `AlchemistEncounter.cs`
-- [18. Al Cachud comes out of his door](#18-al-cachud-comes-out-of-his-door) - `CachudCallout.cs`, `CachudDoorway.cs`
+- [18. Antelope comes out of his door](#18-antelope-comes-out-of-his-door) - `CachudCallout.cs`, `CachudDoorway.cs`
 - [19. Door beacons](#19-door-beacons) - `DoorBeacon.cs`
 - [20. Night mood: hard light for a murder mystery](#20-night-mood-hard-light-for-a-murder-mystery) - `LampGlow.cs`, `SampleSceneProfile.asset`
 - [21. Island terrain, rock shore and foliage](#21-island-terrain-rock-shore-and-foliage) - `Editor/IslandTerrain.cs`, `Editor/IslandScenery.cs`
@@ -35,6 +35,7 @@ Each section names the files involved, so you can jump straight to the code.
 - [29. The final game's music](#29-the-final-games-music) - `MouseTrapMusic.cs`, `Editor/MusicImport.cs`
 - [30. The final game's third stage: the fog](#30-the-final-games-third-stage-the-fog) - `LighthouseMouseTrap.cs`, `MouseTrapDark.cs`, `MouseTrapFog.cs`
 - [31. The game's music](#31-the-games-music) - `GameMusic.cs`, `MusicSetting.cs`, `Editor/MusicImport.cs`
+- [32. Ollie: the third draft of the story](#32-ollie-the-third-draft-of-the-story) - `StoryScript.cs`, `OpeningPhoneCall.cs`, `StatueOllie.cs`, `RiddleCard.cs`, `OllieVanish.cs`, `OrbMagic.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -847,6 +848,9 @@ for the opening (below).
 
 **File:** `Assets/OpeningVoyage.cs` (TitleScreen owns the timing, the shot and the input lock)
 
+- **First, Ollie's call:** the boat is held where it sets off (`OpeningVoyage.Held`) while the phone
+  rings and the call plays (`OpeningPhoneCall`, section 32); it drifts in once the call is over.
+
 - **Where from and to:** the dock is `IslandDemo:Dock` in the map, an L whose leg runs out to
   sea along x at the island's -x edge (the bottom of the editor's top view). The boat comes in
   along x from the side away from the middle of the island block (`IslandDemo:pCube1`), so it
@@ -1158,7 +1162,8 @@ cascades, plus a full re-render for SSAO's depth-normals prepass.
 - **Same cinematic as the magician:** E at `alchDoor` ("Knock") fades into the room
   (`Magician/Room`), which stays the backdrop while Iguana's spirit talks in the shared dialogue box
   (section 22): Enter finishes typing then continues, Esc leaves, and it fades back out. The lines
-  are `StoryScript`'s (`IguanaMeeting`, `LetterGiven`, `KeepLooking`, `PotionsFound`, `ClueRead`).
+  are `StoryScript`'s (`IguanaMeetingFor`, `GrimoireRequest`, `GrimoireReturned`, `PotionsRequest`, `LetterGiven`,
+  `KeepLooking`, `PotionsFound`, `ClueRead`).
 - **Sets itself up:** nothing is placed in the scene. On every scene load (`sceneLoaded`, plus
   `AfterSceneLoad` for the first) it finds the object named `alchDoor` and puts an
   `AlchemistEntrance` at the bottom centre of what it renders (FBX nodes keep their pivot at the
@@ -1167,12 +1172,17 @@ cascades, plus a full re-render for SSAO's depth-normals prepass.
   is set up, and after the introduction `PickupItem.Collect()` puts it in the bag with its own
   sprite, exactly as picking it up would, so its number holds up the hunt's map (see 5b). A full
   bag gets `LetterNoRoom`; the next visit skips the introduction and offers it again.
-- **Her book first:** the scene's `Alchemy Book` pickup (`Assets/Sprites/AlchemyBook.png`, in the
-  crevice where the stairs meet the wall below the Orca statue's plinth) is switched off with the
-  letter. After the introduction Iguana asks for it (`BookRequest`: last with her by the Orca statue,
-  the night she was murdered) and it is switched on; visits without it get `BookStillMissing`. With
-  it in the bag she takes it back (`BookReturned`, a slot freed) and goes straight on to the letter.
-  Orca leads to the book while she waits for it. Without a book in the scene she skips this step.
+- **The grimoire first:** the scene's `Grimoire` pickup (`Assets/Sprites/Grimoire.png`, two frames
+  stacked, sliced as `Grimoire_0` (top, shown) and `_1`, PPU 256; in the crevice where the stairs meet
+  the wall below the Orca statue's plinth) is switched off with the letter. The meeting ends on her
+  asking for help first, then `GrimoireRequest` (Panther wrote it for her and hid it around the
+  island; she hints, in her own words, that Panther once let slip it is round the Orca statue's
+  mound: `GrimoireHint`) and it is switched on; visits without it get `GrimoireStillMissing`, the hint again. With it in the bag she
+  takes it back (`GrimoireReturned`, a slot freed), asks for her potions (`PotionsRequest`) and hands
+  over the letter. What she says follows on from the meeting: a player who had already heard from
+  another guardian asked about the orb (`AskedAboutOrb`, kept), so she offers to tell more about it;
+  otherwise "something useful". Orca leads to the grimoire while she waits for it. Without one in
+  the scene she asks for the potions straight after the meeting (`HasRequestedPotions`).
 - **Later visits:** while potions are still out there, one line (`KeepLooking`); with all five
   found, `PotionsFound`, then `ClueMinigame.Deliver()` and `PresentClue()`: the letter slides up
   over the room (its canvas lifted to sort order 160) and "Fell" is written on the paper *under*
@@ -1183,7 +1193,7 @@ cascades, plus a full re-render for SSAO's depth-normals prepass.
 
 ---
 
-## 18. Al Cachud comes out of his door
+## 18. Antelope comes out of his door
 
 **Files:** `Assets/CachudCallout.cs` (the meeting and conversation), `Assets/CachudDoorway.cs`
 (the door and the walk out; it was the old opening's walk-out)
@@ -1200,22 +1210,27 @@ cascades, plus a full re-render for SSAO's depth-normals prepass.
   solid facade behind it, he walks from 0.9 m inside to 2 m outside with a small lift on each
   step (he has no walking frames), and the door shuts behind him (3.8 s). Which face is the
   outside comes from where the player knocked.
-- **Then the conversation** (`StoryScript`, shared dialogue box, section 22): the first meeting
-  is about his friend the Antelope, last seen at the fountain; then he waits for the dice; with
-  them back, he challenges the player to twenty-one, which starts once the camera is back. After a
-  win he talks over the table (`TwentyOneGame.Phase.Talking`) and his line about the Antelope
-  calling him a JERK reveals the clue word. Escape or a cancel mid-entrance finishes it at once:
+- **Then the conversation** (`StoryScript`, shared dialogue box, section 22): two tasks. First
+  the dice he hid (`AntelopeMeeting`; they lie by the fountain, `AntelopeWaiting` until they are
+  back); with them back, "Now the real test begins" and Orca's "Just trust ME"
+  (`AntelopeDiceReturned`), then twenty-one, which starts once the camera is back. After a win he
+  talks over the table (`TwentyOneGame.Phase.Talking`) and his last line reveals LOSS and AIR. Escape or a cancel mid-entrance finishes it at once:
   door shut, him outside.
 - **Afterwards:** he stays where he stopped outside the door and E talks to him again, with the
   usual side-on shot. Without the door in the scene (tests), knocking just starts the
   conversation where he stands.
-- **His art** (Antelope's spirit; the class keeps Al Cachud's name): `Assets/Sprites/Antelope_Sprite.png`,
+- **His art** (Antelope's spirit; the class keeps Al Cachud's old name): `Assets/Sprites/Antelope_Sprite.png`,
   two 256 px frames stacked, sliced tight to the antelope (164x204, pivot at his hooves) as
-  `Antelope_Sprite_0` (upper, used everywhere) and `_1`. The scene's sprite, his dialogue portrait
-  (`DialoguePortraits` entry, a sprite instead of the old gazelle tile ghost head), the twenty-one
-  table's opponent and the fourth spirit in the lighthouse game all use it. At the table
+  `Antelope_Sprite_0` (upper) and `_1`. The scene's sprite and the twenty-one table's opponent use
+  `_0`; his dialogue portrait, credits sticker and spirit in the lighthouse game use the ghost head
+  `Assets/Sprites/Ghost_antelope_head.png` (the `DialoguePortraits` entry's `ghostHead`, like the
+  other guardians). At the table
   (`TwentyOneTable`) he is scaled to `OpponentHeight` (1.75 m) and stands 0.3 m up on the chair,
   so above the table he shows from his back up, horns and all.
+- **The dice:** the pickup by the fountain is `Assets/Sprites/dice/diceWorldSprite.png` (Sprite, PPU
+  192). The counting die's three faces are `Assets/Resources/Dice/dice1-3.png`, loaded once and
+  shared by `TwentyOneDieArt.Face`: the table's 3D die (each face fills its quad), the 21 panel and
+  the antelope's die in the final game. Shared assets, so nothing destroys them.
 
 ---
 
@@ -1480,12 +1495,12 @@ from the island's edge down into the sea, all the way round (about 1 km).
 
 **Files:** `Assets/Dialogue.cs` (`DialogueRunner`, `DialoguePortraits`, `DialogueLine`, `Speaker`),
 `Assets/DialoguePortraitSet.cs` + `Assets/Resources/DialoguePortraits.asset`, `Assets/StoryScript.cs`,
-`Assets/StoryDirector.cs`, `Assets/OrcaSpirit.cs`, `Assets/WandSpell.cs`, `story-script.md`
+`Assets/StoryDirector.cs`, `Assets/OrcaSpirit.cs`, `Assets/WandSpell.cs`
 
 ### One dialogue box for every conversation
 
-- `DialogueRunner` is a plain class every talker owns (gravestone, Al Cachud, the 21 table, Iguana,
-  the Magician, the story director). The owner ticks it with `DialogueInput` and calls `Draw()`
+- `DialogueRunner` is a plain class every talker owns (gravestone, Antelope, the 21 table, Iguana,
+  the Magician, the story director, Ollie's phone call and statue visit). The owner ticks it with `DialogueInput` and calls `Draw()`
   from `OnGUI` at depth -900; what is behind it is the owner's: the game itself, or the
   Magician's room for him and Iguana.
 - Layout, in art pixels (3 screen px at 720p): a wide parchment box (the 9-sliced speech bubble)
@@ -1497,15 +1512,17 @@ from the island's edge down into the sea, all the way round (about 1 km).
   on a wooden tag over the box's edge on their side.
 - Enter or a click finishes the line, the next press moves on. A line can end in a choice (number
   keys, up/down + Enter, or a click) or in typing the player's name (letters, Backspace, Enter;
-  blank means Alethi). `{NAME}` in any line becomes that name.
+  blank means Alethi). `{NAME}` in any line becomes that name, `{NAME!}` the name in capitals.
 - Portraits (`DialoguePortraits`): the asset's ghost head first, else the character's sprite, else
-  art found at runtime (the player's front idle, Al Cachud's scene sprite, the title's orca, the
+  art found at runtime (the player's front idle, the title's orca, the
   panther sheet). The Magician uses `Assets/Sprites/magician.png`. Transparent margins are trimmed (read
-  back through a render texture), so a small figure in a big canvas still fills its portrait.
+  back through a render texture), so a small figure in a big canvas still fills its portrait. A
+  conversation can bring its own portrait (the `DialogueRunner.Play` overload that takes one;
+  `DialoguePortraits.Stacked` animates a sheet of stacked frames): Ollie's call shows the phone.
 
 ### The story
 
-- `StoryScript` holds every line from `story-script.md`. Lines Orca says while travelling with the
+- `StoryScript` holds every line of the game script's third draft (Ollie's, section 32). Lines Orca says while travelling with the
   player have versions without him (`StoryDirector.OrcaFollowing`).
 - `StoryDirector` sets itself up on every gameplay scene load. Orca's spirit (`OrcaSpirit`: the
   title's orca sprite, floating with a blue glow) waits by the dock while the boat comes in. Once
@@ -1515,8 +1532,8 @@ from the island's edge down into the sea, all the way round (about 1 km).
   at the Orca statue once the player holds FELL, JERK and THIEF; pressing E at the statue then plays
   his lines first, and he travels along from there.
 - **Leading the way** (`StoryDirector.TryGetDestination`, `OrcaSpirit.StepLead`): every 0.5 s the
-  director picks the story's next stop in the script's order (Al Cachud, the fountain's dice, Al
-  Cachud for the dice and the game, Iguana, Iguana again with the potions, the Magician, Panther's
+  director picks the story's next stop in the script's order (Antelope, the fountain's dice,
+  Antelope for the dice and the game, Iguana, her grimoire, Iguana with it, Iguana again with the potions, the Magician, Panther's
   grave, the dig site, the Magician, the statue, the boat). Orca floats there at the player's own
   walking speed (`PlayerController.WalkSpeed`, so the hunt's boost too) along the sidewalks (`SidewalkRoute`): over the potion hunt's island survey (`ClueMap`),
   a step onto a spot of `sideWalkAlch`, `IslandDemo:sideWalk`, `Front Path` or `sidewalkToACC` (or
@@ -1532,7 +1549,8 @@ from the island's edge down into the sea, all the way round (about 1 km).
   behind and goes on once they are within 4.5 m; if they go ahead he hurries (x1.25). At the stop
   (2.5 m, or as close as walking gets) he hovers and faces the player. With nowhere to lead (the
   potion hunt, the lighthouse) he trails the player instead; conversations and games hold him still.
-- Solving the statue closes it after 1.6 s; Orca names the killer, and Al Cachud leaves his house.
+- Solving the statue closes it after 1.6 s; the riddle card comes up (section 32), then the riddle's
+  conversation sends the player back to the dock.
 - The Magician's trick: after the win, his line in the room, then outside `WandSpell` writes THIEF
   in the air with a Unity ParticleSystem (pixel font capitals, one particle per pixel, left to right,
   glitter falling off the tip) and sketches the Orca statue under it, then the reaction. It goes up
@@ -1551,7 +1569,8 @@ from the island's edge down into the sea, all the way round (about 1 km).
   view, gold start ring, section/lantern prefabs and debug-menu entry). Until the anagram is
   solved the ferry shows no prompt at all (it used to say "[LOCKED] Solve anagram to unlock
   ferry") and ignores E.
-- At the lighthouse the villain is Al Cachud's sprite, facing the camera and leaning into his hops.
+- At the lighthouse the villain is Ollie (section 32): `al_cachudOrb.png` holding the orb on the
+  island, `al_cachud.png` once it breaks, facing the camera and leaning into his hops.
 - Aiming at the lighthouse (`LighthouseMouseTrap.MoveAim`): WASD/arrows pick the neighbouring hex
   most nearly the way pressed, judged on the ground from the lantern's point of view (up = away
   from the lighthouse through the aimed hex, right = across that), not in screen pixels, so the
@@ -1561,7 +1580,9 @@ from the island's edge down into the sea, all the way round (about 1 km).
   plays is made once aiming resumes instead of being dropped.
 - **No objective banner:** the gold "GO BACK TO THE DOCK / CLIMB THE LIGHTHOUSE" box that
   `DockGuide` drew at the top of the screen once the anagram was solved is gone; its in-world
-  beam, distance marker and edge arrow still point the way.
+  beam, distance marker and edge arrow still point the way. On the lighthouse island they point to the door itself:
+  the final game's entrance just in front of it (`LighthouseMouseTrap.Entrance`), not the island's own
+  entrance at the tower's foot, which ended up behind the door once it moved onto the stair house.
 - **Orca on the ferry** (`OrcaSpirit.StepEscort`): while `LighthouseFerry.Crossing` he no longer
   follows (and teleports after the boat once 30 m behind). He glides over at least 0.5 s to a slot
   beside the boat (`EscortDistance`: half its beam + 1.6 m), keeps the side he started on and
@@ -1621,8 +1642,8 @@ from the island's edge down into the sea, all the way round (about 1 km).
   lighthouse" shows, within 4 m) straight out from the door's face (`EntranceOut` 0.3 m to
   `EntranceReach` 3 m), into the middle of the first stretch of level ground (normal.y at least
   0.8) with room for the player. In front of the moved door that is the grass about 1.5 m out.
-- **Charging:** Space/E locks the aimed hex in. The three ghost heads bottom-left (Orca, Panther,
-  Iguana), then Antelope's sprite (`LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`)
+- **Charging:** Space/E locks the aimed hex in. The four ghost heads bottom-left (Orca, Panther,
+  Iguana, Antelope; `LighthouseMouseTrap.Spirits`, art from `DialoguePortraits`)
   hover in a faint halo and charge over `ChargeTime` (0.9 s), each
   starting 20% of the charge after the one before: they lift 4 art pixels, tremble, and brighten
   up to 2x as their three-ring pixel halo grows, while white motes rise off them. `Graphics.DrawTexture`'s neutral colour is 0.5, so 1.0 doubles the art's
@@ -1751,7 +1772,7 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   it in OnGUI on a dark tag: `MouseTrapBoard.TurnsLeft`, the turns it still holds (`SeaWallTurns`, 6,
   when raised; `Countdown(hex)` is -1 for reefs and on the island, where nothing fades). Blue, gold
   at 2, pulsing red at 1. The first time the sea's stage begins (once a game, not on TRY AGAIN) a card
-  under the stage name shows Orca's head and "AL CACHUD WEAKENED US! OUR POWERS ONLY LAST FOR 6
+  under the stage name shows Orca's head and "OLLIE WEAKENED US! OUR POWERS ONLY LAST FOR 6
   TURNS." with a line on the numbers, for `WarningTime` (7 s); it doesn't hold up play.
 
 ---
@@ -1766,10 +1787,11 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   drawn by the same `TitleBanner.DrawOrca`/`DrawScroll` the title screen uses (art pixels of 4 screen
   pixels at 720p; the scroll blown up to the biggest whole multiple, up to 3, that fills no more than
   half the width). Under it, 40 art pixels down and 16 apart, "Programmers: Ted, Eshan",
-  "3D Artist: Xander" and "Artists: Alex, Max", each role in blue and its names in cream (the names
+  "3D Artist: Xander", "Artists: Alex, Max" and "Special Guest Artist: Reece", each role in blue and its names in cream (the names
   start where the pen stands after the role and a space), then 48 art pixels down a gold
   THANK YOU FOR PLAYING at twice the size. It all rises 16 art pixels a second from behind a black
-  strip along the foot of the screen that holds the skip hint.
+  strip along the foot of the screen that holds the skip hint, a whole screen pixel at a time (it
+  used to step a whole art pixel, only 16 times a second), so it glides at the game's frame rate.
 - **The end:** the roll stops with the thank-you in the middle of the screen and holds it 2 s; then a
   black overlay fades in over 1.6 s, holds black 0.6 s, and the caller's done runs: the final game
   goes home, the scene reloads and the title screen fades in from black. Any key or click (after the
@@ -1778,7 +1800,7 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   scripts by the depth each sets on every event, so a depth set only on repaint was ignored and the
   final game's own black fade (-60, set the same way) covered the credits: a black screen until it
   went home. `LighthouseMouseTrap` now sets its depth first too.
-- **Stickers:** Orca, the magician and Iguana down the left edge, Panther, Antelope and Al Cachud down
+- **Stickers:** Orca, the magician and Iguana down the left edge, Panther, Antelope and Ollie down
   the right, from their dialogue portraits. Each is made once when the credits start: the portrait's
   drawn part is read back through a render texture (so its texture needn't be readable), point-sampled
   to fit 96 texels, and laid on white paper cut 4 texels round every solid texel (a disc stamp), its
@@ -1833,8 +1855,10 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
 
 **Files:** `Assets/SettingsPanel.cs` (with `FrameRateSetting`), `Assets/TitleScreen.cs`, `Assets/PauseMenu.cs`
 
-- **Title:** PLAY, SETTINGS and EXIT side by side under the scroll, 12 art pixels apart (room for
-  the "> <" arrows); A/D (arrows) pick, Enter presses, the mouse clicks. SETTINGS swaps the orca,
+- **Title:** SETTINGS, PLAY and EXIT in a row under the scroll, PLAY in the middle (picked at the
+  start), 12 button pixels apart (room for the "> <" arrows). The row is drawn at 0.6 of the title's
+  pixel size (`ButtonScale`, whole screen pixels), so it stays a modest strip rather than filling the
+  bottom of the screen. A/D (arrows) step along the row as it stands, Enter presses, the mouse clicks. SETTINGS swaps the orca,
   scroll and buttons for the settings page; Esc or BACK comes back with SETTINGS picked.
 - **Pause:** PAUSED over RESUME, SETTINGS, KEYBINDS and HOME (W/S, Enter, or clicks). SETTINGS
   and KEYBINDS swap in their page; Esc or BACK goes back to the buttons, Esc there resumes.
@@ -1870,13 +1894,15 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
 - **Game hooks:** pt1 fades in as the island splits (`Setup`). As a strike lands (`Impact`, not on
   the click, so aiming at the winning hex gives nothing away) the game asks the board how his turn
   will end (`MouseTrapBoard.NextTurn`, no dice) for powers that give him a turn now. Ending stage one
-  calls `ToSea(dropIn)`, dropIn = strike delay (0.8 s) + his leap if he got away (1.1 s) +
-  `StageTurnHold` (2 s). Catching him for good (in the fog) calls `ToEnding(0)`, with the lightning;
+  calls `ToSea(dropIn)`, dropIn = strike delay (0.8 s) + his leap if he got away (1.1 s), or
+  TRAPPED! and the orb's cutscene if he is shut in (`OrbBreakTime`, 3.6 s), + `StageTurnHold` (2 s). Catching him for good (in the fog) calls `ToEnding(0)`, with the lightning;
   the sea's trap leads into the fog and leaves the music alone. `MouseTurn` and `BeginEnding` ask again
   as a fallback (each works once).
-  Stage one's `Caught`/`Escaped` hold lasts `StageTurnHold`, or with music until the drop is heard
-  (`SecondsToDrop` at or below 0; at most 6 s), so `BeginStageBreak`, where the view starts pulling
-  out over the sea, lands on the drop about 2 s after TRAPPED! (give or take half a beat).
+  Shut in, TRAPPED! shows for `CaughtBeat` (1.2 s), then the orb's cutscene (section 32), never cut
+  short. Stage one's hold then lasts `StageTurnHold`, or with music until the drop is heard
+  (`SecondsToDrop` at or below 0; at most 6 s more), so `BeginStageBreak`, where the view starts
+  pulling out over the sea and the map expands, lands on the drop: about 0.8 s after the cutscene
+  when he is shut in, about 2 s after his leap when he got away (give or take half a beat).
 - **The turn into pt2:** on the next pt1 beat at least 0.25 s off, pt2 comes in N beats before its
   drop, N the whole number of beats that best fills the rest of dropIn (8 for a trap, so it enters at
   0:08.5, its big hit), so pt2's beats fall on pt1's and the drop lands on a beat. The two crossfade
@@ -1913,37 +1939,38 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
 ## 30. The final game's third stage: the fog
 
 **Files:** `Assets/LighthouseMouseTrap.cs` (`BeginDarkBreak`, `TickDarkBreak`, `StartHunt`, `Spot`, `TurnBeam`,
-`RefreshLight`, the orb, the lighthouse's beams), `Assets/MouseTrapDark.cs` (the rules),
+`RefreshLight`, the shard, the lighthouse's beams), `Assets/MouseTrapDark.cs` (the rules),
 `Assets/MouseTrapFog.cs` (the fog and the lit floors), `Assets/MouseTrapBoard.cs` (`Glare`, `HoldsCourse`,
 `SneakTo`), `Assets/MouseTrapMarks.cs` (`ShowGlimmers`, `AddFlare`), `Assets/MouseTrapLightning.cs` (`DrawOver`)
 
 - **The story:** the statue's riddle is "A SAILOR'S NIGHT GUIDE": the lighthouse. Shut in on the sea,
-  Al Cachud isn't done: he raises the orb, vanishes from his cage and hides in the fog it pulls over
-  the sea. The lighthouse does what a lighthouse does in fog: its own turning beam comes back on and
+  Ollie isn't done: the broken orb's mana spills out as a fog over the sea, he vanishes from his cage
+  into it, and the orb's shard still glows (section 32). The lighthouse does what a lighthouse does in fog: its own turning beam comes back on and
   sweeps the sea, and wherever light falls the fog lifts. Find him, then corner him in the beam.
-- **Flow:** TRAPPED! holds `TrappedHold` (1.4 s), then `Phase.DarkBreak` (5.6 s): Al Cachud's card ("I'M NOT
-  DONE JUST YET!") while the board is rebuilt `DarkRings` (3) rings deeper; the orb rises (violet tint, the
-  sea's walls dimming to 30%); he vanishes from the cage in a purple flash; the fog rolls out; the
+- **Flow:** TRAPPED! holds `TrappedHold` (1.4 s), then `Phase.DarkBreak` (5.6 s): Ollie's card ("I'M NOT
+  DONE JUST YET!") while the board is rebuilt `DarkRings` (3) rings deeper; the shard rises over his head (deep-blue tint,
+  the sea's walls dimming to 30%; if he got away from the island the orb trembles and bursts here first,
+  by 0.4 s); he vanishes from the cage in a blue flash; the fog rolls out; the
   scene's `LighthouseBeam` is woken (its own clock stopped, the game turning it) and swings onto his
   empty cage. No card from Orca in this stage; the hunt's objective line says what to do.
 - **The beam:** a wedge `BeamWidth` (20 degrees) wide from the lantern over the whole board; after each of his
   turns it turns one notch clockwise seen from above (18 notches round). The drawn beam swings there at
   60 degrees a second.
-- **The hunt** ("FIND AL CACHUD: WATCH FOR HIS ORB'S GLOW", in violet): he is hidden on a hex the orb
+- **The hunt** ("FIND OLLIE: WATCH FOR THE SHARD'S GLOW", in icy blue): he is hidden on a hex the shard
   picked (`MouseTrapDark.Hide`: 4 to 8 hexes from the cage, at least `LurkDepth` (6) steps from the exits,
   3 from the light, and out of the beam's next `HideTurns` (4) notches). The light fires **flares**
   instead of walls: anywhere on the board but a wall, each lighting its hex and neighbours for good,
   raising no wall (a glowing ball hangs over it). Each of his turns he slinks one hex
   (`MouseTrapDark.Lurk`, `MouseTrapBoard.SneakTo`): to the dark neighbour furthest from the light (the
   beam's next notch counting as light), never nearer the rim than `LurkDepth`; he never escapes while
-  hiding. After each of his turns (and at the start) his orb **glimmers**: a violet floor on an open hex
+  hiding. After each of his turns (and at the start) the shard **glimmers**: a blue floor on an open hex
   within `GlimmerReach` (3) of him, by the dice; the last 3 stay up, the newest brightest. The orca's
   breach can't be aimed (nothing to aim at); reef and slick only in the light; the antelope's die gives
   free flares. Light falling on his hex (a flare on or beside him, the beam turning onto him) finds him.
-- **The chase:** "THERE HE IS!" and Al Cachud's card ("CURSE THAT LIGHT! YOU'LL NEVER TAKE ME!"). He is
-  seen from now on, his orb lighting `OrbLight` (2) hexes round him, and he makes a beeline for the rim:
+- **The chase:** "THERE HE IS!" and Ollie's card ("CURSE THAT LIGHT! YOU'LL NEVER TAKE ME!"). He is
+  seen from now on, the shard lighting `OrbLight` (2) hexes round him, and he makes a beeline for the rim:
   one hex a turn by the shortest way, no blunders, holding his course (`HoldsCourse`), shunning the beam
-  (`Glare`). The light raises walls of light again, only on lit hexes (beam, flares, walls, his orb
+  (`Glare`). The light raises walls of light again, only on lit hexes (beam, flares, walls, the shard's
   light), each lighting its neighbours. Every way out through the beam: caught in the light where he
   stands ("CAUGHT IN THE LIGHT!", the beam swings onto him). No way at all: shut in. The rim: he gets
   away; TRY AGAIN restarts the hunt from where he hid, the beam on his cage again.
@@ -1952,8 +1979,8 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   lit hexes within 4 of him) caught him 29 of 40 times in about 6 turns. In the real game with a naive
   bot that only blocks his next hex, 6 seeds: hunts of 1-12 turns, chases of 6-16 turns, all escaped,
   so it takes real cornering, and the spirits help. Before, the stage could end in 2 turns.
-- **The fog** (`MouseTrapFog`): one veil mesh, a fan per hex, `Lift` (7 m) over the lit height, violet
-  at 0.8 alpha so the grid and the rim show faintly; each hex fades over 0.2 s; lit hexes get a soft
+- **The fog** (`MouseTrapFog`): one veil mesh, a fan per hex, `Lift` (7 m) over the lit height, deep
+  blue (0.04, 0.09, 0.22) at 0.8 alpha so the grid and the rim show faintly; each hex fades over 0.2 s; lit hexes get a soft
   rim-bright floor light. It draws at `Transparent + 50`; what must read over it is moved to `OverFog`.
 - **Fixed alongside:** the music changes when the strike that ends a stage *lands* (`Impact`), not on
   the click, so aiming at the winning hex gives nothing away; shut in while stuck in the potion he is
@@ -1989,6 +2016,82 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
 - **Import** (`MusicImport`): `Resources/GameMusic` streams from disk as Vorbis (quality 0.7), loaded in
   the background, so the loops never sit decompressed in memory; the final game's two clips keep their
   decompress-on-load settings, since its score reads them sample by sample.
+
+---
+
+## 32. Ollie: the third draft of the story
+
+**Files:** `Assets/StoryScript.cs`, `Assets/OpeningPhoneCall.cs` (with `TitleScreen.cs` and
+`OpeningVoyage.Held`), `Assets/StatueOllie.cs`, `Assets/OllieFigure.cs`, `Assets/RiddleCard.cs`,
+`Assets/OllieVanish.cs`, `Assets/StoryDirector.cs`, `Assets/OrbMagic.cs`, `Assets/LighthouseMouseTrap.cs`
+(`Phase.OrbBreak`, `SetVillainArt`, the shard), `Assets/Dialogue.cs` (`Speaker.Ollie`,
+`Speaker.OllieWithOrb`, portraits), `Assets/Sprites/al_cachudOrb.png`, `Assets/Resources/Story/`
+(`Phone.png`, `Orb.png`)
+
+- **The story:** Ollie phones the player at the start and sends them to find out whether the guardians
+  were really killed, reminding them that "a lighthouse is a sailor's night guide". He turns up by the
+  Orca statue mid-game, and at the lighthouse he is the one holding Panther's orb: he is after the
+  islands' profits and called the player in as a distraction. Al Cachud is gone as a character and
+  Ollie wears his art: `Speaker.Ollie` (`al_cachud.png`) and `Speaker.OllieWithOrb` (`al_cachudOrb.png`,
+  same pivot, 512 px at PPU 192 so the same size), both named OLLIE. The enum's numbers are unchanged,
+  so serialized speakers still read.
+- **The phone call** (`OpeningPhoneCall`): when the title is dismissed the screen fades (0.6 s) into a
+  dark room (`Resources/Story/dark_room.png`, fitted inside the screen on black), and the phone
+  (`Phone.png`, two frames stacked: one ring arc, two) rings on the lit spot of its floor, 0.32 of the
+  room's height in whole art pixels, in bursts (flipping every 0.12 s for
+  1.2 s of every 2 s, buzzing a pixel sideways) over "[E] ANSWER" ("[E] OR [CLICK] ANSWER" with the
+  mouse on; Enter answers too). Answering plays `PhoneCall` (six short lines, so none crowds the box)
+  with the phone as Ollie's portrait, its arcs flipping 6 times a second. The boat waits where it set
+  off (`OpeningVoyage.Held`) until the call ends; Esc hangs up at any point and the boat sets off.
+  The room hides the camera's flight down to the boat; when the call ends the boat sets off at once,
+  and the room holds 0.3 s, then fades off over 1.2 s onto the boat already under way.
+- **The final game's labels:** the plain wall of light is only labelled on the island
+  ("LIGHTHOUSE: WALL OF LIGHT / OR CALL ON A SPIRIT WITH [1-4]"); on the sea and in the fog it goes
+  unlabelled (the old "ON THE WATER IT FADES..." and "ONLY WHERE THE LIGHT FALLS..." hints are gone).
+- **Ollie at the statue** (`StatueOllie`, `OllieFigure`): from the player's first talk with a second
+  guardian (Antelope out of his door, Iguana's door opened, Panther visited, or that guardian's clue
+  word in the bag; checked every 0.5 s) he stands 2.6 m out from the statue, to the side away from
+  Orca's waiting spot: a 2 m billboard that darkens in shadow like the player. "[E] TALK" within 2 m
+  plays `OllieAtStatue` (the fog line) as often as wanted; during the potion hunt he waves the player
+  off (`BusyNotice`). Opening the statue while he is there, or solving it, sends him away for good.
+  He is a child of the story director, so a reload or HOME clears him.
+- **The riddle card** (`RiddleCard`): once the anagram is solved, a parchment card in a dark-wood
+  frame over the dimmed game shows the riddle (`RiddlePoem`, "In the dark I shine...") and, smaller and
+  fainter, `RiddleHint` ("think back to the start of the game"). E, Enter, Space, Esc or a click closes
+  it after 0.4 s; then "A sailor's night guide....." and the choice, as before.
+- **At the lighthouse** (`StoryDirector.Confront`, `OllieVanish`): Ollie waits holding the orb; the
+  camera swings round to him and `LighthouseConfrontation` can't be skipped. After his last line
+  (`OllieVanishLine`) the box closes: he turns to the plain sprite, the orb (`Orb.png`'s four frames
+  cycling, 0.7 m, `OrbMagic.Glow` and a blue light) floats up from his hands over his head in 0.5 s,
+  shakes harder and harder and bursts at 2.4 s (`OrbMagic.Burst` and a flash of light), and he and the
+  orb are gone at once; the cutscene ends at 3.2 s. Then Orca shouts the player's name and the player
+  answers "I'm on it." (`LighthouseAfterVanish`); Orca fades out to gather the guardians and stops
+  following for good, so the player climbs the lighthouse alone, through its door.
+- **The orb breaking** (`LighthouseMouseTrap`, `Phase.OrbBreak`): stage one shows Ollie holding the orb.
+  Shut in on the island, TRAPPED! shows for `CaughtBeat` (1.2 s), then a 3.6 s cutscene
+  (`OrbBreakTime`; no input, letterbox bars): the view eases in to 34 m from his hand, the orb in it
+  (`OrbMagic` frames over the one in his sprite, at `HandAt`) trembles from 0.26 s, playing faster,
+  and cracks at 40%, 65% and 85% of the way; at 2.6 s it bursts (`OrbMagic.Burst`, 2.6 m, a pale-blue
+  screen flash over 0.5 s and a light spike) and his sprite and red outline swap to the plain one
+  (`SetVillainArt`, sized from the sprite's bounds). A shard is left by his hand: a 12x15 pixel sliver
+  in four blues with a soft halo, `OrbMagic.Glow` and a light; it floats there on the sea and rises
+  over his head in the fog. Then the stage break, on pt2's drop (section 29). If he gets away from
+  the island there is no cutscene: he keeps the orb on the sea and it bursts at the start of the fog.
+  It plays once a game (`OrbBreaks`): TRY AGAIN keeps the orb broken; a new game starts with it whole.
+- **The fog in blue** (section 30): the broken orb's mana is the fog. Fog (0.04, 0.09, 0.22, 0.8),
+  lit floors (0.72, 0.88, 1) x 0.9, glimmers (0.3, 0.6, 1), the shard (0.45, 0.75, 1), the objective
+  line (0.72, 0.9, 1), the fog break's tint (0.04, 0.12, 0.4).
+- **`OrbMagic`:** the orb's art and magic, shared by both cutscenes: `Frame`/`FrameAt`/`FrameUV` for
+  `Orb.png`'s 2x2 sheet (6 frames a second), `Glow(parent, radius)` (a loop of sparks drifting up),
+  `Burst(scene, at, radius)` (a one-shot blast that destroys itself): white pixel sparks tinted in
+  `Blues` on `Sprites/Default`.
+- **The guardians:** Antelope's two tasks (section 18), Iguana's grimoire before her potions (section
+  17), Panther asks for his wand and points to the forest behind his house (his gravestone is still
+  read on the way). What they say after their minigames is unchanged.
+- **Art imports:** new art is point filtered, without mipmaps or compression; what code loads at
+  runtime lives under `Resources` (`Story/Phone`, `Story/Orb`, `Dice/dice1-3`).
+
+---
 
 ## Shared rules for crisp pixel art
 

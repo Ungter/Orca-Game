@@ -32,8 +32,11 @@ using UnityEngine.SceneManagement;
 //   nothing comes of it, 2 or 3 and that many walls of light go up before he moves.
 // The breach, the bolt and foresight cost no turn; the others take the turn the light would.
 //
-// Stage one ends either way. Shut in, he breaks free and dives for his boat; reaching the shore,
-// he gets away onto the water, EscapeLead hexes out. The island's seams fade, its walls go down,
+// Stage one ends either way. Shut in, the strain is too much for Ollie's orb: in a short cutscene
+// (Phase.OrbBreak, no input) the view closes in on him, the orb in his hand trembles harder and
+// harder, cracks and bursts in a blue blast, and a small glowing shard of it is left floating by his
+// empty hand; then he breaks free and dives for his boat. Reaching the shore instead, he gets away
+// onto the water, EscapeLead hexes out, his orb still whole. The island's seams fade, its walls go down,
 // the view pulls out over the sea (MouseTrapSea: hexes SeaHexScale times bigger, SeaRings deep all
 // round the island) and the sea's outlines ripple out from the coast, the rim he runs for in red.
 // On the water a wall of light fades after SeaWallTurns of his turns, and every SeaGustEvery-th
@@ -56,18 +59,19 @@ using UnityEngine.SceneManagement;
 //
 // On the sea every wall of light carries a number: how many more of his turns it holds before it
 // fades (MouseTrapBoard.TurnsLeft), red on its last. The first time the sea's stage begins Orca
-// says why, in a card up top (WeakenedText: Al Cachud weakened them, their powers only last
+// says why, in a card up top (WeakenedText: Ollie weakened them, their powers only last
 // SeaWallTurns turns), for WarningTime seconds.
 //
 // Shut him in on the sea and he isn't done yet (NotDoneText): the sea's board grows DarkRings rings
-// deeper all round, he raises his orb over his head, glowing (the screen takes on its tint), and
-// vanishes from his cage; the orb's fog rolls out over the whole sea and he hides in it somewhere
+// deeper all round (if his orb is still whole, it bursts now as it did on the island), he raises the
+// orb's shard over his head, glowing blue (the screen takes on its tint), and vanishes from his cage;
+// the broken orb's mana rolls out as fog over the whole sea and he hides in it somewhere
 // (MouseTrapFog, MouseTrapDark). The lighthouse is a sailor's night guide (the statue's riddle): its
 // own turning beam comes back on and sweeps the fog, a notch clockwise after each of his turns,
 // lifting the fog where it falls. First the hunt: he lurks unseen, slinking away from the light, and
-// his orb glimmers through the fog near him; the light fires flares instead of walls (anywhere,
+// his shard glimmers through the fog near him; the light fires flares instead of walls (anywhere,
 // lighting the fog round them for good). The moment light falls on him he is found (FoundText), and
-// the chase begins: his orb blazes (he is seen, and lights the hexes round him) and he makes a
+// the chase begins: his shard blazes (he is seen, and lights the hexes round him) and he makes a
 // beeline for the rim, but he fears the beam and runs round it. Walls of light now go only where the
 // light falls. Corner him so that every way out runs through the beam and he is caught in the light;
 // shut him in and he is caught as well; let him reach the rim and TRY AGAIN starts the fog again from
@@ -75,18 +79,19 @@ using UnityEngine.SceneManagement;
 //
 // The music (MouseTrapMusic, Music) follows the game: pt1 fades in as the island splits; the strike
 // that ends stage one, as it lands, turns it to pt2 on the next beat, entered late enough that its
-// drop comes StageTurnHold after he is shut in, and the view pulls out over the sea on the drop; the
+// drop comes StageTurnHold after his result (after the orb's cutscene too, OrbBreakTime, when he is
+// shut in), and the view pulls out over the sea on the drop; the
 // strike that catches him in the fog crossfades it into the bar its final chord follows in, on the
 // next bar line, as it lands. Nothing is cued before the strike lands, so aiming gives nothing away.
 [DefaultExecutionOrder(-40)]
 public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 {
-    public const string WinText = "You solved the mystery and captured the stranger";
-    public const string LoseText = "You solved the mystery, but the stranger got away...";
+    public const string WinText = "You solved the mystery and captured Ollie";
+    public const string LoseText = "You solved the mystery, but Ollie got away...";
     public const string EscapedText = "HE ESCAPED!";
     public const string CaughtText = "TRAPPED!";
     public const float MouseSize = 4.5f;
-    // The stranger stands this many times MouseSize tall, leant back from the view by VillainLean
+    // Ollie stands this many times MouseSize tall, leant back from the view by VillainLean
     // degrees so the steep eagle's view doesn't squash him flat.
     public const float VillainHeight = 2.8f;
     public const float VillainLean = 30f;
@@ -130,11 +135,30 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float HopTime = 0.55f;
     public const float EscapeHopTime = 1.1f;
     private const float ResultHoldTime = 2.6f;
-    // From stage one's end (he is shut in, or lands on the water) to the view pulling out over the sea.
-    // With music, pt2's drop marks the moment instead (Music.ToSea is asked for it this far ahead), and
-    // the wait for it never runs past MaxDropWait.
+    // From stage one's end (he is shut in, or lands on the water) to the view pulling out over the sea,
+    // besides the orb's cutscene when he is shut in. With music, pt2's drop marks the moment instead
+    // (Music.ToSea is asked for it this far ahead), and the wait for it never runs past MaxDropWait
+    // (after the cutscene).
     public const float StageTurnHold = 2f;
     private const float MaxDropWait = 6f;
+    // Shut in on the island: TRAPPED! shows for CaughtBeat, then the orb's cutscene (Phase.OrbBreak)
+    // runs OrbBreakTime: the view closes in to CloseUpDistance from his hand, the orb trembles harder
+    // and harder (cracking at three points on the way) and bursts at OrbShatterAt (a blue blast of
+    // BurstRadius metres, a flash over FlashTime), leaving its shard; then the rest of StageTurnHold
+    // (or pt2's drop) before the view pulls out over the sea.
+    public const float CaughtBeat = 1.2f;
+    public const float OrbBreakTime = 3.6f;
+    public const float OrbShatterAt = 2.6f;
+    private const float CloseUpDistance = 34f;
+    private const float BurstRadius = 2.6f;
+    public const float FlashTime = 0.5f;
+    // Where his hand holds the orb in his sprite (a share of the picture across and down from its top
+    // left), and the orb's width there (a share of the picture's width).
+    private static readonly Vector2 HandAt = new Vector2(175f / 512f, 233f / 512f);
+    private const float HeldOrbWidth = 50f / 512f;
+    // The shard's size (a share of MouseSize) in his hand and raised over his head in the fog.
+    private const float ShardHeld = 0.32f;
+    private const float ShardHigh = 1f;
     // The lost screen: how dark it goes, how fast, and how soon TRY AGAIN can be pressed.
     private const float LostDim = 0.7f;
     private const float LostFadeTime = 0.8f;
@@ -166,7 +190,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float BeaconHeight = 80f;
     private const float BeaconWidth = 12f;
     private static readonly Color BeaconRed = new Color(1f, 0.1f, 0.06f);
-    // The guardians' spirits (the three ghost heads, then Antelope), bottom-left, in this order;
+    // The guardians' spirits (their four ghost heads from DialoguePortraits), bottom-left, in this order;
     // each starts to charge this share of the charge after the one before it.
     public static readonly Speaker[] Spirits = { Speaker.Orca, Speaker.Panther, Speaker.Iguana, Speaker.Antelope };
     private const float SpiritStagger = 0.2f;
@@ -223,8 +247,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public const int DarkGustEvery = 0;
     public const string NotDoneText = "I'M NOT DONE JUST YET!";
     public const string FlareHint = "LIGHTS THE FOG ROUND IT. FIRE IT ANYWHERE";
-    public const string DarkHint = "ONLY WHERE THE LIGHT FALLS. EACH WALL LIGHTS ITS NEIGHBOURS.";
-    public const string HuntText = "FIND AL CACHUD: WATCH FOR HIS ORB'S GLOW";
+    public const string HuntText = "FIND OLLIE: WATCH FOR THE SHARD'S GLOW";
     public const string ObjectiveText = "HE'S RUNNING! CORNER HIM IN THE BEAM OR SHUT HIM IN";
     public const string FoundText = "THERE HE IS!";
     public const string FleeText = "CURSE THAT LIGHT! YOU'LL NEVER TAKE ME!";
@@ -252,17 +275,18 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float BeamRiseTime = 0.8f;
     // How fast the lighthouse's beam swings round to its notch (degrees a second).
     private const float BeamSwing = 60f;
-    // The sea's walls dim to this as the orb goes up; the screen's tint at its strongest; the orb's
-    // size (a share of MouseSize), colour and glow; what stands over the fog draws from OverFog.
+    // The sea's walls dim to this as the shard goes up; the screen's tint at its strongest (a deep
+    // night blue); the shard's blue (its glow, its light, his vanishing flash), the hunt's line in a
+    // paler, icy blue that reads over the fog; what stands over the fog draws from OverFog.
     private const float ExtinguishedAlpha = 0.3f;
     private const float TintAlpha = 0.2f;
-    private static readonly Color DarkTint = new Color(0.32f, 0.08f, 0.5f);
-    private const float OrbSize = 2.2f;
-    private static readonly Color OrbPurple = new Color(0.78f, 0.35f, 1f);
-    private static readonly Color CachudRed = new Color(1f, 0.32f, 0.26f);
+    public static readonly Color DarkTint = new Color(0.04f, 0.12f, 0.4f);
+    public static readonly Color ShardBlue = new Color(0.45f, 0.75f, 1f);
+    public static readonly Color ShardIce = new Color(0.72f, 0.9f, 1f);
+    private static readonly Color OllieRed = new Color(1f, 0.32f, 0.26f);
     private const int OverFog = MouseTrapFog.DrawOrder + 20;
     // Orca's warning as the sea's stage begins, how long it stays up and how fast it comes and goes.
-    public static readonly string WeakenedText = "AL CACHUD WEAKENED US! OUR POWERS ONLY LAST FOR " + SeaWallTurns + " TURNS.";
+    public static readonly string WeakenedText = "OLLIE WEAKENED US! OUR POWERS ONLY LAST FOR " + SeaWallTurns + " TURNS.";
     public const string CountdownHint = "THE NUMBER ON EACH WALL IS THE TURNS IT HAS LEFT";
     public const float WarningTime = 7f;
     private const float WarningFade = 0.4f;
@@ -285,7 +309,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float BoatLengthShare = 0.8f;
     private const float Freeboard = 0.35f;
 
-    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, StageBreak, Rolling, Ending, Home, Lost, Retrying, Credits, DarkBreak }
+    public enum Phase { Idle, Entering, Splitting, Aiming, Striking, MouseMoving, Caught, Escaped, StageBreak, Rolling, Ending, Home, Lost, Retrying, Credits, DarkBreak, OrbBreak }
 
     public enum Stage { Island, Sea, Dark }
 
@@ -335,10 +359,22 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public IReadOnlyList<Hex> Flares => flares;
     // The lighthouse's own turning beams, woken for the fog (none in a scene without them).
     public int LighthouseBeams => sceneBeams.Count;
-    // Al Cachud's orb (shown in the third stage) and its glow on the water.
-    public Transform Orb => orb != null ? orb.transform : null;
-    public Light OrbLight => orbLight;
-    public float OrbRaised => orbAmount;
+    // Ollie's orb in his hand while it breaks (shown only then), whether it has broken, how hard it
+    // trembles (0 to 1) and how many cracks run through it (0 to 3), and the break's flash (1 at the
+    // burst, fading to 0 over FlashTime). His sprite now: holding the orb, plain once it broke.
+    public Transform HeldOrb => heldOrb != null ? heldOrb.transform : null;
+    public bool OrbBroken => orbBroken;
+    public float OrbTremble => orbBroken ? 0f : Mathf.Pow(Mathf.Clamp01((BreakProgress - 0.1f) / 0.9f), 2f);
+    public int OrbCracks => orbBroken ? 0 : BreakProgress >= 0.85f ? 3 : BreakProgress >= 0.65f ? 2 : BreakProgress >= 0.4f ? 1 : 0;
+    public float Flash => flashTime < 0f ? 0f : Mathf.Clamp01(1f - flashTime / FlashTime);
+    public Sprite VillainArt => figureArt != null ? figureArt.sprite : null;
+    // How many times the orb's cutscene has begun this game (once at most: only when shut in on the island).
+    public int OrbBreaks { get; private set; }
+    // The orb's shard, left once it broke: by his hand, then raised over his head in the fog, its glow
+    // and its light; and how far it has gone up (0 to 1).
+    public Transform Shard => shard != null ? shard.transform : null;
+    public Light ShardLight => shardLight;
+    public float ShardRaised => orbAmount;
     // His line as the sea's trap fails to hold him, while it shows.
     public string Speech => CurrentPhase == Phase.DarkBreak && phaseTime < SayTime ? NotDoneText : null;
     // The ground of the stage being played.
@@ -443,13 +479,31 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private readonly List<Hex> beacons = new List<Hex>();
     private int litVersion;
     private int gameSeed;
-    private GameObject orb;
-    private Light orbLight;
-    private SpriteRenderer orbHalo;
-    private Material orbMaterial, orbHaloMaterial;
-    private Texture2D orbTexture, orbHaloTexture;
-    private Sprite orbSprite, orbHaloSprite;
+    // The orb's shard (its own pixel art in a soft halo, blue sparks round it, a light) and how far it
+    // has risen over his head in the fog.
+    private GameObject shard;
+    private Light shardLight;
+    private SpriteRenderer shardHalo;
+    private Material shardMaterial, shardHaloMaterial;
+    private Texture2D shardTexture, shardHaloTexture;
+    private Sprite shardSprite, shardHaloSprite;
     private float orbAmount;
+    // His sprite, and the orb in his hand for its breaking: OrbMagic's frames laid over the orb drawn
+    // in his sprite (at handLocal in the sprite's own space, handSize across), the cracks over that
+    // (three textures, each with more of them), blue sparks round it. Whether it has broken, the
+    // break's flash clock (-1: none) and the bursts it threw (gone with the game).
+    private SpriteRenderer figureArt;
+    private Vector3 handLocal = new Vector3(-0.3f, 0.1f, -0.55f);
+    private float handSize = 0.25f;
+    private GameObject heldOrb;
+    private SpriteRenderer heldOrbArt, heldOrbCracks;
+    private ParticleSystem heldOrbGlow, shardGlow;
+    private Material heldOrbMaterial, crackMaterial;
+    private Texture2D[] crackTextures = new Texture2D[0];
+    private Sprite[] crackSprites = new Sprite[0];
+    private bool orbBroken;
+    private float flashTime = -1f;
+    private readonly List<GameObject> bursts = new List<GameObject>();
     // The beam in the fog: the hexes it lights, how far on it is, the bearing it is drawn at now and
     // a hex it has swung onto to catch him; the lighthouse's own beams (their pivots, their own turn
     // and the bearing they point along then), woken once; whether he was seen as his hop began and
@@ -620,6 +674,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             return;
         }
         Keyboard keyboard = Keyboard.current;
+        if (active == this && Cinematic)
+        {
+            // The orb's cutscene can't be skipped: every key and click is ignored until it is over.
+            Tick(Time.deltaTime);
+            return;
+        }
         if (active == this)
         {
             bool strike = keyboard != null && (keyboard.spaceKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame);
@@ -711,6 +771,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         CaughtOnIsland = false;
         islandPutAway = false;
         orbAmount = 0f;
+        orbBroken = false;
+        flashTime = -1f;
+        OrbBreaks = 0;
         RefillPowers();
         if (Music == null && Application.isPlaying) Music = MouseTrapMusic.Create(gameObject.scene);
         return true;
@@ -819,12 +882,19 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 }
                 break;
             case Phase.Caught:
-                if (StageOneEnding) { if (!HoldingStageOne(0f)) BeginStageBreak(true); }
+                // Shut in on the island: TRAPPED! for a beat, then his orb breaks.
+                if (StageOneEnding) { if (phaseTime >= CaughtBeat) BeginOrbBreak(); }
                 else if (StageTwoEnding) { if (phaseTime >= TrappedHold) BeginDarkBreak(); }
                 else if (phaseTime >= ResultHoldTime) BeginEnding();
                 break;
+            case Phase.OrbBreak:
+                // The orb bursts on its moment; once the cutscene is over, the rest of the hold (or
+                // the wait for pt2's drop) and then the view pulls out over the sea.
+                if (!orbBroken && phaseTime >= OrbShatterAt) BreakOrb();
+                if (phaseTime >= OrbBreakTime && !HoldingStageOne(CaughtBeat + phaseTime, OrbBreakTime)) BeginStageBreak(true);
+                break;
             case Phase.Escaped:
-                if (StageOneEnding) { if (!HoldingStageOne(HopDuration)) BeginStageBreak(false); }
+                if (StageOneEnding) { if (!HoldingStageOne(phaseTime, HopDuration)) BeginStageBreak(false); }
                 else if (phaseTime >= HopDuration + ResultHoldTime) BeginLost();
                 break;
             case Phase.StageBreak:
@@ -868,6 +938,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         darkMarks?.Tick(deltaTime);
         fog?.Tick(deltaTime);
         if (foundTime >= 0f) foundTime += deltaTime;
+        if (flashTime >= 0f)
+        {
+            flashTime += deltaTime;
+            if (flashTime >= FlashTime) flashTime = -1f;
+        }
         UpdateMarks();
         PoseMouse();
         if (warningTime >= 0f)
@@ -879,7 +954,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         UpdateLights(deltaTime);
         bool watching = CurrentPhase == Phase.Aiming || CurrentPhase == Phase.Striking || CurrentPhase == Phase.MouseMoving ||
             CurrentPhase == Phase.Rolling || CurrentPhase == Phase.Caught || CurrentPhase == Phase.Escaped ||
-            CurrentPhase == Phase.Splitting || CurrentPhase == Phase.StageBreak || CurrentPhase == Phase.DarkBreak;
+            CurrentPhase == Phase.Splitting || CurrentPhase == Phase.StageBreak || CurrentPhase == Phase.DarkBreak ||
+            CurrentPhase == Phase.OrbBreak;
         if (Sightline != null)
         {
             if (watching && mouse != null && VillainShown()) Sightline.Update(mouse.transform.position, MouseSize, deltaTime);
@@ -951,7 +1027,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // never fights WASD) and a click strikes it. True when that click should strike.
     public bool HandlePointer(Vector2 screen, bool moved, bool clicked, float scroll)
     {
-        if (active != this) return false;
+        if (active != this || Cinematic) return false;
         if (scroll != 0f) ZoomBy(Mathf.Sign(scroll) * ZoomStep);
         if (clicked)
         {
@@ -1065,8 +1141,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         bool turn = power == -1 ? FreeWalls <= 1 : power == IguanaSpirit || (power == PantherSpirit && sea) || (power == OrcaSpirit && !sea);
         if (!turn) return;
         MouseTrapBoard.Outcome next = Board.NextTurn();
+        // Got away, after his leap; shut in, after the orb's cutscene.
         if (!sea && SeaBoard != null && next != MouseTrapBoard.Outcome.Playing)
-            Music.ToSea(StrikeDelay + (next == MouseTrapBoard.Outcome.Escaped ? EscapeHopTime : 0f) + StageTurnHold);
+            Music.ToSea(StrikeDelay + (next == MouseTrapBoard.Outcome.Escaped ? EscapeHopTime : OrbBreakTime) + StageTurnHold);
         // Shut in on the sea he isn't done yet: the music plays on into the fog.
         else if (next == MouseTrapBoard.Outcome.Trapped && !StageTwoEnding) Music.ToEnding(0f);
     }
@@ -1077,14 +1154,25 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // Stage two is ending and stage three follows (a sea to grow; otherwise the sea's trap wins).
     private bool StageTwoEnding => CurrentStage == Stage.Sea && SeaBoard != null && Sea != null;
 
-    // Stage one's result holds StageTurnHold (after his leap, when he got away); with the music on its
-    // way to pt2's drop, until the drop is heard instead.
-    private bool HoldingStageOne(float after)
+    // Stage one's result holds StageTurnHold after what comes first (his leap when he got away, the
+    // orb's cutscene when he was shut in), elapsed counting from the result; with the music on its
+    // way to pt2's drop, until the drop is heard instead (at most MaxDropWait after that).
+    private bool HoldingStageOne(float elapsed, float after)
     {
         float toDrop = Music != null ? Music.SecondsToDrop : float.NaN;
-        if (float.IsNaN(toDrop)) return phaseTime < after + StageTurnHold;
-        return toDrop > 0f && phaseTime < after + MaxDropWait;
+        if (float.IsNaN(toDrop)) return elapsed < after + StageTurnHold;
+        return toDrop > 0f && elapsed < after + MaxDropWait;
     }
+
+    // The orb's cutscene is playing (no input).
+    private bool Cinematic => CurrentPhase == Phase.OrbBreak;
+
+    // How far the orb in his hand is along to its breaking (0 to 1): over the cutscene up to
+    // OrbShatterAt, or (when he got away from the island with it whole) up to OrbStart as the fog's
+    // break begins.
+    private float BreakProgress =>
+        CurrentPhase == Phase.OrbBreak ? Mathf.Clamp01(phaseTime / OrbShatterAt) :
+        CurrentPhase == Phase.DarkBreak && !orbBroken ? Mathf.Clamp01(phaseTime / OrbStart) : 0f;
 
     // Whether the power (-1: the light) can go at the hex now: the light and the bolt (or reef) on
     // an open hex that isn't his; the potion anywhere on the board but a wall; the orca's patrol on
@@ -1279,12 +1367,12 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             default:
                 message = CaughtText;
-                if (StageOneEnding) Music?.ToSea(StageTurnHold);
+                // (A fallback: pt2 was cued as the strike landed. Shut in on the island, the orb's
+                // cutscene comes before the hold.)
+                if (StageOneEnding) Music?.ToSea(StageTurnHold + OrbBreakTime);
                 else if (!StageTwoEnding) Music?.ToEnding(0f);
                 Enter(Phase.Caught);
-                float toDrop = Music != null ? Music.SecondsToDrop : float.NaN;
-                resultHold = StageTwoEnding ? TrappedHold : !StageOneEnding ? ResultHoldTime :
-                    float.IsNaN(toDrop) ? StageTurnHold : Mathf.Clamp(toDrop, 0.5f, MaxDropWait);
+                resultHold = StageTwoEnding ? TrappedHold : StageOneEnding ? CaughtBeat : ResultHoldTime;
                 break;
         }
     }
@@ -1414,6 +1502,32 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return true;
     }
 
+    // Shut in on the island, after TRAPPED!: the orb's cutscene. The view closes in on him (AimCamera)
+    // while the orb in his hand trembles and cracks (PoseHeldOrb) until it bursts (BreakOrb); input is
+    // ignored until it is over. It plays once a game: only this way out of stage one leads here.
+    private void BeginOrbBreak()
+    {
+        OrbBreaks++;
+        zoomTarget = 0f;
+        message = null;
+        Enter(Phase.OrbBreak);
+    }
+
+    // The orb bursts in his hand: a blue blast and flash, his sprite turns to the plain one (his hand
+    // empty) and the shard is left glowing by it. Once only.
+    private void BreakOrb()
+    {
+        if (orbBroken) return;
+        orbBroken = true;
+        Vector3 at = HandPoint();
+        if (heldOrb != null) heldOrb.SetActive(false);
+        ParticleSystem blast = OrbMagic.Burst(gameObject.scene, at, BurstRadius);
+        if (blast != null) bursts.Add(blast.gameObject);
+        flashTime = 0f;
+        SetVillainArt(PlainSprite());
+        PoseMouse();
+    }
+
     // Stage one is over, either way: he takes to the sea. Shut in, he dives off his hex for the
     // boat; got away, he is already out on the water, EscapeLead hexes further out. The spirits are
     // renewed, the island's seams and walls fade, the view pulls out over the sea (EaglePose frames
@@ -1497,7 +1611,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     }
 
     // Stage two is over, shut in: he isn't done yet. The sea's board grows DarkRings rings deeper
-    // (DarkSea); the sea's walls stand on in it (they block him but give no light), the orb takes him
+    // (DarkSea); the sea's walls stand on in it (they block him but give no light), his orb (if it is
+    // still whole, it bursts now as on the island) left its shard, which takes him
     // out of his cage to a hex hidden in the fog (MouseTrapDark.Hide), and the lighthouse's beam
     // swings onto his empty cage. He runs true and holds his course (the way he blinked to start
     // with). The spirits are renewed; TickDarkBreak plays the rest. Without a bigger sea the sea's
@@ -1581,13 +1696,15 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // The lantern on the ground, where the beam turns about.
     private Vector2 Lantern => new Vector2(LanternPosition.x, LanternPosition.z);
 
-    // Into the fog: his line while the bigger board's new rings ripple out past the old rim, the orb
-    // rising (the sea's walls dimming and the tint coming on with it), his vanishing from the cage (a
-    // purple flash), the fog rolling out over the board from the cage, then the lighthouse's beam
-    // coming on and swinging onto the empty cage, and his orb's first glimmer. Then the player's move,
-    // under Orca's line.
+    // Into the fog: his line while the bigger board's new rings ripple out past the old rim; his orb,
+    // if he got away from the island with it whole, trembling, cracking and bursting in his hand (by
+    // OrbStart); the shard rising (the sea's walls dimming and the blue tint coming on with it), his
+    // vanishing from the cage (a blue flash), the broken orb's mana rolling out as fog over the board
+    // from the cage, then the lighthouse's beam coming on and swinging onto the empty cage, and the
+    // shard's first glimmer. Then the player's move.
     private void TickDarkBreak()
     {
+        if (!orbBroken && phaseTime >= OrbStart) BreakOrb();
         if (Sea != null) Sea.Reveal = 0f;
         if (DarkSea != null)
         {
@@ -1600,7 +1717,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (!blinked && phaseTime >= BlinkStart + BlinkTime * 0.5f)
         {
             blinked = true;
-            lightning?.Strike(DarkSea.Top(cage), DarkSea.Grid.Radius, OrbPurple);
+            lightning?.Strike(DarkSea.Top(cage), DarkSea.Grid.Radius, ShardBlue);
         }
         if (phaseTime >= FogStart && phaseTime < BeamStart) fog?.Roll(cage, null, (phaseTime - FogStart) / FogRollTime);
         if (phaseTime >= BeamStart)
@@ -1641,7 +1758,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         fog?.SetLit(litHexes, snap);
     }
 
-    // Found: THERE HE IS! His orb blazes (he is seen from now on and lights the hexes round him), the
+    // Found: THERE HE IS! His shard blazes (he is seen from now on and lights the hexes round him), the
     // glimmers go, he fears the beam, and from his next turn he makes a beeline for the rim.
     private void Spot()
     {
@@ -1654,7 +1771,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         RefreshLight();
     }
 
-    // His orb glimmers through the fog near him (the last GlimmersShown stay up, the newest brightest).
+    // His shard glimmers through the fog near him (the last GlimmersShown stay up, the newest brightest).
     private void AddGlimmer()
     {
         if (DarkBoard == null || darkDice == null) return;
@@ -1673,7 +1790,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         return IsLit(Board.Mouse);
     }
 
-    // The dark's ground, walls, marks, fog and orb, made as it first begins (the bigger sea takes a
+    // The dark's ground, walls, marks and fog, made as it first begins (the bigger sea takes a
     // moment to lay out, so not before it is needed). False without a sea to grow.
     private bool EnsureDark()
     {
@@ -1689,7 +1806,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         darkWalls = new MouseTrapWalls(gameObject.scene, DarkSea, null, seam);
         darkMarks = new MouseTrapMarks(gameObject.scene, DarkSea, view, seam);
         fog = new MouseTrapFog(gameObject.scene, DarkSea, DarkSea.Cells, seam);
-        MakeOrb();
         return true;
     }
 
@@ -1735,13 +1851,16 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             if (pivot != null) pivot.rotation = Quaternion.AngleAxis(bearing - beamBearing, Vector3.up) * rest;
     }
 
-    // What must still read over the dark's fog: the aim's shaft, his beacon and figure, the lightning.
+    // What must still read over the dark's fog: the aim's shaft, his beacon and figure (with the orb
+    // in his hand and its cracks), the lightning.
     private void DrawOverFog()
     {
         if (beamMaterial != null) beamMaterial.renderQueue = OverFog;
         if (beaconMaterial != null) beaconMaterial.renderQueue = OverFog;
         if (outlineMaterial != null) outlineMaterial.renderQueue = OverFog + 1;
         if (mouseMaterial != null) mouseMaterial.renderQueue = OverFog + 2;
+        if (heldOrbMaterial != null) heldOrbMaterial.renderQueue = OverFog + 3;
+        if (crackMaterial != null) crackMaterial.renderQueue = OverFog + 4;
         lightning?.DrawOver(OverFog);
     }
 
@@ -1998,6 +2117,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         villainRenderers = mouse.GetComponentsInChildren<Renderer>(true);
         SceneManager.MoveGameObjectToScene(mouse, gameObject.scene);
         mouseTurn = Quaternion.identity;
+        // The orb in his hand (for its breaking) and the shard it leaves, both hidden till then.
+        MakeHeldOrb();
+        MakeShard();
 
         lights = new GameObject("Mouse trap lights");
         SceneManager.MoveGameObjectToScene(lights, gameObject.scene);
@@ -2177,11 +2299,26 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         DarkBoard = null;
         beacons.Clear();
         litHexes = new HashSet<Hex>();
-        if (orb != null) DestroyNow(orb);
-        orb = null;
-        orbLight = null;
-        orbHalo = null;
-        foreach (Object o in new Object[] { orbMaterial, orbHaloMaterial, orbSprite, orbHaloSprite, orbTexture, orbHaloTexture }) if (o != null) DestroyNow(o);
+        if (shard != null) DestroyNow(shard);
+        shard = null;
+        shardLight = null;
+        shardHalo = null;
+        foreach (Object o in new Object[] { shardMaterial, shardHaloMaterial, shardSprite, shardHaloSprite, shardTexture, shardHaloTexture }) if (o != null) DestroyNow(o);
+        // The orb in his hand goes with him (below); its materials and cracks here, and any burst
+        // still flying.
+        foreach (Object o in new Object[] { heldOrbMaterial, crackMaterial }) if (o != null) DestroyNow(o);
+        foreach (Sprite s in crackSprites) if (s != null) DestroyNow(s);
+        foreach (Texture2D t in crackTextures) if (t != null) DestroyNow(t);
+        crackSprites = new Sprite[0];
+        crackTextures = new Texture2D[0];
+        foreach (GameObject b in bursts) if (b != null) DestroyNow(b);
+        bursts.Clear();
+        heldOrb = null;
+        heldOrbArt = heldOrbCracks = null;
+        heldOrbGlow = shardGlow = null;
+        figureArt = null;
+        orbBroken = false;
+        flashTime = -1f;
         // The lighthouse's beams back as they were turned (their clocks and their being on are put
         // back with the rest below).
         foreach (var (pivot, rest, _) in sceneBeams) if (pivot != null) pivot.rotation = rest;
@@ -2197,8 +2334,6 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         orbAmount = 0f;
         if (boat != null) DestroyNow(boat);
         boat = null;
-        if (dieFaces != null)
-            foreach (Texture2D face in dieFaces) if (face != null) DestroyNow(face);
         dieFaces = null;
         warningTime = -1f;
         if (halo != null) DestroyNow(halo);
@@ -2265,12 +2400,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     // ---- Each frame --------------------------------------------------------------------------
 
-    // The stranger (in Al Cachud's sprite), VillainHeight times MouseSize tall, standing on its hex
+    // Ollie (in his sprite holding the orb), VillainHeight times MouseSize tall, standing on its hex
     // and always turned to the camera, leant back about his feet by VillainLean (a plain cube without
     // his art).
     private GameObject CreateVillain(out Material material)
     {
         Sprite art = VillainSprite();
+        figureArt = null;
         if (art == null)
         {
             GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -2281,25 +2417,23 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             material.name = "Villain";
             cube.GetComponent<MeshRenderer>().sharedMaterial = material;
             cube.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            // The orb at the cube's front corner, in its own (MouseSize) space.
+            handLocal = new Vector3(-0.3f, 0.1f, -0.55f);
+            handSize = 0.25f;
             return cube;
         }
-        var root = new GameObject("Villain (the stranger)");
+        var root = new GameObject("Villain (Ollie)");
         // Leant back about his feet (the root sits MouseSize / 2 above the hex).
         var lean = new GameObject("Lean back");
         lean.transform.SetParent(root.transform, false);
         lean.transform.localPosition = Vector3.down * (MouseSize * 0.5f);
         lean.transform.localRotation = Quaternion.Euler(VillainLean, 0f, 0f);
-        var figure = new GameObject("Stranger");
+        var figure = new GameObject("Ollie");
         figure.transform.SetParent(lean.transform, false);
-        SpriteRenderer drawn = figure.AddComponent<SpriteRenderer>();
-        drawn.sprite = art;
+        figureArt = figure.AddComponent<SpriteRenderer>();
         material = new Material(Shader.Find("Sprites/Default")) { name = "Villain" };
-        drawn.sharedMaterial = material;
-        drawn.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-        // Feet on the hex.
-        float scale = MouseSize * VillainHeight / Mathf.Max(0.01f, art.bounds.size.y);
-        figure.transform.localScale = Vector3.one * scale;
-        figure.transform.localPosition = Vector3.up * (-art.bounds.min.y * scale);
+        figureArt.sharedMaterial = material;
+        figureArt.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         Shader flat = Resources.Load<Shader>("MouseTrap/VillainFigure");
         if (flat != null)
         {
@@ -2310,27 +2444,73 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             outlineMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
             var rim = new GameObject("Outline");
             rim.transform.SetParent(figure.transform, false);
-            // Grown about the middle of his sprite, and a hair behind him.
-            Vector3 middle = art.bounds.center;
             rim.transform.localScale = Vector3.one * OutlineScale;
-            rim.transform.localPosition = middle * (1f - OutlineScale) + Vector3.forward * 0.05f;
             Outline = rim.AddComponent<SpriteRenderer>();
-            Outline.sprite = art;
             Outline.sharedMaterial = outlineMaterial;
             Outline.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             Outline.receiveShadows = false;
-            Outline.sortingOrder = drawn.sortingOrder - 1;
+            Outline.sortingOrder = figureArt.sortingOrder - 1;
         }
+        SetVillainArt(art);
         return root;
     }
 
-    private static Sprite VillainSprite()
+    // Puts a sprite on him and on every copy of him (his red outline), sized and placed for it (feet
+    // on the hex, VillainHeight times MouseSize tall), and finds his hand in it for the orb.
+    private void SetVillainArt(Sprite art)
     {
-        // Not the sprite at the house by the fountain: that is Antelope's spirit now.
+        if (art == null || figureArt == null) return;
+        figureArt.sprite = art;
+        Transform figure = figureArt.transform;
+        float scale = MouseSize * VillainHeight / Mathf.Max(0.01f, art.bounds.size.y);
+        figure.localScale = Vector3.one * scale;
+        figure.localPosition = Vector3.up * (-art.bounds.min.y * scale);
+        if (Outline != null)
+        {
+            Outline.sprite = art;
+            // Grown about the middle of his sprite, and a hair behind him.
+            Outline.transform.localPosition = art.bounds.center * (1f - OutlineScale) + Vector3.forward * 0.05f;
+        }
+        handLocal = HandIn(art, out handSize);
+        if (heldOrb != null)
+        {
+            heldOrb.transform.localPosition = handLocal;
+            heldOrb.transform.localScale = Vector3.one * handSize;
+        }
+    }
+
+    // Where his hand (and the orb in it) is in a sprite of him, in the sprite's own space, a hair in
+    // front of him; size: the orb's width there.
+    private static Vector3 HandIn(Sprite art, out float size)
+    {
+        Texture2D texture = art.texture;
+        float ppu = Mathf.Max(0.01f, art.pixelsPerUnit);
+        Rect rect = art.rect;
+        float width = texture != null ? texture.width : rect.width, height = texture != null ? texture.height : rect.height;
+        var pixel = new Vector2(HandAt.x * width - rect.x, (1f - HandAt.y) * height - rect.y);
+        size = HeldOrbWidth * width / ppu;
+        return new Vector3((pixel.x - art.pivot.x) / ppu, (pixel.y - art.pivot.y) / ppu, -0.05f);
+    }
+
+    // His hand in the world, where the orb is held (and where its shard is left).
+    private Vector3 HandPoint()
+    {
+        if (figureArt != null) return figureArt.transform.TransformPoint(handLocal);
+        return mouse != null ? mouse.transform.TransformPoint(handLocal) : Vector3.zero;
+    }
+
+    // His sprite holding the orb (until it breaks), or the plain one if there is none.
+    private static Sprite VillainSprite() => OllieSprite(Speaker.OllieWithOrb, Speaker.Ollie);
+
+    // His plain sprite, his hand empty (once the orb has broken), or the orb-holding one if there is none.
+    private static Sprite PlainSprite() => OllieSprite(Speaker.Ollie, Speaker.OllieWithOrb);
+
+    private static Sprite OllieSprite(Speaker first, Speaker otherwise)
+    {
         DialoguePortraitSet set = Resources.Load<DialoguePortraitSet>(DialoguePortraits.SetResource);
-        // The stranger's own portrait first (he wears Al Cachud's look).
-        DialoguePortraitSet.Entry entry = set != null ? set.Find(Speaker.Villain) : null;
-        if ((entry == null || entry.sprite == null) && set != null) entry = set.Find(Speaker.AlCachud);
+        if (set == null) return null;
+        DialoguePortraitSet.Entry entry = set.Find(first);
+        if (entry == null || entry.sprite == null) entry = set.Find(otherwise);
         return entry != null ? entry.sprite : null;
     }
 
@@ -2388,17 +2568,18 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             }
         }
         // A sprite can't roll: it faces the camera and leans into its hops instead.
-        if (mouse.GetComponentInChildren<SpriteRenderer>() != null && view != null)
+        if (figureArt != null && view != null)
             rotation = Quaternion.Euler(0f, view.transform.eulerAngles.y, lean);
         mouse.transform.SetPositionAndRotation(position, rotation);
         mouse.transform.localScale = mouseScale * BlinkScale;
-        // In the fog he (with his beacon, boat and orb) shows only where light falls.
+        // In the fog he (with his beacon, boat and shard) shows only where light falls.
         bool shown = VillainShown();
         foreach (Renderer drawn in villainRenderers) if (drawn != null && drawn.enabled != shown) drawn.enabled = shown;
         if (beacon != null && beacon.activeSelf != shown) beacon.SetActive(shown);
         PoseBeacon(position - Vector3.up * (MouseSize * 0.5f));
         PoseBoat(position - Vector3.up * (MouseSize * 0.5f));
-        PoseOrb(position - Vector3.up * (MouseSize * 0.5f));
+        PoseHeldOrb();
+        PoseShard();
         if (outlineMaterial != null)
         {
             // Red, pulsing a little.
@@ -2435,97 +2616,248 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         }
     }
 
-    // Al Cachud's orb over his head in the dark, rising as it goes up (OrbRaised), facing the view,
-    // its glow and light pulsing.
-    private void PoseOrb(Vector3 feet)
+    // The orb in his hand while it breaks (the cutscene, or the start of the fog's break when he got
+    // away from the island with it whole): over the orb drawn in his sprite, its frames turning faster
+    // and faster, trembling harder and harder about his hand, its cracks spreading. Hidden otherwise.
+    private void PoseHeldOrb()
     {
-        if (orb == null) return;
-        bool showing = CurrentStage == Stage.Dark && orbAmount > 0f && mouse != null && VillainShown();
-        if (orb.activeSelf != showing) orb.SetActive(showing);
+        if (heldOrb == null) return;
+        bool showing = !orbBroken && (CurrentPhase == Phase.OrbBreak || CurrentPhase == Phase.DarkBreak) && mouse != null && VillainShown();
+        if (heldOrb.activeSelf != showing)
+        {
+            heldOrb.SetActive(showing);
+            // Its sparks start up again each time it shows.
+            if (showing && heldOrbGlow != null) heldOrbGlow.Play();
+        }
+        if (!showing) return;
+        float tremble = OrbTremble;
+        float clock = phaseTime;
+        Vector3 shake = new Vector3(Mathf.Sin(clock * 73f), Mathf.Sin(clock * 59f + 1.7f), 0f) * (tremble * handSize * 0.2f);
+        heldOrb.transform.localPosition = handLocal + shake;
+        heldOrb.transform.localScale = Vector3.one * (handSize * (1f + 0.08f * tremble * Mathf.Sin(clock * 41f)));
+        if (heldOrbArt != null) heldOrbArt.sprite = OrbMagic.FrameAt(clock * (1f + 2f * tremble));
+        int cracks = OrbCracks;
+        if (heldOrbCracks != null) heldOrbCracks.sprite = cracks > 0 && cracks <= crackSprites.Length ? crackSprites[cracks - 1] : null;
+    }
+
+    // The shard, once the orb has broken: floating just over his empty hand (on the island in the
+    // cutscene, on the sea, in the fog until it rises), and in the fog rising over his head as it
+    // goes up (ShardRaised), bigger and brighter; facing the view, its glow and light pulsing blue,
+    // flaring with the break's flash. Shown with him.
+    private void PoseShard()
+    {
+        if (shard == null) return;
+        bool showing = orbBroken && mouse != null && VillainShown() && (CurrentStage != Stage.Island || CurrentPhase == Phase.OrbBreak);
+        if (shard.activeSelf != showing)
+        {
+            shard.SetActive(showing);
+            if (showing && shardGlow != null) shardGlow.Play();
+        }
         if (!showing) return;
         float clock = Time.realtimeSinceStartup;
-        // Up through his leant-back figure: from his hands to over his head.
+        float rise = CurrentStage == Stage.Dark ? orbAmount : 0f;
+        float flash = Flash;
+        Vector3 feet = mouse.transform.position - Vector3.up * (MouseSize * 0.5f);
+        // Up through his leant-back figure: from his hand to over his head.
         Vector3 up = mouse.transform.rotation * Quaternion.Euler(VillainLean, 0f, 0f) * Vector3.up;
-        float height = MouseSize * VillainHeight * Mathf.Lerp(0.55f, 1.15f, orbAmount) + Mathf.Sin(clock * 2.4f) * 0.4f;
-        orb.transform.SetPositionAndRotation(feet + up * height, view != null ? view.transform.rotation : Quaternion.identity);
-        orb.transform.localScale = Vector3.one * (MouseSize * OrbSize * Mathf.Lerp(0.4f, 1f, orbAmount) * BlinkScale);
+        Vector3 atHand = HandPoint() + Vector3.up * (MouseSize * 0.12f + Mathf.Sin(clock * 2.4f) * 0.15f);
+        Vector3 overHead = feet + up * (MouseSize * VillainHeight * 1.15f + Mathf.Sin(clock * 2.4f) * 0.4f);
+        shard.transform.SetPositionAndRotation(Vector3.Lerp(atHand, overHead, rise), view != null ? view.transform.rotation : Quaternion.identity);
+        shard.transform.localScale = Vector3.one * (MouseSize * Mathf.Lerp(ShardHeld, ShardHigh, rise) * BlinkScale * (1f + 0.6f * flash));
         float pulse = 0.8f + 0.2f * Mathf.Sin(clock * 4.2f);
-        if (orbHalo != null) orbHalo.color = new Color(OrbPurple.r, OrbPurple.g, OrbPurple.b, 0.75f * orbAmount * pulse);
-        if (orbLight != null) orbLight.intensity = 9f * orbAmount * pulse;
+        if (shardHalo != null) shardHalo.color = new Color(ShardBlue.r, ShardBlue.g, ShardBlue.b, Mathf.Clamp01(Mathf.Lerp(0.45f, 0.75f, rise) * pulse + 0.25f * flash));
+        if (shardLight != null)
+        {
+            shardLight.range = Mathf.Lerp(36f, 70f, rise);
+            shardLight.intensity = Mathf.Lerp(2.5f, 9f, rise) * pulse + 16f * flash;
+        }
     }
 
-    // The orb: a glowing purple ball (its own pixel art) in a soft halo, with a light that tints the
-    // water round him; drawn over the fog, hidden until the dark.
-    private void MakeOrb()
+    // The orb in his hand, for its breaking: OrbMagic's frames over the orb in his sprite (a hair in
+    // front of him, drawn just after him), its cracks over that, and blue sparks drifting up round it.
+    // A child of his figure, so it leans and turns with him. Hidden until it trembles.
+    private void MakeHeldOrb()
     {
-        orb = new GameObject("Al Cachud's orb");
-        SceneManager.MoveGameObjectToScene(orb, gameObject.scene);
+        if (mouse == null) return;
+        Transform holder = figureArt != null ? figureArt.transform : mouse.transform;
+        heldOrb = new GameObject("Ollie's orb");
+        heldOrb.transform.SetParent(holder, false);
+        heldOrb.transform.localPosition = handLocal;
+        heldOrb.transform.localScale = Vector3.one * handSize;
+        int order = figureArt != null ? figureArt.sortingOrder : 0;
+        int queue = Mathf.Max((int)UnityEngine.Rendering.RenderQueue.Transparent, mouseMaterial != null ? mouseMaterial.renderQueue : 0);
+        var ball = new GameObject("Orb");
+        ball.transform.SetParent(heldOrb.transform, false);
+        heldOrbArt = ball.AddComponent<SpriteRenderer>();
+        heldOrbArt.sprite = OrbMagic.Frame(0);
+        heldOrbArt.sortingOrder = order + 1;
+        heldOrbArt.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var lines = new GameObject("Cracks");
+        lines.transform.SetParent(heldOrb.transform, false);
+        lines.transform.localPosition = Vector3.back * 0.01f;
+        heldOrbCracks = lines.AddComponent<SpriteRenderer>();
+        heldOrbCracks.sortingOrder = order + 2;
+        heldOrbCracks.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         Shader sprites = Shader.Find("Sprites/Default");
-        orbTexture = OrbArt();
-        orbHaloTexture = GlowArt();
-        orbSprite = Sprite.Create(orbTexture, new Rect(0f, 0f, orbTexture.width, orbTexture.height), new Vector2(0.5f, 0.5f), orbTexture.width);
-        orbHaloSprite = Sprite.Create(orbHaloTexture, new Rect(0f, 0f, orbHaloTexture.width, orbHaloTexture.height), new Vector2(0.5f, 0.5f), orbHaloTexture.width);
-        var halo = new GameObject("Glow");
-        halo.transform.SetParent(orb.transform, false);
-        halo.transform.localScale = Vector3.one * 4f;
-        orbHalo = halo.AddComponent<SpriteRenderer>();
-        orbHalo.sprite = orbHaloSprite;
-        orbHalo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        var ball = new GameObject("Ball");
-        ball.transform.SetParent(orb.transform, false);
-        SpriteRenderer drawn = ball.AddComponent<SpriteRenderer>();
-        drawn.sprite = orbSprite;
-        drawn.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        drawn.sortingOrder = orbHalo.sortingOrder + 1;
         if (sprites != null)
         {
-            orbHaloMaterial = new Material(sprites) { name = "Orb glow", renderQueue = OverFog + 5 };
-            orbMaterial = new Material(sprites) { name = "Orb", renderQueue = OverFog + 10 };
-            orbHalo.sharedMaterial = orbHaloMaterial;
-            drawn.sharedMaterial = orbMaterial;
+            heldOrbMaterial = new Material(sprites) { name = "Ollie's orb", renderQueue = queue + 1 };
+            crackMaterial = new Material(sprites) { name = "Orb cracks", renderQueue = queue + 2 };
+            heldOrbArt.sharedMaterial = heldOrbMaterial;
+            heldOrbCracks.sharedMaterial = crackMaterial;
         }
-        var glow = new GameObject("Orb light");
-        glow.transform.SetParent(orb.transform, false);
-        orbLight = glow.AddComponent<Light>();
-        orbLight.type = LightType.Point;
-        orbLight.color = OrbPurple;
-        orbLight.range = 70f;
-        orbLight.shadows = LightShadows.None;
-        orbLight.intensity = 0f;
-        orb.SetActive(false);
+        crackTextures = new Texture2D[3];
+        crackSprites = new Sprite[3];
+        for (int k = 0; k < 3; k++)
+        {
+            crackTextures[k] = CrackArt(k + 1);
+            crackSprites[k] = Sprite.Create(crackTextures[k], new Rect(0f, 0f, crackTextures[k].width, crackTextures[k].height), new Vector2(0.5f, 0.5f), crackTextures[k].width);
+            crackSprites[k].name = crackTextures[k].name;
+        }
+        heldOrbGlow = OrbMagic.Glow(heldOrb.transform, MouseSize * 0.16f);
+        heldOrb.SetActive(false);
     }
 
-    // The orb in pixel art: a ball lit from the top left in four bands of purple, a dark rim and a
-    // white glint.
-    private static Texture2D OrbArt()
+    // The shard: a sliver of the orb in blue pixel art in a soft blue halo, blue sparks drifting up
+    // round it, and a blue light; drawn over the fog, hidden until the orb breaks.
+    private void MakeShard()
     {
-        const int Size = 24;
-        var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+        shard = new GameObject("Ollie's orb shard");
+        SceneManager.MoveGameObjectToScene(shard, gameObject.scene);
+        Shader sprites = Shader.Find("Sprites/Default");
+        shardTexture = ShardArt();
+        shardHaloTexture = GlowArt();
+        // One metre tall, the halo one metre across (both grown with the shard).
+        shardSprite = Sprite.Create(shardTexture, new Rect(0f, 0f, shardTexture.width, shardTexture.height), new Vector2(0.5f, 0.5f), shardTexture.height);
+        shardHaloSprite = Sprite.Create(shardHaloTexture, new Rect(0f, 0f, shardHaloTexture.width, shardHaloTexture.height), new Vector2(0.5f, 0.5f), shardHaloTexture.width);
+        var halo = new GameObject("Glow");
+        halo.transform.SetParent(shard.transform, false);
+        halo.transform.localScale = Vector3.one * 3.5f;
+        shardHalo = halo.AddComponent<SpriteRenderer>();
+        shardHalo.sprite = shardHaloSprite;
+        shardHalo.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var piece = new GameObject("Shard");
+        piece.transform.SetParent(shard.transform, false);
+        SpriteRenderer drawn = piece.AddComponent<SpriteRenderer>();
+        drawn.sprite = shardSprite;
+        drawn.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        drawn.sortingOrder = shardHalo.sortingOrder + 1;
+        if (sprites != null)
         {
-            name = "Al Cachud's orb",
+            shardHaloMaterial = new Material(sprites) { name = "Shard glow", renderQueue = OverFog + 5 };
+            shardMaterial = new Material(sprites) { name = "Shard", renderQueue = OverFog + 10 };
+            shardHalo.sharedMaterial = shardHaloMaterial;
+            drawn.sharedMaterial = shardMaterial;
+        }
+        shardGlow = OrbMagic.Glow(shard.transform, MouseSize * 0.2f);
+        var glow = new GameObject("Shard light");
+        glow.transform.SetParent(shard.transform, false);
+        shardLight = glow.AddComponent<Light>();
+        shardLight.type = LightType.Point;
+        shardLight.color = ShardBlue;
+        shardLight.range = 36f;
+        shardLight.shadows = LightShadows.None;
+        shardLight.intensity = 0f;
+        shard.SetActive(false);
+    }
+
+    // The shard in pixel art, written top-down: a jagged sliver of the orb, a deep navy rim round
+    // two blues, lit pale and white along its top-left edge.
+    private static readonly string[] ShardRows =
+    {
+        "....oo......",
+        "...owwo.....",
+        "...owlmo....",
+        "..owlmmo....",
+        "..olmmmdo...",
+        ".olmmmmdo...",
+        ".olmmdmddo..",
+        "olmmddmddo..",
+        "olmmdmmmddo.",
+        ".olmdddmddo.",
+        ".oldmmdddo..",
+        "..odmddddo..",
+        "..oddddoo...",
+        "...oddo.....",
+        "....oo......",
+    };
+
+    private static Texture2D ShardArt()
+    {
+        int height = ShardRows.Length, width = ShardRows[0].Length;
+        var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+        {
+            name = "Ollie's orb shard",
             filterMode = FilterMode.Point,
             wrapMode = TextureWrapMode.Clamp
         };
+        var pixels = new Color32[width * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                Color32 colour;
+                switch (ShardRows[y][x])
+                {
+                    case 'o': colour = new Color32(14, 26, 84, 255); break;
+                    case 'd': colour = new Color32(28, 78, 205, 255); break;
+                    case 'm': colour = new Color32(72, 140, 245, 255); break;
+                    case 'l': colour = new Color32(160, 212, 255, 255); break;
+                    case 'w': colour = new Color32(240, 250, 255, 255); break;
+                    default: colour = new Color32(0, 0, 0, 0); break;
+                }
+                // Texture rows count from the bottom.
+                pixels[(height - 1 - y) * width + x] = colour;
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        return texture;
+    }
+
+    // The orb's cracks, as lines on a 32-pixel square the size of an orb frame: each a stage (1 to
+    // 3) it shows from, then the line from (x, y) to (x, y), counted from the top left.
+    private static readonly int[][] CrackLines =
+    {
+        new[] { 1, 16, 5, 14, 11 }, new[] { 1, 14, 11, 17, 15 }, new[] { 1, 17, 15, 15, 20 },
+        new[] { 2, 17, 15, 22, 17 }, new[] { 2, 22, 17, 25, 22 }, new[] { 2, 14, 11, 9, 10 }, new[] { 2, 9, 10, 6, 13 },
+        new[] { 3, 15, 20, 12, 24 }, new[] { 3, 12, 24, 13, 28 }, new[] { 3, 22, 17, 26, 12 }, new[] { 3, 9, 10, 8, 5 },
+        new[] { 3, 12, 24, 7, 22 }, new[] { 3, 25, 22, 23, 26 },
+    };
+
+    // The cracks up to a stage in pixel art: white lines edged in pale blue, the rest clear.
+    private static Texture2D CrackArt(int stage)
+    {
+        const int Size = 32;
+        var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+        {
+            name = "Orb cracks " + stage,
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        var core = new bool[Size * Size];
+        foreach (int[] line in CrackLines)
+        {
+            if (line[0] > stage) continue;
+            int x = line[1], y = line[2], x1 = line[3], y1 = line[4];
+            int dx = Mathf.Abs(x1 - x), dy = -Mathf.Abs(y1 - y), sx = x < x1 ? 1 : -1, sy = y < y1 ? 1 : -1, err = dx + dy;
+            while (true)
+            {
+                if (x >= 0 && x < Size && y >= 0 && y < Size) core[(Size - 1 - y) * Size + x] = true;
+                if (x == x1 && y == y1) break;
+                int e2 = 2 * err;
+                if (e2 >= dy) { err += dy; x += sx; }
+                if (e2 <= dx) { err += dx; y += sy; }
+            }
+        }
         var pixels = new Color32[Size * Size];
-        var middle = new Vector2(Size * 0.5f, Size * 0.5f);
-        var lightFrom = new Vector2(Size * 0.36f, Size * 0.66f);
-        var glint = new Vector2(Size * 0.34f, Size * 0.7f);
-        Color deep = new Color32(80, 22, 140, 255), bright = new Color32(240, 190, 255, 255), rim = new Color32(40, 10, 64, 255);
+        var white = new Color32(255, 255, 255, 255);
+        var edge = new Color32(170, 215, 255, 220);
         for (int y = 0; y < Size; y++)
             for (int x = 0; x < Size; x++)
             {
-                var point = new Vector2(x + 0.5f, y + 0.5f);
-                float d = Vector2.Distance(point, middle) / (Size * 0.5f);
-                Color colour;
-                if (d > 1f) colour = Color.clear;
-                else if (d > 0.86f) colour = rim;
-                else if (Vector2.Distance(point, glint) < 1.6f) colour = Color.white;
-                else
-                {
-                    float shade = Mathf.Clamp01(1f - Vector2.Distance(point, lightFrom) / (Size * 0.72f));
-                    colour = Color.Lerp(deep, bright, Mathf.Floor(shade * 4f) / 3f);
-                }
-                pixels[y * Size + x] = colour;
+                int i = y * Size + x;
+                if (core[i]) { pixels[i] = white; continue; }
+                bool beside = (x > 0 && core[i - 1]) || (x < Size - 1 && core[i + 1]) || (y > 0 && core[i - Size]) || (y < Size - 1 && core[i + Size]);
+                pixels[i] = beside ? edge : new Color32(0, 0, 0, 0);
             }
         texture.SetPixels32(pixels);
         texture.Apply();
@@ -2620,6 +2952,9 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         zoom = Mathf.Lerp(zoom, zoomTarget, 1f - Mathf.Exp(-Mathf.Max(0f, deltaTime) * ZoomFollow));
         if (Mathf.Abs(zoom - zoomTarget) < 1e-3f) zoom = zoomTarget;
         at = ZoomedPose(at, want, zoom);
+        // The orb's cutscene: in close on his hand, looking from the eagle's side (the view eases in
+        // and, once it is over, back out as it always follows).
+        if (CurrentPhase == Phase.OrbBreak && phaseTime < OrbBreakTime) at = HandPoint() - want * Vector3.forward * CloseUpDistance;
         float follow = 1f - Mathf.Exp(-deltaTime * EagleFollow);
         view.transform.position = Vector3.Lerp(view.transform.position, at, follow);
         Quaternion steady = Quaternion.Slerp(steadyView, want, follow);
@@ -2888,7 +3223,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             return;
         }
         int p = Mathf.Max(1, Mathf.RoundToInt(3f * InteractPrompt.UIScale()));
-        // The orb's tint over the world, under the game's own lettering.
+        // The shard's deep blue tint over the world, under the game's own lettering.
         if (CurrentStage == Stage.Dark && orbAmount > 0f)
         {
             Color untinted = GUI.color;
@@ -2910,7 +3245,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             if (CurrentStage == Stage.Dark && (playing || CurrentPhase == Phase.DarkBreak) && beamOn > 0f)
             {
                 float throb = 0.75f + 0.25f * Mathf.Sin(Time.realtimeSinceStartup * 3f);
-                Color goal = Spotted ? new Color(1f, 0.55f, 0.4f, throb * beamOn) : new Color(OrbPurple.r, OrbPurple.g, OrbPurple.b, throb * beamOn);
+                Color goal = Spotted ? new Color(1f, 0.55f, 0.4f, throb * beamOn) : new Color(ShardIce.r, ShardIce.g, ShardIce.b, throb * beamOn);
                 Centred(22f + line * 2f, Spotted ? ObjectiveText : HuntText, p, goal);
             }
             if (CurrentStage != Stage.Island && playing && Board != null && Board.GustNext)
@@ -2931,13 +3266,13 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (Speech != null)
         {
             float say = Mathf.Clamp01(phaseTime / 0.3f) * Mathf.Clamp01((SayTime - phaseTime) / 0.3f);
-            DrawCard(Speaker.AlCachud, "AL CACHUD", CachudRed, NotDoneText, null, say, Mathf.Round(Screen.height * 0.28f), p * 2);
+            DrawCard(Speaker.Ollie, "OLLIE", OllieRed, NotDoneText, null, say, Mathf.Round(Screen.height * 0.28f), p * 2);
         }
         // Found, he curses the light as he runs.
         if (foundTime >= 0f && foundTime < FleeSayTime && CurrentStage == Stage.Dark && playing)
         {
             float say = Mathf.Clamp01(foundTime / 0.3f) * Mathf.Clamp01((FleeSayTime - foundTime) / 0.3f);
-            DrawCard(Speaker.AlCachud, "AL CACHUD", CachudRed, FleeText, null, say, Mathf.Round(Screen.height * 0.18f), p);
+            DrawCard(Speaker.Ollie, "OLLIE", OllieRed, FleeText, null, say, Mathf.Round(Screen.height * 0.18f), p);
         }
         if (Notice != null && playing) Centred(Screen.height * 0.36f, Notice, p * 2, new Color(Gold.r, Gold.g, Gold.b, Mathf.Clamp01(noticeTime / 0.4f)));
         if (CurrentPhase == Phase.Rolling) DrawDie(p);
@@ -2949,6 +3284,17 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
             if (playing) DrawPower(p);
             if (CurrentStage == Stage.Sea) DrawCountdowns(p, 1f - fade);
             DrawWarning(p, line);
+        }
+        // The orb's cutscene in letterbox bars, easing in and out.
+        if (CurrentPhase == Phase.OrbBreak && phaseTime < OrbBreakTime)
+            CinematicOverlay.DrawBars(Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(phaseTime / 0.4f) * Mathf.Clamp01((OrbBreakTime - phaseTime) / 0.4f)));
+        // The orb's burst lights the whole screen pale blue for a moment.
+        if (Flash > 0f)
+        {
+            Color unflashed = GUI.color;
+            GUI.color = new Color(OrbMagic.Blues[3].r, OrbMagic.Blues[3].g, OrbMagic.Blues[3].b, 0.55f * Flash * Flash);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = unflashed;
         }
         if (fade > 0f)
         {
@@ -3069,9 +3415,11 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         }
         else if (power < 0)
         {
+            // The plain wall of light is only labelled on the island, to point out the spirits;
+            // on the sea and in the fog it goes unlabelled.
+            if (CurrentStage != Stage.Island) return;
             title = "LIGHTHOUSE: WALL OF LIGHT";
-            hint = CurrentStage == Stage.Dark ? DarkHint :
-                stage == 1 ? "ON THE WATER IT FADES AFTER " + SeaWallTurns + " TURNS" : "OR CALL ON A SPIRIT WITH [1-4]";
+            hint = "OR CALL ON A SPIRIT WITH [1-4]";
             colour = Gold;
         }
         else
@@ -3094,7 +3442,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private void DrawDie(int p)
     {
         if (dieFaces == null || dieFaces.Length != 3 || dieFaces[0] == null)
-            dieFaces = new[] { TwentyOneDieArt.Create(1), TwentyOneDieArt.Create(2), TwentyOneDieArt.Create(3) };
+            dieFaces = new[] { TwentyOneDieArt.Face(1), TwentyOneDieArt.Face(2), TwentyOneDieArt.Face(3) };
         bool landed = phaseTime >= RollTime;
         int face = landed ? Mathf.Clamp(LastRoll, 1, 3) : 1 + Mathf.FloorToInt(phaseTime / 0.08f) % 3;
         float size = 32f * p * 2f;

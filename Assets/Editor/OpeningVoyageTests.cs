@@ -141,6 +141,49 @@ public class OpeningVoyageTests
     }
 
     [Test]
+    public void TheBoatWaitsAtSeaWhileOlliePhonesAndOnlySetsOffOnceTheCallEnds()
+    {
+        Assert.IsTrue(OpeningVoyage.TryCreate(map, player, out voyage));
+        Assert.IsFalse(voyage.Held, "Without a call the boat sets off as before.");
+        var call = new OpeningPhoneCall(voyage);
+        Assert.IsTrue(voyage.Held, "The ringing phone holds the boat.");
+        voyage.GetCameraPose(out Vector3 startCamera, out Quaternion startRotation);
+
+        voyage.Tick(voyage.CrossingDuration * 0.5f, false);
+        call.Tick(0.1f, true, DialogueInput.None);
+        Assert.AreEqual(OpeningPhoneCall.Phase.Talking, call.CurrentPhase);
+        for (int i = 0; i < 4; i++) voyage.Tick(voyage.CrossingDuration, true);
+        Assert.AreEqual(OpeningVoyage.Phase.Drifting, voyage.CurrentPhase, "No drifting, let alone jumping, during the call.");
+        Assert.Less(Flat(voyage.Boat.transform.position - voyage.StartPoint), 0.05f, "The boat stays where the crossing starts.");
+        voyage.GetCameraPose(out Vector3 heldCamera, out Quaternion heldRotation);
+        // Only the waves' rocking moves it.
+        Assert.Less(Flat(heldCamera - startCamera), 0.5f, "The camera stays as at the start of the voyage.");
+        Assert.Less(Quaternion.Angle(startRotation, heldRotation), 5f);
+
+        for (int i = 0; i < 100 && !call.IsOver; i++) call.Tick(0.02f, false, DialogueInput.Continue);
+        Assert.IsTrue(call.IsOver);
+        Assert.IsFalse(voyage.Held, "Hanging up lets the boat go.");
+
+        voyage.Tick(voyage.CrossingDuration * 0.5f, false);
+        Assert.AreEqual(OpeningVoyage.Phase.Drifting, voyage.CurrentPhase);
+        Assert.Greater(Flat(voyage.Boat.transform.position - voyage.StartPoint), Flat(voyage.StartPoint - voyage.MooredPoint) * 0.5f,
+            "The crossing starts from the beginning once the call is over.");
+        voyage.Tick(voyage.CrossingDuration, false);
+        Assert.IsTrue(voyage.IsWaitingForJump, "And comes in to the dock as usual.");
+    }
+
+    [Test]
+    public void HangingUpWhileItRingsSetsTheBoatOff()
+    {
+        Assert.IsTrue(OpeningVoyage.TryCreate(map, player, out voyage));
+        var call = new OpeningPhoneCall(voyage);
+        call.Tick(0.1f, false, new DialogueInput { Choose = -1, Escape = true });
+        Assert.IsTrue(call.IsOver);
+        voyage.Tick(voyage.CrossingDuration + 0.1f, false);
+        Assert.IsTrue(voyage.IsWaitingForJump);
+    }
+
+    [Test]
     public void StoppingMidCrossingMoorsTheBoatAndPutsThePlayerOnTheDock()
     {
         CharacterController controller = player.GetComponent<CharacterController>();

@@ -4,8 +4,9 @@ using UnityEngine.UI;
 
 // A doorway conversation followed by a windowed hat trick, with Panther: the guardian is a
 // magician, and the magician's house is his. The magician's room is the backdrop; he speaks in the
-// shared dialogue box (DialogueRunner) with his ghost head for a face. He asks for his lost wand
-// (his gravestone points the way), takes it back, offers the trick (YES/NO), and when it is won
+// shared dialogue box (DialogueRunner) with his ghost head for a face. He sends the player for his
+// wand in the forest behind his house (his gravestone, on the way, points to the spot), takes it
+// back, offers the trick ("Let us begin! Are you ready?", YES/NO), and when it is won
 // tells what he knows (StoryScript.TrickWon, which depends on which guardians the player has
 // already heard from) and his wand writes his spell, A DE GUI, and sketches the Orca statue in the
 // air outside (WandSpell).
@@ -121,7 +122,7 @@ public class MagicianEncounter : MonoBehaviour, IInteractable
         return distance <= talkRadius * talkRadius ? distance : float.MaxValue;
     }
 
-    // First visit: who he is and the lost wand. Then he waits for it; with it back (now or on an
+    // First visit: who he is and where his wand is. Then he waits for it; with it back (now or on an
     // earlier visit) he offers the trick.
     public void Begin()
     {

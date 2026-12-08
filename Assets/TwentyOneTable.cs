@@ -245,13 +245,9 @@ public sealed class TwentyOneTable : System.IDisposable
         var faceMaterials = new Material[3];
         for (int face = 1; face <= 3; face++)
         {
-            Texture2D texture = TwentyOneDieArt.Create(face);
-            owned.Add(texture);
+            // The face art fills its square, so it covers the whole face (shared: not owned).
             Material material = Lit(Color.white, 0.3f);
-            material.mainTexture = texture;
-            // Crop the transparent margin round the sprite-sized art.
-            material.mainTextureScale = Vector2.one * 0.75f;
-            material.mainTextureOffset = Vector2.one * 0.125f;
+            material.mainTexture = TwentyOneDieArt.Face(face);
             faceMaterials[face - 1] = material;
         }
         for (int i = 0; i < FaceNormals.Length; i++)

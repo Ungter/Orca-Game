@@ -19,7 +19,7 @@ using Object = UnityEngine.Object;
 // - The antelope's foresight: a pulsing gold floor on the hex to strike and a gold arrow along
 //   the villain's next step (ShowForesight).
 // - A faint tinted preview of what the chosen power would cover at the aim (SetPreview).
-// - In the third stage's fog: his orb's glimmers, pulsing violet floors on the hexes it glowed at,
+// - In the third stage's fog: his shard's glimmers, pulsing bright blue floors on the hexes it glowed at,
 //   the newest brightest (ShowGlimmers), and the flares fired into it, glowing balls hanging over
 //   their hexes (AddFlare); both drawn over the fog so they read through it.
 //
@@ -38,8 +38,8 @@ public sealed class MouseTrapMarks : IDisposable
     // The potion's goo (blended, not added light) and its bubbles.
     public static readonly Color PoisonGreen = new Color(0.36f, 0.86f, 0.12f);
     public static readonly Color BubbleGreen = new Color(0.75f, 1f, 0.45f);
-    // His orb's violet, for where he was last seen.
-    public static readonly Color OrbViolet = new Color(0.78f, 0.35f, 1f);
+    // His shard's blue, for its glimmers in the fog: brighter and bluer than the lit hexes' pale floors.
+    public static readonly Color ShardBlue = new Color(0.3f, 0.6f, 1f);
     // Bubbles in each sticky hex, how long one takes to rise and pop, and how big it gets (a share of
     // the hex's radius).
     public const int BubblesPerHex = 3;
@@ -450,7 +450,7 @@ public sealed class MouseTrapMarks : IDisposable
         if (from.HasValue && to.HasValue) foresightArrow = LayArrow(from.Value, to.Value, "Foresight arrow", AntelopeGold, null);
     }
 
-    // His orb's glimmers through the fog, oldest first: a violet floor on each, the older ones dimmer;
+    // His shard's glimmers through the fog, oldest first: a blue floor on each, the older ones dimmer;
     // the set is replaced.
     public void ShowGlimmers(IReadOnlyList<Hex> hexes)
     {
@@ -460,7 +460,7 @@ public sealed class MouseTrapMarks : IDisposable
         for (int i = 0; i < hexes.Count; i++)
         {
             float strength = (i + 1f) / hexes.Count;
-            Mark mark = LayFloor("Glimmer " + i + " " + hexes[i], hexes[i], Strong, OrbViolet, 0.6f + 1.2f * strength, null, overFog);
+            Mark mark = LayFloor("Glimmer " + i + " " + hexes[i], hexes[i], Strong, ShardBlue, 0.6f + 1.2f * strength, null, overFog);
             glimmerMarks.Add(mark);
         }
     }
