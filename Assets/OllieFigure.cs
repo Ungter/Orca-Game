@@ -7,7 +7,8 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class OllieFigure : MonoBehaviour
 {
-    public const float Height = 2f;
+    // A quarter taller than the 2 m he started at, so he doesn't look small beside the player.
+    public const float Height = 2.5f;
 
     private SpriteRenderer figure;
 

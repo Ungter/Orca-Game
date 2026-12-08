@@ -93,7 +93,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     public const float MouseSize = 4.5f;
     // Ollie stands this many times MouseSize tall, leant back from the view by VillainLean
     // degrees so the steep eagle's view doesn't squash him flat.
-    public const float VillainHeight = 2.8f;
+    public const float VillainHeight = 3.5f;
     public const float VillainLean = 30f;
     // His outline, a flat red copy of him this much bigger just behind him (so his dark suit shows
     // against the dark island).

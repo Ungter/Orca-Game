@@ -355,6 +355,9 @@ island: the letter holds a map of it, and the hunt is walked.
   1.3 m (with `queriesHitBackfaces` on, so single-sided walls block too). The player's own
   collider is ignored. It runs 1500 spots a frame after the title screen closes (by then the
   opening's boat is moored and solid), about 30 frames in all.
+  The survey only sees colliders, so every model on the island must have them: the alchemist's
+  house (`building3.fbx`, its own model beside `IslanddemoV3.fbx`) imported without any, so it was
+  missing from the map, walkable and open to potions, until its import got Generate Colliders on.
 - **Steps are cells:** a 0-1 breadth-first search over the spots, free inside a cell and one
   step across a border, gives the fewest cells crossed between any two spots, walking round
   fences and houses.
@@ -1678,7 +1681,7 @@ from the island's edge down into the sea, all the way round (about 1 km).
   `true` is a proof and a `false` only "not found". On the old 10 m board it found only three
   starts with walls alone; the starts on the 7.5 m board, proven with the panther's bolts, are in
   section 25.
-- **Seeing him:** he stands `VillainHeight` (2.8) x `MouseSize` tall and leans back `VillainLean`
+- **Seeing him:** he stands `VillainHeight` (3.5, a quarter up from 2.8) x `MouseSize` tall and leans back `VillainLean`
   (30°) about his feet, so the 62° eagle's view sees him nearly face-on instead of squashed. A flat
   copy of his sprite 1.2x his size just behind him (`Orca/Villain Figure` with `_Solid`) outlines
   his dark suit in red. (The top-right spyglass close-up, `MouseTrapSpyglass`, was removed; zooming
@@ -2051,7 +2054,7 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
 - **Ollie at the statue** (`StatueOllie`, `OllieFigure`): from the player's first talk with a second
   guardian (Antelope out of his door, Iguana's door opened, Panther visited, or that guardian's clue
   word in the bag; checked every 0.5 s) he stands 2.6 m out from the statue, to the side away from
-  Orca's waiting spot: a 2 m billboard that darkens in shadow like the player. "[E] TALK" within 2 m
+  Orca's waiting spot: a 2.5 m billboard (`OllieFigure.Height`, also at the lighthouse) that darkens in shadow like the player. "[E] TALK" within 2 m
   plays `OllieAtStatue` (the fog line) as often as wanted; during the potion hunt he waves the player
   off (`BusyNotice`). Opening the statue while he is there, or solving it, sends him away for good.
   He is a child of the story director, so a reload or HOME clears him.

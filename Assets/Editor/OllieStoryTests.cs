@@ -67,7 +67,7 @@ public class OllieStoryTests
         OllieFigure figure = ollie.Figure;
         Assert.AreEqual(Speaker.Ollie, figure.Look, "Without the orb by the statue.");
         Assert.AreSame(OllieFigure.SpriteFor(Speaker.Ollie), figure.Renderer.sprite);
-        Assert.AreEqual(OllieFigure.Height, figure.Renderer.bounds.size.y, 0.05f, "About two metres tall.");
+        Assert.AreEqual(OllieFigure.Height, figure.Renderer.bounds.size.y, 0.05f, "About two and a half metres tall.");
         Assert.AreEqual(figure.Ground.y, figure.Renderer.bounds.min.y, 0.05f, "Feet on the ground.");
         Vector3 offset = figure.Ground - statue.transform.position;
         offset.y = 0f;
