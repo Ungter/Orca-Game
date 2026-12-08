@@ -2,7 +2,7 @@
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:070d1f,55:16305e,100:2b5fa8&height=220&section=header&text=The%20Magic%20of%20Moore%20Isle&fontColor=f2d36b&fontSize=50&fontAlignY=36&animation=fadeIn&desc=A%20pixel-art%20murder%20mystery%20on%20a%20haunted%20island&descSize=18&descAlignY=56&descAlign=50" alt="The Magic of Moore Isle" width="100%" />
 
-<img src="Assets/Resources/TitleScreen/Orca%20Sprite.png" alt="Orca" width="140" />
+<img src=".github/orca.png" alt="Orca" width="140" />
 
 <a href="https://github.com/Ungter/Orca-Game"><img src="https://readme-typing-svg.demolab.com?font=Press+Start+2P&size=15&duration=3200&pause=900&color=F2D36B&center=true&vCenter=true&width=620&lines=Someone+killed+the+guardians.;Win+their+trust.+Collect+their+clues.;A+lighthouse+is+a+sailor's+night+guide." alt="Someone killed the guardians." /></a>
 
