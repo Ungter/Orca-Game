@@ -13,7 +13,8 @@ using UnityEngine;
 // A change fades the old track out (FadeOut) on one AudioSource while the new one fades in (FadeIn)
 // on the other, from its start; the overworld picks up where it left off. Each track has its own
 // gain (Gains) so they play about as loud as each other, all scaled by the player's MUSIC volume
-// (MusicSetting). It pauses with the pause menu (AudioListener.pause), lives for the whole game
+// (MusicSetting). It plays on while the game is paused (the volume following the setting as it
+// changes), lives for the whole game
 // (across the scene reloads of HOME and the end) and installs itself when play starts.
 [DefaultExecutionOrder(500)]
 public sealed class GameMusic : MonoBehaviour

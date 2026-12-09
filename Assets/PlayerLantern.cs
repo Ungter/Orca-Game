@@ -3,7 +3,9 @@ using UnityEngine;
 // The player's lantern, in the bag from the start of the game (startWithLantern). Pressing its
 // slot number (or clicking its slot) in the inventory toggles holding it: PlayerController
 // switches to the lantern sprites and a warm, softly flickering point light hangs where the
-// hand holds it. Losing the item puts the light out.
+// hand holds it. Losing the item puts the light out. From behind the body hides the lantern: its
+// light still falls round the player, but its glow (IslandAtmosphere's halo) is hidden while they
+// face away (FacingAway).
 [DisallowMultipleComponent]
 public class PlayerLantern : MonoBehaviour
 {
@@ -30,6 +32,10 @@ public class PlayerLantern : MonoBehaviour
     [SerializeField]
     private Vector3 handOffset = new Vector3(0.5f, -0.26f, 0.15f);
 
+    // From behind the light is carried this far out in front of the player (away from the camera)
+    // instead: right behind the back sprite it lit a bright round spot on it, through the body.
+    public const float BehindReach = 0.9f;
+
     [Header("Starting with it")]
     // Put the lantern in the bag when the game starts, so nobody has to fetch it.
     [SerializeField]
@@ -46,6 +52,8 @@ public class PlayerLantern : MonoBehaviour
 
     public bool Equipped { get; private set; }
     public Light Glow => glow;
+    // The player's back is to the camera, the lantern hidden in front of them.
+    public bool FacingAway => behind;
 
     public static bool Handles(string itemName) => itemName == ItemName;
 
@@ -145,6 +153,6 @@ public class PlayerLantern : MonoBehaviour
     private void Place()
     {
         if (glow == null) return;
-        glow.transform.localPosition = new Vector3(handOffset.x * side, handOffset.y, behind ? handOffset.z : -handOffset.z);
+        glow.transform.localPosition = new Vector3(handOffset.x * side, handOffset.y, behind ? BehindReach : -handOffset.z);
     }
 }

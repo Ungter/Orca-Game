@@ -30,12 +30,14 @@ Each section names the files involved, so you can jump straight to the code.
 - [24. The lighthouse's final game: spirits and lightning](#24-the-lighthouses-final-game-spirits-and-lightning) - `LighthouseMouseTrap.cs`, `MouseTrapLightning.cs`, `MouseTrapWalls.cs`
 - [25. The final game in two stages: the spirits' powers and the sea](#25-the-final-game-in-two-stages-the-spirits-powers-and-the-sea) - `LighthouseMouseTrap.cs`, `MouseTrapBoard.cs`, `MouseTrapSea.cs`, `MouseTrapMarks.cs`
 - [26. End credits](#26-end-credits) - `EndCredits.cs`, `TitleBanner.cs`
-- [27. Controls: mouse + keys or keyboard only](#27-controls-mouse--keys-or-keyboard-only) - `ControlSettings.cs`, `CameraFollow.cs`, `ShellMinigame.cs`, `WorldHatStage.cs`, `DolphinWordPuzzle.cs`
+- [27. Controls: mouse + keys](#27-controls-mouse--keys) - `ControlSettings.cs`, `CameraFollow.cs`, `ShellMinigame.cs`, `WorldHatStage.cs`, `DolphinWordPuzzle.cs`
 - [28. Menus and settings](#28-menus-and-settings) - `SettingsPanel.cs`, `TitleScreen.cs`, `PauseMenu.cs`
 - [29. The final game's music](#29-the-final-games-music) - `MouseTrapMusic.cs`, `Editor/MusicImport.cs`
 - [30. The final game's third stage: the fog](#30-the-final-games-third-stage-the-fog) - `LighthouseMouseTrap.cs`, `MouseTrapDark.cs`, `MouseTrapFog.cs`
 - [31. The game's music](#31-the-games-music) - `GameMusic.cs`, `MusicSetting.cs`, `Editor/MusicImport.cs`
 - [32. Ollie: the third draft of the story](#32-ollie-the-third-draft-of-the-story) - `StoryScript.cs`, `OpeningPhoneCall.cs`, `StatueOllie.cs`, `RiddleCard.cs`, `OllieVanish.cs`, `OrbMagic.cs`
+- [33. Sound effects and the island's ambience](#33-sound-effects-and-the-islands-ambience) - `GameSfx.cs`, `IslandAmbience.cs`
+- [34. The boat's sail and foam, the lantern, the jump](#34-the-boats-sail-and-foam-the-lantern-the-jump) - `BoatSail.cs`, `BoatWake.cs`, `PlayerLantern.cs`, `PlayerController.cs`
 - [Shared rules for crisp pixel art](#shared-rules-for-crisp-pixel-art)
 
 ---
@@ -1728,7 +1730,9 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   additive on a copy of the seam material: lifted over the waves rather than drawn in the water
   shader, which at the eagle's distance reads the same. Vertex alpha per edge carries the reveal.
 - **The rules** (`MouseTrapBoard`, all deterministic for a seed; the old path draws the same
-  numbers): `Turn`; `StrikeLife` (sea walls fade after 6 of his turns, `Faded` lists them);
+  numbers): `Turn`; `StrikeLife` (sea walls fade after 6 of his turns, `Faded` lists them; on the
+  turn that shuts him in nothing fades: `EndTurn` checks the outcome first, so the walls that
+  trapped him stay on the board instead of sinking as he is caught);
   `Strike(hex, lasting)` for the bolt and the reef; sticky hexes (`Splash`, `Spill` growing a ring a
   turn, `Spread`) where every step in costs him a turn (`StepKind.Stuck`); `Guard` (guarded shore
   is no exit; he waits there, `StepKind.Waited`, and is trapped only when no shore at all is
@@ -1789,9 +1793,12 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   of the screen: the orca leaping from behind the parchment scroll with "The Magic of Moore Isle",
   drawn by the same `TitleBanner.DrawOrca`/`DrawScroll` the title screen uses (art pixels of 4 screen
   pixels at 720p; the scroll blown up to the biggest whole multiple, up to 3, that fills no more than
-  half the width). Under it, 40 art pixels down and 16 apart, "Programmers: Ted, Eshan",
-  "3D Artist: Xander", "Artists: Alex, Max" and "Special Guest Artist: Reece", each role in blue and its names in cream (the names
-  start where the pen stands after the role and a space), then 48 art pixels down a gold
+  half the width). Under it, 40 art pixels down and 16 apart, Programmers (Ted Sha, Eshan Agarwal),
+  3D Artist (Xander Kucsak), Artists (Alex Wilkins, Maxwell Hite), Special Guest Artist (Reece
+  Parrish) and Music & SFX (Brayden Asher, Nathan Tamassia, Wyatt Leeth), each role in blue and its
+  names in cream, one a line: the first where the pen stands after the role and a space, the rest
+  under it (8 art pixels a line, `CreditHeight`), each credit centred on its role plus its longest
+  name and at most 200 art pixels wide (`CreditWidth`), so it clears the stickers; then 48 art pixels down a gold
   THANK YOU FOR PLAYING at twice the size. It all rises 16 art pixels a second from behind a black
   strip along the foot of the screen that holds the skip hint, a whole screen pixel at a time (it
   used to step a whole art pixel, only 16 times a second), so it glides at the game's frame rate.
@@ -1810,22 +1817,24 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   outermost paper texels a shade darker for a die-cut edge. They stand 24% of the screen's height
   at 11.5% in from each side and 20/50/80% down, each at its own slant (-11° to 12°) under a soft
   black copy of itself, and are slapped on one after another from 0.6 s, 0.35 s apart, landing from
-  1.6x their size with a little overshoot (ease-out-back).
+  1.6x their size with a little overshoot (ease-out-back). Once on, each rocks: every 0.75 s
+  (`StickerRock`) it tips 6° the other way about its own slant, snapping over 0.12 s, neighbours in
+  opposite step (`StickerAngle`).
 
 ---
 
-## 27. Controls: mouse + keys or keyboard only
+## 27. Controls: mouse + keys
 
 **Files:** `Assets/ControlSettings.cs`, `Assets/CameraFollow.cs`, `Assets/ShellMinigame.cs`,
 `Assets/WorldHatStage.cs`, `Assets/DolphinWordPuzzle.cs`, `Assets/LighthouseMouseTrap.cs`
 
-- **The setting** (`ControlSettings.Mode`, PlayerPrefs `Settings.Controls`, default MOUSE+KEYS): the
-  CONTROLS row of SETTINGS (section 28), a pair of buttons KEYBOARD / MOUSE+KEYS. KEYBINDS and the
-  landing CONTROLS panel list the bindings for the mode chosen.
-- **Keyboard only:** `ControlSettings.Mouse` is null, and every mouse handler (pause menu, title,
-  dialogue choices, inventory, 21 table, credits, final game, hats, statue) reads the mouse through
-  it, so none reacts; the cursor stays hidden and locked.
-- **Mouse + keys:** a manager running last (`DefaultExecutionOrder(1000)`) locks and hides the cursor
+- **One scheme:** the game plays with the mouse and keys; the old KEYBOARD ONLY mode (no mouse at
+  all, the camera turned with J/L at a TURN SPEED) is gone, with its setting, its J/L turning and every
+  hint written for it. Every mouse handler (pause menu, title, dialogue choices, inventory, 21 table,
+  credits, final game, hats, statue) reads `ControlSettings.Mouse`. KEYBINDS and the landing CONTROLS
+  panel list the one set of bindings. Keys still do what they did alongside the mouse (A/D on the
+  hats, the statue's arrow cursor, Z/X zoom in the final game).
+- **The cursor and the camera:** a manager running last (`DefaultExecutionOrder(1000)`) locks and hides the cursor
   while the player roams free (`ControlSettings.Roaming`: no title, pause, conversation, minigame or
   inspection) and the window has focus, and frees it whenever something wants the pointer or Alt is
   held (for the backpack). From the frame after it locks (`IsLooking`), `CameraFollow.Look` turns the
@@ -1833,7 +1842,7 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   up/down tilts the view between 8° up (`MinPitch`) and 35° down (`MaxPitch`); steeper than that the
   upright sprites looked flat. The camera orbits at the same distance down to 3° above the head
   (`CameraFloor`); looking further up it stays there and the view tilts up instead, so it never goes
-  into the ground. J/L still turn it, times TURN SPEED. The debug menu keeps its own cursor.
+  into the ground. The debug menu keeps its own cursor.
 - **The final game with the mouse:** pointing at a hex aims the light there (the ray from the
   camera meets the board's middle height, then again the found hex's top), a click strikes it, and
   a click on a spirit's head (`SpiritRect`, as DrawSpirits lays them out) calls on it. The wheel,
@@ -1866,12 +1875,25 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
 - **Pause:** PAUSED over RESUME, SETTINGS, KEYBINDS and HOME (W/S, Enter, or clicks). SETTINGS
   and KEYBINDS swap in their page; Esc or BACK goes back to the buttons, Esc there resumes.
 - **The settings page** (`SettingsPanel`, one class both menus own): a dark wooden board under a
-  parchment SETTINGS banner, 136 x 192 art pixels at the biggest whole-number scale that fits
-  (3x at 720p). MAX FPS (`FrameRateSetting`, the old pause-menu key and stops), BRIGHTNESS
-  (`BrightnessSetting`), MOUSE SENSITIVITY (25%-300%) and TURN SPEED (50%-200%) are sliders;
-  CONTROLS is two buttons, the chosen one studded and gold. W/S pick a row (gold title, ">"),
-  A/D change it, Enter flips CONTROLS or presses BACK; the mouse drags sliders and clicks buttons.
-  Everything applies and saves at once.
+  parchment banner with its page's name, 136 x 135 art pixels at the biggest whole-number scale that
+  fits (3x at 720p), in three pages, top to bottom:
+  - *SETTINGS*: the GRAPHICS button, the SOUND button, MOUSE SENSITIVITY (25%-300%), BACK.
+  - *GRAPHICS*: MAX FPS (`FrameRateSetting`, the old pause-menu key and stops), VSYNC (OFF / ON,
+    `Settings.VSync`; on, `QualitySettings.vSyncCount` 1 and no frame cap, MAX FPS reading VSYNC
+    while its stop waits saved), BRIGHTNESS (`BrightnessSetting`), BACK. The tallest page; every
+    board is its height, BACK in the same place on each.
+  - *SOUND*: SFX (`SfxSetting`, everything `GameSfx` plays), AMBIENCE (`AmbienceSetting`, the
+    island's surf, wind, rain and thunder) and MUSIC (`MusicSetting`), each 0-100% in tenths,
+    default 80%, BACK. All three are `VolumeSetting`s, one PlayerPrefs key each. Changing SFX plays
+    a short sound at the new volume.
+  The page buttons are full-width boxes with an arrow at the far end. The mouse drags sliders and
+  clicks buttons (a button goes on release); the keys work too but no hint line says so any more:
+  W/S pick a row (gold title, ">"), A/D change it (D also opens a page button), Enter flips a pair,
+  opens a page or presses BACK. BACK, or Esc
+  (`SettingsPanel.Escape`, which both menus ask first), on GRAPHICS or SOUND comes back to the main
+  page with the button that led there picked; on the main page they close the settings. Changing page,
+  the board slides 60% of its width to the side as the next one comes in from the other, crossfading
+  over 0.25 s (whole boards move, so nothing needs clipping). Everything applies and saves at once.
 
 ---
 
@@ -1924,9 +1946,9 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   another starts from the gain it had (`Fade` converts it to the new curve), so nothing jumps.
 - **Clock:** the audio thread publishes samples played, the drop's sample and a Stopwatch stamp
   once a block; `SecondsToDrop` adds the DSP buffer latency (`GetDSPBufferSize`) and the time since
-  the block (at most one block), and is NaN when it can't say. Paused (`AudioListener.pause`, the
-  pause menu) it renders silence and stands still. No blocks for 0.5 s (no audio device) means NaN,
-  so the game falls back to its own timing.
+  the block (at most one block), and is NaN when it can't say. It plays on through the pause menu
+  (a drop that comes while paused has simply passed when play resumes, and nothing waits for it).
+  No blocks for 0.5 s (no audio device) means NaN, so the game falls back to its own timing.
 - **Import** (`MusicImport`, files under `Assets/Resources/Music/`): Decompress On Load (else
   `GetData` can't read it), Vorbis 0.8 (decodes in step with the WAVs, checked to the sample), preserve
   sample rate (the times are in the clips' samples), no preload, load in background:
@@ -2008,12 +2030,12 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   WAVs). Two AudioSources: on a change the old track fades out over 1.2 s while the new one fades in
   over 1.5 s from its start; going back before the old one has faded brings it back up where it is;
   the overworld resumes where it left off. One object for the whole game (`DontDestroyOnLoad`, made when
-  play starts), so HOME and the ending's reload don't cut it. It pauses with the pause menu
-  (`AudioListener.pause`).
+  play starts), so HOME and the ending's reload don't cut it. It plays on while the game is paused,
+  so a change on the settings' SOUND page is heard at once.
 - **Levels:** `Gains` even the tracks out by their RMS (credits -13.8 dB, hats and potions -16, overworld
   -16.7, 21 -17, menu -25.6): the loud ones down to about -20 dB, the quiet title music at full. All of
   it times the player's MUSIC volume.
-- **MUSIC volume** (`MusicSetting`): a new slider on the shared settings page (title screen and pause
+- **MUSIC volume** (`MusicSetting`): a slider on the settings' SOUND page (title screen and pause
   menu), 0-100% in tenths, default 80%, saved in PlayerPrefs (`Settings.MusicVolume`). The final game's
   score (`MouseTrapMusic`) follows it too, scaling its rendered samples on the audio thread.
 - **Import** (`MusicImport`): `Resources/GameMusic` streams from disk as Vorbis (quality 0.7), loaded in
@@ -2042,9 +2064,10 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   dark room (`Resources/Story/dark_room.png`, fitted inside the screen on black), and the phone
   (`Phone.png`, two frames stacked: one ring arc, two) rings on the lit spot of its floor, 0.32 of the
   room's height in whole art pixels, in bursts (flipping every 0.12 s for
-  1.2 s of every 2 s, buzzing a pixel sideways) over "[E] ANSWER" ("[E] OR [CLICK] ANSWER" with the
-  mouse on; Enter answers too). Answering plays `PhoneCall` (six short lines, so none crowds the box)
-  with the phone as Ollie's portrait, its arcs flipping 6 times a second. The boat waits where it set
+  1.2 s of every 2 s, buzzing a pixel sideways) over "[E] OR [CLICK] ANSWER" (Enter answers too). Answering plays `PhoneCall` (six short lines, so none crowds the box)
+  with Ollie's own portrait (`al_cachud`), while the phone rises over 0.35 s from the floor to the
+  middle of the room, clear of the dialogue box, its arcs flipping 6 times a second as his words come
+  (`TalkFrame`) and still between lines. The boat waits where it set
   off (`OpeningVoyage.Held`) until the call ends; Esc hangs up at any point and the boat sets off.
   The room hides the camera's flight down to the boat; when the call ends the boat sets off at once,
   and the room holds 0.3 s, then fades off over 1.2 s onto the boat already under way.
@@ -2093,6 +2116,97 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
   read on the way). What they say after their minigames is unchanged.
 - **Art imports:** new art is point filtered, without mipmaps or compression; what code loads at
   runtime lives under `Resources` (`Story/Phone`, `Story/Orb`, `Dice/dice1-3`).
+
+---
+
+## 33. Sound effects and the island's ambience
+
+**Files:** `Assets/GameSfx.cs`, `Assets/IslandAmbience.cs`, `Assets/Resources/Sfx/` (the WAVs as
+delivered by Brayden Asher, Nathan Tamassia and Wyatt Leeth, imported normalized and decompressed on
+load), and the callers below
+
+- **One player for every effect** (`GameSfx`): made on the first sound asked for (never outside play
+  mode, so EditMode tests stay silent), `DontDestroyOnLoad`, a pool of 12 flat (2D) AudioSources. Every
+  cue has its takes and a gain (`Clips`, `Gains`) that levels the normalized clips under the music; all
+  of it times the player's SFX volume (`SfxSetting`, the settings' SOUND page), applied every frame.
+- **Through the pause menu** every sound plays on (the menu no longer sets `AudioListener.pause`):
+  music (`GameMusic`, `MouseTrapMusic`), the ambience and sounds already playing, each following its
+  slider as it moves. The game's time stands still, so the ambience's levels and thunder delays hold,
+  and held loops (voices, the rolling die) fade out because nothing asks for them.
+- **One-shots** (`Play`): a random take, never the same one twice running, some with a little pitch
+  jitter.
+  - *Footsteps* (`PlayerController`): every other walk frame puts a foot down (3 a second, also on
+    the title's scripted walks). A ray down from the player's middle finds what is underfoot within half
+    their height plus 0.4 m: grass on `GroundMat` (the island) and `Lighthouse-aiStandardSurface3` (the
+    lighthouse's hills) or anything named grass, cobbles on everything else (paths, sidewalks, the
+    plaza, docks, rocks); nothing in the air, flying or in the sea. Each collider's answer is cached.
+  - *The dig* (`DigSite.Succeed`): every good skill check digs, cutting short the last dig's sound, so
+    only the final one is heard out to its thud.
+  - *The potion hunt* (`ClueMinigame`): the light-switch click as the walls rise when a hunt starts and
+    (softer) every time a border is crossed and a step spent; the potion pickup on each potion; the
+    select sound as the alchemist's house lights up on the map once the fifth is found.
+  - *21* (`TwentyOneGame`): the die picked up at the start of every turn (and the hidden Dice picked up
+    on the island, `PickupItem`), one of three throws when it is thrown.
+  - *The hat trick* (`ShellMinigame.ScheduleSwap`): one of three shuffle swishes on every move.
+- **Held loops** (`Hold`): sound while the owner asks every frame, fade in and out over 0.08 s, and
+  stop a frame after it stops asking (a paused game stops asking, so they fade out on pause), so no
+  way out of a scene can leave one running. The die rolling while its face cycles (two different takes for the player and for Antelope),
+  and the dialogue voices (`Talk`, from `DialogueRunner` while a line is still typing out, so a line
+  skipped with Enter makes no sound): each speaker has one of the two babble takes and a pitch (Orca
+  1.12, Ollie 0.86, Iguana 1.05, the magician 0.93, Panther 0.9, Antelope 1.08, the player 1), starting
+  somewhere along the take; narration is silent.
+- **The boat's waves** (`Sail`, every frame the boat is under way: the opening's crossing from when it
+  sets off until it is in at the dock, the ferry from boarding until it lands): the fade-in, loop and
+  fade-out takes are one recording of the same length, so the fade-in and the loop start together and
+  the loop takes over in the fade-in's last 0.3 s, in step. When the boat stops the fade-out take
+  starts where the loop is and the loop fades under it over 0.15 s; within 1.2 s of the loop's end (too
+  late for the take's own fade) the loop just fades over 1.2 s, as does a boat stopped while still
+  fading in.
+- **The ambience** (`IslandAmbience`, at the player's AMBIENCE volume, `AmbienceSetting`): surf, rain
+  and thunder are still synthesized at startup (there is no recording for them). The breeze is now the two recorded wind takes, each with its own rise and
+  fall: they alternate on two sources, the next starting 1.8 s (`WindOverlap`) before the newest one
+  ends, so a rise always covers a fall; the level follows the wind (louder and a little higher, 0.92 +
+  0.2 x strength, in IslandWind's gusts), and both pause where they are while it is silent.
+
+---
+
+## 34. The boat's sail and foam, the lantern, the jump
+
+**Files:** `Assets/BoatSail.cs`, `Assets/BoatWake.cs` (both put on the starting boat by `OpeningVoyage`
+and `LighthouseFerry`), `Assets/PlayerLantern.cs`, `Assets/InventoryHUD.cs`, `Assets/PlayerController.cs`,
+`Assets/ClueMinigame.cs`, `Assets/BusyNotice.cs`, `Assets/TwentyOneView.cs`, `Assets/Scenes/SampleScene.unity`
+
+- **The sail rolls up** (`BoatSail`): the boat's square sail (`pPlane1`) is hung once from a pivot along
+  its top edge, lined up with its parent, and rolling it squashes it up towards that edge to 8% of its
+  height (smoothstepped). The opening rolls it up over the crossing's last 2 s, so it is up before
+  SPACE jumps the player ashore (the jump used to go through it); moored it stays rolled. The ferry
+  lets it down over 1.2 s as it sets off and rolls it up over the last 1.2 s, so both hops miss it.
+- **Sea foam** (`BoatWake`): watches the boat's own flat speed, so anything that moves it foams and
+  bobbing at the dock doesn't (under 0.8 m/s, or jumps over 60 m/s). Up to 60 flecks a second off the
+  bow (thrown to the sides) and 110 along both sides of the front half, on the sea's surface: its level
+  plus the waves as drawn (`OceanWaves.Level + SurfaceHeightAt`; `HeightAt` alone is the waves'
+  height above the sea, which put the foam about 1.8 m up in the air), followed every frame so a fleck
+  rides the waves instead of floating over a trough or sinking under a crest, each fleck's billboard a
+  quarter of its size above it so it sits on the water, scaled by speed up to 9 m/s; white 4 x 4 pixel flecks (URP unlit particles,
+  world space, unscaled by the boat), slowed by drag, growing and fading out over about a second.
+- **The lantern's glow from behind:** with the player's back to the camera the body hides the
+  lantern, so its round glow goes while `PlayerLantern.FacingAway`: `IslandAtmosphere`'s lantern halo
+  is hidden, and the light itself is carried 0.9 m out in front of the player (`BehindReach`) instead
+  of 0.15 m behind the back sprite, where the lit-sprite shader (two-sided, inverse-square) painted a
+  bright round spot on it. Its light still falls on the ground round the player, and both come back
+  as soon as they turn round (front or side sprites).
+- **The lantern's slot glows** (`InventoryHUD.DrawLanternGlow`): while the lantern is held, three
+  rings of warm light (fainter outwards, corner pixels left out) breathe round its slot's frame.
+- **The jump:** gravity pulls twice as hard as the scene's (`PlayerController.GravityBoost`): the
+  jump peaks about 1.65 m up in about 0.8 s instead of hanging 1.6 s at 3.3 m. During the potion hunt
+  `HuntJump` (set with its speed boost) puts the scene's gravity back, so the high jump still clears
+  the fences (and still never tops the hunt's light walls).
+- **The dock's beacon is gone:** `IslandAtmosphere` used to hang a warm "harbor beacon" point light
+  and a halo 3.4 m over the end of the main dock, with no lamp under it: a glowing ball in mid-air.
+- **Smaller fixes:** footsteps every other walk frame; the busy notice ("you look busy") draws in
+  front of the inventory (`GUI.depth` -50, set on every event); 21 no longer says "THE DIE IS
+  ROLLING..." while the die is thrown; Antelope stands 50% bigger in the world (scale 0.6 to 0.9 in
+  the scene, feet where they were: his sprite's pivot is at its foot).
 
 ---
 

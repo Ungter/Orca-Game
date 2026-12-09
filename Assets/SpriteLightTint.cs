@@ -51,6 +51,11 @@ public class SpriteLightTint : MonoBehaviour
 
     private const float LightRefreshInterval = 1f;
     private const float DirectionalRayLength = 500f;
+    public const string LitSpriteShaderName = "Orca/Lit Sprite";
+
+    private static readonly int SpriteOcclusionId = Shader.PropertyToID("_SpriteOcclusion");
+    private static readonly int SpriteExtraLightId = Shader.PropertyToID("_SpriteExtraLight");
+    private static readonly int SpriteExtraDirId = Shader.PropertyToID("_SpriteExtraDir");
 
     private readonly List<Light> lights = new List<Light>();
     private readonly Dictionary<Collider, uint> shadowLayers = new Dictionary<Collider, uint>();
@@ -59,6 +64,10 @@ public class SpriteLightTint : MonoBehaviour
     private CharacterController body;
     private float nextLightRefresh;
     private Color current = Color.white;
+    private float currentOcclusion = 1f;
+    private Color currentBounce = Color.black;
+    private Vector3 currentBounceDir = Vector3.up;
+    private MaterialPropertyBlock propBlock;
     private bool initialised;
 
     private void Awake()
@@ -69,6 +78,12 @@ public class SpriteLightTint : MonoBehaviour
         }
         body = GetComponent<CharacterController>();
         samples = new Vector3[Mathf.Max(1, sampleHeights.Length)];
+    }
+
+    private bool UsesLitSpriteShader()
+    {
+        return target != null && target.sharedMaterial != null && target.sharedMaterial.shader != null &&
+               target.sharedMaterial.shader.name == LitSpriteShaderName;
     }
 
     private void LateUpdate()
@@ -82,10 +97,38 @@ public class SpriteLightTint : MonoBehaviour
         {
             nextLightRefresh = Time.time + LightRefreshInterval;
             lights.Clear();
-            lights.AddRange(FindObjectsByType<Light>(FindObjectsSortMode.None));
+            lights.AddRange(FindObjectsByType<Light>());
         }
 
         UpdateSamples();
+        float t = initialised ? 1f - Mathf.Exp(-Time.deltaTime / Mathf.Max(smoothTime, 1e-4f) * 3f) : 1f;
+
+        // When using the custom Orca/Lit Sprite shader, URP evaluates per-pixel lighting and rim
+        // highlights directly; feed smoothed raycast shadow occlusion + held-lantern bounce via
+        // MaterialPropertyBlock and keep SpriteRenderer.color pure white so it never double-darkens.
+        if (UsesLitSpriteShader())
+        {
+            ComputeLitShaderData(out float goalOcclusion, out Color goalBounce, out Vector3 goalBounceDir);
+            initialised = true;
+            currentOcclusion = Mathf.Lerp(currentOcclusion, goalOcclusion, t);
+            currentBounce = Color.Lerp(currentBounce, goalBounce, t);
+            currentBounceDir = Vector3.Slerp(currentBounceDir, goalBounceDir, t);
+
+            propBlock ??= new MaterialPropertyBlock();
+            target.GetPropertyBlock(propBlock);
+            propBlock.SetFloat(SpriteOcclusionId, currentOcclusion);
+            propBlock.SetColor(SpriteExtraLightId, currentBounce);
+            propBlock.SetVector(SpriteExtraDirId, new Vector4(currentBounceDir.x, currentBounceDir.y, currentBounceDir.z, 0f));
+            target.SetPropertyBlock(propBlock);
+
+            Color c = target.color;
+            if (c.r != 1f || c.g != 1f || c.b != 1f)
+            {
+                target.color = new Color(1f, 1f, 1f, c.a);
+            }
+            return;
+        }
+
         Color incoming = IncomingLight();
         float energy = incoming.r * 0.2126f + incoming.g * 0.7152f + incoming.b * 0.0722f;
         float brightness = Mathf.Lerp(minBrightness, maxBrightness, 1f - Mathf.Exp(-energy * exposure));
@@ -98,10 +141,55 @@ public class SpriteLightTint : MonoBehaviour
         }
 
         Color goal = hue * brightness;
-        float t = initialised ? 1f - Mathf.Exp(-Time.deltaTime / Mathf.Max(smoothTime, 1e-4f) * 3f) : 1f;
         initialised = true;
         current = Color.Lerp(current, goal, t);
         target.color = new Color(current.r, current.g, current.b, target.color.a);
+    }
+
+    // Estimates directional moon shadow occlusion (raycast against real shadow casters) plus a soft
+    // warm bounce contribution from carried lights (such as the player's lantern) so the Lit Sprite
+    // shader gets crisp side-specific lantern wrap even when the point light is very close to the body.
+    private void ComputeLitShaderData(out float moonOcclusion, out Color bounceColor, out Vector3 bounceDir)
+    {
+        moonOcclusion = 1f;
+        bounceColor = new Color(0f, 0f, 0f, 0f);
+        bounceDir = Vector3.up;
+
+        int layer = gameObject.layer;
+        Vector3 bodyCenter = samples[samples.Length / 2];
+
+        foreach (Light light in lights)
+        {
+            if (light == null || !light.isActiveAndEnabled || light.intensity <= 0f || (light.cullingMask & (1 << layer)) == 0)
+            {
+                continue;
+            }
+
+            if (light.type == LightType.Directional && light.shadows != LightShadows.None)
+            {
+                float unblocked = 0f;
+                Vector3 toLight = -light.transform.forward;
+                uint layers = (uint)light.renderingLayerMask;
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    if (!Blocked(samples[i], toLight, DirectionalRayLength, layers))
+                    {
+                        unblocked += 1f;
+                    }
+                }
+                moonOcclusion = Mathf.Min(moonOcclusion, unblocked / samples.Length);
+            }
+            else if (light.transform.IsChildOf(transform))
+            {
+                Vector3 offset = light.transform.position - bodyCenter;
+                if (offset.sqrMagnitude > 1e-5f)
+                {
+                    bounceDir = offset.normalized;
+                }
+                float strength = Mathf.Clamp01(light.intensity * 0.14f) * heldLightShare * 1.4f;
+                bounceColor = new Color(light.color.r, light.color.g, light.color.b, strength);
+            }
+        }
     }
 
     private void UpdateSamples()

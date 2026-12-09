@@ -275,6 +275,7 @@ public class PickupItem : MonoBehaviour, IInteractable
         }
         pickedUp = true;
         gameObject.SetActive(false);
+        if (itemName == CachudCallout.DiceItemName) GameSfx.Play(GameSfx.Cue.DicePickup);
         return true;
     }
 

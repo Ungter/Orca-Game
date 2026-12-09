@@ -30,7 +30,14 @@ Material:
     - _AuroraMinVisibility: 0.05
     - _AuroraScale: 0.28
     - _AuroraSpeed: 0.25
+    - _CloudCoverage: 0.44
+    - _CloudScale: 0.85
+    - _CloudSpeed: 0.016
     - _HorizonSharpness: 2.5
+    - _MeteorIntensity: 1.6
+    - _MoonBrightness: 1.7
+    - _MoonHaloIntensity: 0.45
+    - _MoonSize: 0.044
     - _Rotation: 0
     - _StarAmount: 0.019
     - _StarBrightness: 6
@@ -42,8 +49,13 @@ Material:
     m_Colors:
     - _AuroraColorA: {r: 0.1, g: 1, b: 0.45, a: 1}
     - _AuroraColorB: {r: 0.45, g: 0.2, b: 1, a: 1}
+    - _CloudColorDark: {r: 0.015, g: 0.025, b: 0.054999977, a: 1}
+    - _CloudColorLit: {r: 0.23999995, g: 0.32999998, b: 0.52, a: 1}
     - _GroundColor: {r: 0.004, g: 0.006, b: 0.015, a: 1}
     - _HorizonColor: {r: 0.03, g: 0.06, b: 0.13, a: 1}
+    - _MoonColor: {r: 0.94, g: 0.96999997, b: 1, a: 1}
+    - _MoonDirection: {r: 0.4240246, g: 0.5299209, b: -0.73443025, a: 0}
+    - _MoonHaloColor: {r: 0.33999997, g: 0.47999996, b: 0.78, a: 1}
     - _ZenithColor: {r: 0.005, g: 0.008, b: 0.03, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

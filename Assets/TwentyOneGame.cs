@@ -182,6 +182,8 @@ public class TwentyOneGame : MonoBehaviour
             Talk(dt, advance ? DialogueInput.Continue : DialogueInput.None);
             return;
         }
+        // The die rattles while its face cycles.
+        if (IsRolling) GameSfx.Hold(CurrentPhase == Phase.PlayerRolling ? GameSfx.Cue.DiceRolling : GameSfx.Cue.OpponentDiceRolling);
         if (active == this) view.Refresh(this);
     }
 
@@ -205,6 +207,7 @@ public class TwentyOneGame : MonoBehaviour
 
     private void BeginTurn()
     {
+        GameSfx.Play(GameSfx.Cue.DicePickup);
         if (Match.Turn == TwentyOneMatch.Side.Player) SetPhase(Phase.PlayerRolling);
         else
         {
@@ -217,7 +220,9 @@ public class TwentyOneGame : MonoBehaviour
     private void TakeRoll(int face)
     {
         beforeRoll = Match.Total;
-        if (Match.Take(Match.Turn, face)) SetPhase(Phase.Throwing);
+        if (!Match.Take(Match.Turn, face)) return;
+        SetPhase(Phase.Throwing);
+        GameSfx.Play(GameSfx.Cue.DiceThrow, 1f, 0.04f);
     }
 
     // Try again after a loss: Orca first says whichever of his hints is due (the strategy after

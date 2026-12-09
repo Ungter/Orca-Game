@@ -12,8 +12,8 @@ using UnityEngine.UI;
 // left goes to middle, middle to right, and the right one arcs wide over both back to the left,
 // every hat in sight the whole time.
 // Winning writes the spell "A de gui" on the reward paper and banks it as one word, ADEGUI.
-// In the window A/D pick a hat and Enter lifts it; with the mouse controls (ControlSettings) the
-// pointer picks the hat it is over and a click lifts it, and a click on NEXT ROUND / RETRY ROUND
+// In the window A/D pick a hat and Enter lifts it; the pointer picks the hat it is over and a
+// click lifts it, and a click on NEXT ROUND / RETRY ROUND
 // presses it.
 [DefaultExecutionOrder(20)]
 public class ShellMinigame : MonoBehaviour
@@ -166,8 +166,7 @@ public class ShellMinigame : MonoBehaviour
     public string Instructions => phase == Phase.Reveal ? PantherCount == 1 ? "Follow this hat through every swap." : OrderPrompt(PantherCount) :
         phase == Phase.Shuffle ? $"{ShuffleMoves - movesLeft}/{ShuffleMoves} moves" :
         phase == Phase.Guess ? $"{targetPanther}/{PantherCount} found. " +
-            (worldMode ? ControlSettings.UsesMouse ? "Walk up to the requested panther's hat, or click it." : "Walk up to the requested panther's hat." :
-                ControlSettings.UsesMouse ? "Click the requested panther's hat, or pick it with A and D." : "Pick the requested panther's hat with A and D.") :
+            (worldMode ? "Walk up to the requested panther's hat, or click it." : "Click the requested panther's hat, or pick it with A and D.") :
         phase == Phase.Found ? $"Next, find {targetPanther + 2}: {PantherName(targetPanther + 1)}." :
         phase == Phase.RoundWon ? $"Next: {RoundHats[roundIndex + 1]} hats. Faster swaps." : "";
     public string ActionLabel => phase == Phase.RoundWon ? "NEXT ROUND" : "RETRY ROUND";
@@ -214,15 +213,14 @@ public class ShellMinigame : MonoBehaviour
     public bool ShouldClose { get; private set; }
 
     // Outdoors the player walks up to a hat and presses E; in the window A/D pick a hat and Enter
-    // (or Space or E) lifts it. With the mouse controls a click does either.
+    // (or Space or E) lifts it. A click does either.
     public string Controls
     {
         get
         {
-            bool mouse = ControlSettings.UsesMouse;
-            string act = (worldMode ? "[E]" : "[ENTER]") + (mouse ? " OR [CLICK]" : "");
+            string act = (worldMode ? "[E]" : "[ENTER]") + " OR [CLICK]";
             string close = worldMode ? "[ESC] END" : "[ESC] CLOSE";
-            string pick = mouse ? "[A/D] OR [MOUSE] PICK A HAT" : "[A/D] PICK A HAT";
+            const string pick = "[A/D] OR [MOUSE] PICK A HAT";
             return phase == Phase.Guess ? (worldMode ? $"{act} CHOOSE A HAT    {close}" : $"{pick}    {act} LIFT IT    {close}") :
                 phase == Phase.RoundWon ? $"{act} NEXT ROUND    {close}" :
                 phase == Phase.Lost ? $"{act} RETRY ROUND    {close}" : close;
@@ -660,6 +658,7 @@ public class ShellMinigame : MonoBehaviour
 
     private void ScheduleSwap()
     {
+        GameSfx.Play(GameSfx.Cue.HatShuffle, 1f, 0.06f);
         for (int i = 0; i < ActiveHatCount; i++)
         {
             hats[i].startX = hats[i].x;

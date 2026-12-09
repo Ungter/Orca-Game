@@ -7,9 +7,10 @@ using UnityEngine.SceneManagement;
 // The end credits, rolled after the winning ending's line (LighthouseMouseTrap), like a film's. On
 // black, the title screen's banner (TitleBanner: the orca leaping from behind the parchment scroll)
 // rises from the bottom of the screen with the credits under it, each role in blue and its names in
-// cream, and last a big gold THANK YOU FOR PLAYING. The guardians and the island's folk are stuck
-// down the left and right edges like stickers (white die-cut borders, a soft shadow, each at its own
-// slant), slapped on one after another as the roll starts. The roll stops with the thank-you in the
+// cream, one name a line under the first, and last a big gold THANK YOU FOR PLAYING. The guardians
+// and the island's folk are stuck down the left and right edges like stickers (white die-cut
+// borders, a soft shadow, each at its own slant), slapped on one after another as the roll starts,
+// then rocking left and right every StickerRock seconds. The roll stops with the thank-you in the
 // middle of the screen, holds it a moment, then fades to black and holds black; then the caller's
 // done runs (the game goes home to the title screen, which fades in from black), or else the scene
 // reloads onto it. Any key or click skips straight to the fade.
@@ -23,18 +24,24 @@ public sealed class EndCredits : MonoBehaviour
 {
     public const string GameTitle = TitleBanner.Title;
     public const string Thanks = "THANK YOU FOR PLAYING";
-    // Under the banner: each role, then its names.
+    // Under the banner: each role, then its names, one a line.
     public static readonly (string role, string names)[] Credits =
     {
-        ("Programmers:", "Ted, Eshan"),
-        ("3D Artist:", "Xander"),
-        ("Artists:", "Alex, Max"),
-        ("Special Guest Artist:", "Reece"),
+        ("Programmers:", "Ted Sha\nEshan Agarwal"),
+        ("3D Artist:", "Xander Kucsak"),
+        ("Artists:", "Alex Wilkins\nMaxwell Hite"),
+        ("Special Guest Artist:", "Reece Parrish"),
+        ("Music & SFX:", "Brayden Asher\nNathan Tamassia\nWyatt Leeth"),
     };
     // The folk on the stickers, down the left edge then down the right, and each one's slant in degrees.
     public static readonly Speaker[] StickerFolk =
         { Speaker.Orca, Speaker.Magician, Speaker.Iguana, Speaker.Panther, Speaker.Antelope, Speaker.Ollie };
     private static readonly float[] StickerSlant = { -11f, 7f, -5f, 9f, -7f, 12f };
+    // Once on, every StickerRock seconds each sticker tips RockAngle the other way about its own
+    // slant (neighbours in opposite step), snapping over RockSnap.
+    public const float StickerRock = 0.75f;
+    public const float RockAngle = 6f;
+    private const float RockSnap = 0.12f;
 
     // Screen pixels per art pixel at 1280x720 (as the title screen), rounded to a whole number.
     private const int PixelSize = 4;
@@ -208,10 +215,24 @@ public sealed class EndCredits : MonoBehaviour
     // From the roll's top (the orca's head) down to the scroll's top, and to each credit's top, in art pixels.
     private static float ScrollTop => TitleBanner.OrcaRise;
 
-    private static float CreditTop(int credit, int bannerScale) =>
-        ScrollTop + TitleBanner.ScrollHeight * bannerScale + BannerGap + credit * (PixelFont.CapHeight + CreditGap);
+    private static float CreditTop(int credit, int bannerScale)
+    {
+        float top = ScrollTop + TitleBanner.ScrollHeight * bannerScale + BannerGap;
+        for (int i = 0; i < credit; i++) top += CreditHeight(i) + CreditGap;
+        return top;
+    }
 
-    private static float ThanksTop(int bannerScale) => CreditTop(Credits.Length - 1, bannerScale) + PixelFont.CapHeight + ThanksGap;
+    // A credit's height in art pixels: its role's line and one more for each name after the first.
+    public static int CreditHeight(int credit) =>
+        PixelFont.CapHeight + (Credits[credit].names.Split('\n').Length - 1) * PixelFont.LineHeight;
+
+    // How wide a credit is: its role and a space, then its longest name.
+    public static int CreditWidth(int credit) => RoleWidth(Credits[credit].role) + PixelFont.Measure(Credits[credit].names);
+
+    private static int RoleWidth(string role) => PixelFont.Measure(role + " x") - PixelFont.Measure("x");
+
+    private static float ThanksTop(int bannerScale) =>
+        CreditTop(Credits.Length - 1, bannerScale) + CreditHeight(Credits.Length - 1) + ThanksGap;
 
     // How far the roll rises, from its top just below the screen until the thank-you sits in the
     // middle of the screen.
@@ -247,10 +268,10 @@ public sealed class EndCredits : MonoBehaviour
         {
             var (role, names) = Credits[i];
             float y = top + CreditTop(i, scale);
-            float x = Mathf.Floor(-PixelFont.Measure(role + " " + names) * 0.5f);
+            float x = Mathf.Floor(-CreditWidth(i) * 0.5f);
             PixelFont.Draw(x, y, role, Heading, InkShadow);
-            // The names start where the pen stands after the role and a space.
-            PixelFont.Draw(x + PixelFont.Measure(role + " x") - PixelFont.Measure("x"), y, names, Ink, InkShadow);
+            // The names start where the pen stands after the role and a space, one under another.
+            PixelFont.Draw(x + RoleWidth(role), y, names, Ink, InkShadow);
         }
         float thanksY = top + ThanksTop(scale);
         float thanksX = Mathf.Floor(-PixelFont.Measure(Thanks) * ThanksSize * 0.5f);
@@ -305,7 +326,7 @@ public sealed class EndCredits : MonoBehaviour
             bool left = slot < 3;
             var centre = new Vector2(Screen.width * (left ? 0.115f : 0.885f), Screen.height * (0.2f + 0.3f * (slot % 3)));
             GUI.matrix = previous;
-            GUIUtility.RotateAroundPivot(StickerSlant[slot % StickerSlant.Length], centre);
+            GUIUtility.RotateAroundPivot(StickerAngle(i, slot, age - StickerStart - i * StickerGap - StickerSlap), centre);
             float a = alpha * Mathf.Clamp01(t * 2f);
             var box = new Rect(centre.x - w * 0.5f, centre.y - h * 0.5f, w, h);
             float drop = h * 0.035f;
@@ -315,6 +336,20 @@ public sealed class EndCredits : MonoBehaviour
             GUI.DrawTexture(box, sticker);
         }
         GUI.matrix = previous;
+    }
+
+    // The slant of sticker index (in slot) sinceLanded seconds after it settled: its own until then,
+    // then rocking RockAngle either way of it, a step every StickerRock seconds.
+    public static float StickerAngle(int index, int slot, float sinceLanded)
+    {
+        float slant = StickerSlant[slot % StickerSlant.Length];
+        if (sinceLanded <= 0f) return slant;
+        int beat = Mathf.FloorToInt(sinceLanded / StickerRock);
+        float into = sinceLanded - beat * StickerRock;
+        float side = (beat + index) % 2 == 0 ? 1f : -1f;
+        float from = beat == 0 ? 0f : -side;
+        float snap = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(into / RockSnap));
+        return slant + Mathf.Lerp(from, side, snap) * RockAngle;
     }
 
     private static float EaseOutBack(float t)

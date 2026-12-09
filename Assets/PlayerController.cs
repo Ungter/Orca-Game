@@ -58,6 +58,10 @@ public class PlayerController : MonoBehaviour
     // The jump peaks this many times as high as jumpSpeed alone would carry it (the scene's
     // jumpSpeed of 6 alone tops out about 1.8 m up; boosted, about 3.3 m).
     public const float JumpHeightBoost = 1.8f;
+    // Gravity pulls this many times as hard as the scene's, so a jump is quick and doesn't hang
+    // (it peaks about 1.65 m up); during the potion hunt (HuntJump) it is the scene's own, the
+    // long floaty jump (about 3.3 m) that clears the fences.
+    public const float GravityBoost = 2f;
     // The way the player last walked, flat in the world; before any walk, the way the sprite
     // faces (away from the camera or towards it). The clue letter's map points its marker this way.
     private Vector3 facing;
@@ -68,11 +72,14 @@ public class PlayerController : MonoBehaviour
 
     // Scales walking speed; the clue letter's potion hunt sets it while a hunt is on.
     public float SpeedMultiplier { get; set; } = 1f;
+    // The potion hunt's high, floaty jump instead of the usual quick one (GravityBoost).
+    public bool HuntJump { get; set; }
+    private float Gravity => gravity * (HuntJump ? 1f : GravityBoost);
     // How fast the player walks right now (Orca keeps pace with it).
     public float WalkSpeed => moveSpeed * SpeedMultiplier;
     // The speed a jump takes off at.
     public float JumpTakeOffSpeed => jumpSpeed * Mathf.Sqrt(JumpHeightBoost);
-    // How high above its take-off a jump peaks.
+    // How high above its take-off the highest jump (the potion hunt's) peaks.
     public float JumpApexHeight => JumpTakeOffSpeed * JumpTakeOffSpeed / (-2f * Mathf.Min(gravity, -0.01f));
     // Which way the player faces, flat and of unit length.
     public Vector3 Facing => hasFacing ? facing : facingBack ? CameraForward() : -CameraForward();
@@ -175,7 +182,7 @@ public class PlayerController : MonoBehaviour
             verticalVelocity = JumpTakeOffSpeed;
         }
 
-        verticalVelocity += gravity * Time.deltaTime;
+        verticalVelocity += Gravity * Time.deltaTime;
 
         Vector2 input = GetMovementInput();
         Vector3 heading = CameraRight() * input.x + CameraForward() * input.y;
@@ -263,8 +270,11 @@ public class PlayerController : MonoBehaviour
         bool moving = input != Vector2.zero && walk != null && walk.Length > 0;
         if (moving)
         {
+            int stride = (int)walkTimer;
             walkTimer += deltaTime * walkFrameRate;
             next = walk[(int)walkTimer % walk.Length];
+            // Every other walk frame puts a foot down.
+            if ((int)walkTimer / 2 != stride / 2) Footstep();
         }
         else
         {
@@ -288,6 +298,16 @@ public class PlayerController : MonoBehaviour
 
         spriteRenderer.sprite = next;
         UpdateShadowCaster(next);
+    }
+
+    // A footstep on whatever is underfoot (GameSfx: grass or cobbles; nothing mid-jump or flying).
+    private void Footstep()
+    {
+        if (debugFly) return;
+        if (characterController == null) characterController = GetComponent<CharacterController>();
+        if (characterController == null) return;
+        Vector3 centre = transform.TransformPoint(characterController.center);
+        GameSfx.Footstep(centre, characterController.height * 0.5f * transform.lossyScale.y + 0.4f);
     }
 
     private static Sprite[] Pick(bool holding, Sprite[] withLantern, Sprite[] normal)

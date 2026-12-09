@@ -155,7 +155,7 @@ public sealed class TwentyOneView : System.IDisposable
             game.CurrentPhase == TwentyOneGame.Phase.TakingTiles ? (playerThrew ? "YOU ROLLED " : "ANTELOPE ROLLED ") + game.Match.LastRoll :
             playerTurn ? "YOUR TURN" : "ANTELOPE'S TURN";
         message.text = game.Match.TurnCount == 0 ? "STOP THE DIE ON 1, 2 OR 3." :
-            game.CurrentPhase == TwentyOneGame.Phase.Throwing ? "THE DIE IS ROLLING..." :
+            game.CurrentPhase == TwentyOneGame.Phase.Throwing ? "" :
             (playerThrew ? "YOU" : "ANTELOPE") +
             " TOOK " + game.Match.LastRoll + (game.Match.LastRoll == 1 ? " TILE." : " TILES.");
         controls.text = choosing ? "[1] YES   [2] NO   [LEFT/RIGHT] SELECT   [ENTER] CHOOSE   [ESC] LEAVE" :

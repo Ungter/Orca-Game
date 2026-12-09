@@ -205,23 +205,6 @@ public class MouseTrapMusicTests
     }
 
     [Test]
-    public void PausedTheMusicIsSilentAndKeepsItsPlace()
-    {
-        MouseTrapScore score = NewScore();
-        score.Start();
-        Play(score, 10.0);
-        score.Paused = true;
-        score.ToSea(3.7);
-        foreach (float sample in Play(score, 1.0)) Assert.AreEqual(0f, sample);
-        Assert.AreEqual(10.0, score.Position, 1e-3);
-        Assert.AreEqual(Part.IslandIntro, score.CurrentPart, "What was asked waits too.");
-        score.Paused = false;
-        Play(score, 0.001);
-        Assert.AreEqual(10.001, score.Position, 1e-3, "On from where it was.");
-        PlayUntil(score, Part.SeaBuild, 1.0);
-    }
-
-    [Test]
     public void TheMusicIsImportedAsItsCueSheetExpects()
     {
         foreach ((string path, int frames) in new[] { (MouseTrapMusic.IslandClipPath, 3697920), (MouseTrapMusic.SeaClipPath, 4195637) })

@@ -4,12 +4,12 @@ using UnityEngine.SceneManagement;
 
 // Esc pauses the game: the scene dims behind a parchment "PAUSED" banner and wooden RESUME,
 // SETTINGS, KEYBINDS and HOME buttons, drawn with the inventory HUD's pixel art and PixelFont.
-// W/S (arrows) pick a button and Enter presses it; the mouse (with the mouse controls) clicks one.
-// SETTINGS opens the settings page shared with the title screen (SettingsPanel: MAX FPS,
-// BRIGHTNESS, CONTROLS, MOUSE SENSITIVITY, TURN SPEED); KEYBINDS swaps the menu for a list of every
-// control (for the controls chosen); Esc or BACK goes back from either. HOME reloads the scene onto
-// the title screen. Runs before InventoryInspection so Esc closes an open inspection instead of
-// pausing.
+// W/S (arrows) pick a button and Enter presses it; the mouse clicks one. SETTINGS opens the
+// settings page shared with the title screen (SettingsPanel: GRAPHICS, SOUND, MOUSE SENSITIVITY);
+// KEYBINDS swaps the menu for a list of every control; Esc or BACK goes back from either. HOME
+// reloads the scene onto the title screen. Runs before InventoryInspection so Esc closes an open
+// inspection instead of pausing. The game stops (Time.timeScale 0) but every sound plays on, so
+// the volumes on the settings' SOUND page can be heard as they change.
 [DefaultExecutionOrder(-200)]
 public class PauseMenu : MonoBehaviour
 {
@@ -34,36 +34,23 @@ public class PauseMenu : MonoBehaviour
     private const int KeybindsButton = 2;
     private const int HomeButton = 3;
 
-    private static string[,] Keybinds
+    private static readonly string[,] Keybinds =
     {
-        get
-        {
-            bool mouse = ControlSettings.UsesMouse;
-            var rows = new System.Collections.Generic.List<(string key, string action)>
-            {
-                ("[WASD]", "MOVE"),
-                ("[SPACE]", "JUMP / STACK LIGHTHOUSE"),
-                mouse ? ("[MOUSE] [J] [L]", "LOOK AROUND / TURN CAMERA") : ("[J] [L]", "TURN CAMERA"),
-                ("[I]", "SHOW INVENTORY"),
-                ("[E]", "INTERACT / TALK"),
-                ("[ENTER]", "CONTINUE TALKING"),
-                (mouse ? "[DRAG] [A-Z]" : "[ARROWS] [A-Z]", "ARRANGE STATUE LETTERS"),
-                ("[1-5]", "OPEN ITEM"),
-                (mouse ? "[WHEEL] [Z] [X]" : "[Z] [X]", "ZOOM FROM THE LIGHTHOUSE"),
-            };
-            if (mouse)
-            {
-                rows.Add(("[CLICK]", "PICK HATS / BUTTONS / CHOICES"));
-                rows.Add(("[ALT]", "FREE THE CURSOR"));
-            }
-            rows.Add(("[H]", "SHOW CONTROLS"));
-            rows.Add(("[ESC]", "PAUSE"));
-            rows.Add(("[`]", "DEBUG TOOLS"));
-            var binds = new string[rows.Count, 2];
-            for (int i = 0; i < rows.Count; i++) { binds[i, 0] = rows[i].key; binds[i, 1] = rows[i].action; }
-            return binds;
-        }
-    }
+        { "[WASD]", "MOVE" },
+        { "[SPACE]", "JUMP / STACK LIGHTHOUSE" },
+        { "[MOUSE]", "LOOK AROUND" },
+        { "[I]", "SHOW INVENTORY" },
+        { "[E]", "INTERACT / TALK" },
+        { "[ENTER]", "CONTINUE TALKING" },
+        { "[DRAG] [A-Z]", "ARRANGE STATUE LETTERS" },
+        { "[1-5]", "OPEN ITEM" },
+        { "[WHEEL] [Z] [X]", "ZOOM FROM THE LIGHTHOUSE" },
+        { "[CLICK]", "PICK HATS / BUTTONS / CHOICES" },
+        { "[ALT]", "FREE THE CURSOR" },
+        { "[H]", "SHOW CONTROLS" },
+        { "[ESC]", "PAUSE" },
+        { "[`]", "DEBUG TOOLS" },
+    };
 
     // Layout in art pixels, measured down from the menu origin.
     private const int BannerHeight = 14;
@@ -126,7 +113,8 @@ public class PauseMenu : MonoBehaviour
         {
             if (IsPaused && CurrentView != View.Main)
             {
-                ShowView(View.Main);
+                // On the settings' GRAPHICS or SOUND page, back to their main page first.
+                if (CurrentView != View.Settings || !settings.Escape()) ShowView(View.Main);
             }
             else if (IsPaused)
             {
@@ -236,7 +224,6 @@ public class PauseMenu : MonoBehaviour
         selectedButton = ResumeButton;
         previousTimeScale = Time.timeScale;
         Time.timeScale = 0f;
-        AudioListener.pause = true;
     }
 
     private void Resume()
@@ -247,7 +234,6 @@ public class PauseMenu : MonoBehaviour
         }
         IsPaused = false;
         Time.timeScale = previousTimeScale;
-        AudioListener.pause = false;
         PlayerPrefs.Save();
     }
 

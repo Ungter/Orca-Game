@@ -37,7 +37,7 @@ public class ClueMinigame : MonoBehaviour
     // a border doesn't eat steps.
     private const float BorderGrace = 0.6f;
     private const float CollectRadius = 1.3f;
-    // Walk speed while a hunt is on.
+    // Walk speed while a hunt is on (with the high jump, PlayerController.HuntJump).
     private const float HuntSpeedBoost = 1.6f;
     // Taller than the player's jump peaks (PlayerController.JumpApexHeight, about 3.3 m), so a
     // jump never tops the light walls round them.
@@ -214,6 +214,8 @@ public class ClueMinigame : MonoBehaviour
         if (mover == null && player != null) mover = player.GetComponent<PlayerController>();
         if (mover == null || boosted == on) return;
         mover.SpeedMultiplier = on ? HuntSpeedBoost : 1f;
+        // And the floaty jump that clears the fences.
+        mover.HuntJump = on;
         boosted = on;
     }
 
@@ -396,6 +398,8 @@ public class ClueMinigame : MonoBehaviour
         State = HuntState.Playing;
         DrawTrail(at);
         RedrawMarks();
+        // The light walls switch on round the player.
+        GameSfx.Play(GameSfx.Cue.HuntWalls);
         return true;
     }
 
@@ -427,6 +431,8 @@ public class ClueMinigame : MonoBehaviour
             return;
         }
         StepsLeft -= crossed;
+        // The walls switch over to the new cell.
+        GameSfx.Play(GameSfx.Cue.HuntWalls, 0.7f, 0.04f);
     }
 
     private void Collect(Potion potion)
@@ -434,8 +440,11 @@ public class ClueMinigame : MonoBehaviour
         potion.Collected = true;
         potion.Pop = 0f;
         RedrawMarks();
+        GameSfx.Play(GameSfx.Cue.PotionPickup, 1f, 0.03f);
         if (PotionsLeft > 0) return;
         State = HuntState.Found;
+        // The alchemist's house lights up on the map.
+        GameSfx.Play(GameSfx.Cue.HouseFound);
         // Up comes the letter, with the alchemist's house glowing on it.
         if (!Blocked) SetHeld(true);
     }

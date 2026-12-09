@@ -36,6 +36,8 @@ public sealed class OpeningVoyage : IDisposable
     private const float JumpDuration = 0.75f;
     private const float JumpHeight = 1.4f;
     private const float PromptFadeSeconds = 0.4f;
+    // The sail rolls up over the last seconds of the crossing, so it is up before the jump ashore.
+    private const float SailRollLead = 2f;
     // The camera rides this far behind the player, this far to their right and this high above
     // their feet, looking at a point this far ahead.
     private const float CameraBehind = 5.5f;
@@ -50,6 +52,7 @@ public sealed class OpeningVoyage : IDisposable
     private readonly GameObject boat;
     private readonly Collider hull;
     private readonly BoatFit fit;
+    private readonly BoatSail sail;
     private readonly Quaternion heading;
     // Out from the dock to sea; the boat travels the other way.
     private readonly Vector3 outward;
@@ -100,6 +103,11 @@ public sealed class OpeningVoyage : IDisposable
         UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(boat, player.gameObject.scene);
         fit = BoatFit.Fit(boat, player);
         hull = boat.GetComponent<Collider>();
+        sail = BoatSail.Of(boat);
+        sail.SetFurl(0f);
+        BoatWake wake = boat.GetComponent<BoatWake>();
+        if (wake == null) wake = boat.AddComponent<BoatWake>();
+        wake.Configure(fit.Length, fit.Beam);
         // In line with the walkway, its bow just short of the dock's end.
         Vector3 tip = landing + outward * LandingInset;
         moored = new Vector3(tip.x, seaLevel, tip.z) + outward * (BowGap + fit.Length * 0.5f);
@@ -163,9 +171,12 @@ public sealed class OpeningVoyage : IDisposable
         switch (CurrentPhase)
         {
             case Phase.Drifting:
+                GameSfx.Sail();
                 float progress = Mathf.Clamp01(time / duration);
-                // Easing out: the boat slows as it comes up to the dock.
+                // Easing out: the boat slows as it comes up to the dock, rolling its sail up.
                 PlaceBoat(Vector3.Lerp(start, moored, 1f - (1f - progress) * (1f - progress)), false);
+                float lead = Mathf.Min(SailRollLead, duration);
+                sail.SetFurl((time - (duration - lead)) / lead);
                 player.PlaceOnGround(deck);
                 anchor = deck;
                 if (progress >= 1f)
@@ -175,6 +186,7 @@ public sealed class OpeningVoyage : IDisposable
                 }
                 break;
             case Phase.Waiting:
+                sail.SetFurl(1f);
                 PlaceBoat(moored, false);
                 player.PlaceOnGround(deck);
                 anchor = deck;
@@ -237,6 +249,8 @@ public sealed class OpeningVoyage : IDisposable
         {
             PlaceBoat(moored, true);
             hull.enabled = true;
+            // Moored, its sail stays rolled up.
+            sail.SetFurl(1f);
         }
         if (player != null)
         {

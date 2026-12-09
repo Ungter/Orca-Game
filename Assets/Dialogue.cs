@@ -407,6 +407,8 @@ public sealed class DialogueRunner
                 if (VisibleCharacters >= text.Length)
                     CurrentState = Current.AsksName ? State.Naming :
                         index == lines.Count - 1 && choices != null ? State.Choosing : State.Waiting;
+                // The speaker's voice runs while the words are still coming.
+                if (CurrentState == State.Typing) GameSfx.Talk(Current.Speaker);
                 break;
             case State.Waiting:
                 if (input.Advance || input.Click) Next();

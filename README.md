@@ -67,18 +67,20 @@ guardians' spirits to help.
 
 ## 🎮 Controls
 
-| Action | Mouse + keys | Keyboard only |
-| --- | --- | --- |
-| Move | `W` `A` `S` `D` | `W` `A` `S` `D` |
-| Look / turn the camera | Mouse | `J` `L` |
-| Jump | `Space` | `Space` |
-| Interact / talk | `E` | `E` |
-| Continue talking | `Enter` or click | `Enter` |
-| Inventory | `I` | `I` |
-| Open an item | `1`-`5` | `1`-`5` |
-| Pause / keybinds | `Esc` | `Esc` |
+The game plays with the mouse and keys.
 
-Pick the control mode under **SETTINGS** on the title screen or the pause menu. `H` hides the
+| Action | Keys |
+| --- | --- |
+| Move | `W` `A` `S` `D` |
+| Look around | Mouse |
+| Jump | `Space` |
+| Interact / talk | `E` |
+| Continue talking | `Enter` or click |
+| Inventory | `I` |
+| Open an item | `1`-`5` |
+| Pause / keybinds | `Esc` |
+
+Mouse sensitivity is under **SETTINGS** on the title screen or the pause menu. `H` hides the
 controls panel.
 
 ## 🛠️ Getting started
@@ -111,10 +113,12 @@ to the final game's music and fog, and names the files involved so you can jump 
 
 | Role | Names |
 | --- | --- |
-| Programmers | Ted, Eshan |
-| 3D Artist | Xander |
-| Artists | Alex, Max |
-| Special Guest Artist | Reece |
+| Programmers | Ted Sha, Eshan Agarwal |
+| 3D Artist | Xander Kucsak |
+| Artists | Alex Wilkins, Maxwell Hite |
+| Special Guest Artist | Reece Parrish |
+| Music | Brayden Asher, Nathan Tamassia, Wyatt Leeth |
+| SFX | Brayden Asher, Nathan Tamassia, Wyatt Leeth |
 
 <div align="center">
 

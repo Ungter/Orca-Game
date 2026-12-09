@@ -175,8 +175,13 @@ public class PlayerLanternTests
         Step(controller, Vector2.up);
         Assert.AreEqual(backWalk[0], sprite.sprite, "From behind the body hides the lantern.");
         Assert.Greater(lantern.Glow.transform.localPosition.z, 0f, "Facing away, it hangs in front of them.");
+        Assert.IsTrue(lantern.FacingAway);
+        Assert.IsTrue(lantern.Glow.enabled, "Its light still falls round the player (only its glow hides).");
         Step(controller, Vector2.zero);
         Assert.AreEqual(backIdle, sprite.sprite);
+        Step(controller, Vector2.down);
+        Assert.IsFalse(lantern.FacingAway, "Turned round, the lantern shows again.");
+        Assert.IsTrue(lantern.Glow.enabled);
 
         lantern.SetEquipped(false);
         Step(controller, Vector2.down);

@@ -895,6 +895,30 @@ public class MouseTrapBoardTests
         Assert.AreEqual(new System.Random(3).NextDouble(), island.Random.NextDouble(), 0.0, "The search rolls no dice.");
     }
 
+    // A wall whose last turn is the one that shuts him in stays up: he is checked first, and only
+    // when he still has a way out do the walls whose time is up fade.
+    [Test]
+    public void TheWallsThatShutHimInStayUpEvenOnTheirLastTurn()
+    {
+        var hub = new Hex(0, 0);
+        var board = new MouseTrapBoard(Disk(4), null, 1, hub) { StrikeLife = 1 };
+        var ring = new Hex[6];
+        for (int d = 0; d < 6; d++) ring[d] = hub.Neighbour(d);
+        for (int d = 0; d < 6; d++) Assert.IsTrue(board.Strike(ring[d]));
+        Assert.AreEqual(1, board.TurnsLeft(ring[0]), "Each wall holds for this one turn of his.");
+        Assert.AreEqual(MouseTrapBoard.StepKind.Trapped, board.MouseTurn().Kind);
+        Assert.AreEqual(MouseTrapBoard.Outcome.Trapped, board.State);
+        Assert.IsEmpty(board.Faded, "Shut in: nothing fades...");
+        foreach (Hex wall in ring) Assert.IsTrue(board.IsSunk(wall), "...every wall round him stays.");
+
+        // With a way out left, the walls whose time is up fade as before.
+        var open = new MouseTrapBoard(Disk(4), null, 1, hub) { StrikeLife = 1 };
+        for (int d = 0; d < 5; d++) Assert.IsTrue(open.Strike(ring[d]));
+        Assert.AreEqual(MouseTrapBoard.StepKind.Moved, open.MouseTurn().Kind);
+        Assert.AreEqual(5, open.Faded.Count);
+        foreach (Hex wall in ring) Assert.IsFalse(open.IsSunk(wall));
+    }
+
     [Test]
     public void ResetClearsEveryNewRuleButKeepsTheSettings()
     {

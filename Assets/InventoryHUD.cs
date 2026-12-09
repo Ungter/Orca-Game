@@ -45,6 +45,11 @@ public class InventoryHUD : MonoBehaviour
     private static readonly Color ParchmentDim = new Color32(200, 168, 114, 255);
     private static readonly Color Gold = new Color32(242, 211, 107, 255);
     private static readonly Color Outline = new Color32(26, 15, 10, 220);
+    // The halo round the lantern's slot while it is held: warm, three art pixels deep, breathing.
+    private static readonly Color LanternGlow = new Color32(255, 196, 92, 255);
+    private const int GlowRings = 3;
+    private const float GlowStrength = 0.4f;
+    private const float GlowBreath = 2.4f;
 
     private InventorySystem inventory;
     private bool expanded;
@@ -298,6 +303,8 @@ public class InventoryHUD : MonoBehaviour
             float a = alpha * out01;
             var frame = new Rect(x, y, SlotWidth, SlotHeight);
 
+            if (occupied && PlayerLantern.Handles(item) && PlayerLantern.Current != null && PlayerLantern.Current.Equipped)
+                DrawLanternGlow(frame, a);
             GUI.color = new Color(1f, 1f, 1f, a);
             (occupied ? slotFilledStyle : slotStyle).Draw(frame, false, false, false, false);
 
@@ -312,6 +319,22 @@ public class InventoryHUD : MonoBehaviour
 
             Color number = occupied ? Gold : new Color(ParchmentDim.r, ParchmentDim.g, ParchmentDim.b, 0.55f);
             PixelFont.Draw(well.x, well.y, (i + 1).ToString(), number, Outline);
+        }
+    }
+
+    // Rings of warm light round the slot's frame, fainter further out, without their corner pixels
+    // so the halo is rounded like the frame.
+    private static void DrawLanternGlow(Rect frame, float alpha)
+    {
+        float breath = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * GlowBreath);
+        for (int ring = 1; ring <= GlowRings; ring++)
+        {
+            GUI.color = new Color(LanternGlow.r, LanternGlow.g, LanternGlow.b, alpha * breath * GlowStrength / ring);
+            float x = frame.x - ring, y = frame.y - ring, w = frame.width + ring * 2, h = frame.height + ring * 2;
+            GUI.DrawTexture(new Rect(x + 1, y, w - 2, 1), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + 1, y + h - 1, w - 2, 1), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x, y + 1, 1, h - 2), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(x + w - 1, y + 1, 1, h - 2), Texture2D.whiteTexture);
         }
     }
 

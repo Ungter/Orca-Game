@@ -9,6 +9,8 @@ public class BusyNotice : MonoBehaviour
     public const float Duration = 3f;
     private const float FadeTime = 0.25f;
     private const int PixelSize = 3;
+    // In front of the inventory (0), behind the menus and conversations.
+    private const int Depth = -50;
 
     private static BusyNotice instance;
     private string message;
@@ -43,6 +45,8 @@ public class BusyNotice : MonoBehaviour
 
     private void OnGUI()
     {
+        // Set on every event, before any return: Unity orders the GUI scripts by it.
+        GUI.depth = Depth;
         if (Event.current.type != EventType.Repaint || shown >= Duration || TitleScreen.IsOpen || PauseMenu.IsPaused) return;
         float opacity = Mathf.Clamp01(shown / FadeTime) * Mathf.Clamp01((Duration - shown) / FadeTime);
         CinematicOverlay.DrawMessage(message, opacity, PixelSize);

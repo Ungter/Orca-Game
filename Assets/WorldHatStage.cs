@@ -4,8 +4,8 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 // Real world sprites in front of the doorway, with only instructions and the reward on the HUD.
-// The player walks up to a hat and presses E to choose it, or, with the mouse controls
-// (ControlSettings), points at a hat and clicks it from wherever they stand. In the two-panther rounds a big pixel
+// The player walks up to a hat and presses E to choose it, or points at a hat and clicks it from
+// wherever they stand. In the two-panther rounds a big pixel
 // "1" / "2" (HatPose.order) is projected onto each lifted hat above its panther during the reveal.
 public class WorldHatStage : MonoBehaviour
 {

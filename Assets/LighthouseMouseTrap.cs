@@ -46,9 +46,9 @@ using UnityEngine.SceneManagement;
 // away: the losing line shows with TRY AGAIN (E, Space, Enter or a click), which starts the sea
 // again from where it began, the spirits renewed.
 //
-// The view can zoom in on the aimed hex and back out: the mouse wheel, or Z (in) and X (out). With
-// the mouse controls (ControlSettings) the mouse plays too: pointing at a hex aims the light
-// there, a click strikes it, and a click on a spirit's head calls on that spirit.
+// The view can zoom in on the aimed hex and back out: the mouse wheel, or Z (in) and X (out). The
+// mouse plays too: pointing at a hex aims the light there, a click strikes it, and a click on a
+// spirit's head calls on that spirit.
 //
 // While it runs, the moonlight is turned to fall from the lighthouse, the lighthouse's turning
 // beam is put out, and the aim is a six-sided shaft from the lantern whose foot lights exactly the
@@ -106,8 +106,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float TextHoldTime = 4.5f;
     public const string TryAgainText = "TRY AGAIN";
     // The controls up top, for the controls chosen.
-    public const string KeysControlsLine = "[WASD] AIM    [SPACE] OR [E] STRIKE    [1-4] SPIRITS    [Z] [X] ZOOM";
-    public const string MouseControlsLine = "[MOUSE/WASD] AIM   [CLICK/SPACE] STRIKE   [1-4] SPIRITS   [WHEEL] ZOOM";
+    public const string ControlsLine = "[MOUSE/WASD] AIM   [CLICK/SPACE] STRIKE   [1-4] SPIRITS   [WHEEL] ZOOM";
     // Where the villain may start, one picked at random each go: hexes of the island's board five or
     // six steps from the shore from which the search below (MouseTrapBoard.StrikesToTrap) finds
     // strikes sure to shut him in however he runs by the shortest way, the first SpawnFreeStrikes of
@@ -3239,7 +3238,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         // turn before the wind fills his sail.
         if ((playing || CurrentPhase == Phase.StageBreak || CurrentPhase == Phase.DarkBreak) && !PauseMenu.IsPaused)
         {
-            Centred(22f, ControlSettings.UsesMouse ? MouseControlsLine : KeysControlsLine, p, Color.white);
+            Centred(22f, ControlsLine, p, Color.white);
             Centred(22f + line, StageNames[(int)CurrentStage], p, Gold);
             // In the fog: the way to win.
             if (CurrentStage == Stage.Dark && (playing || CurrentPhase == Phase.DarkBreak) && beamOn > 0f)

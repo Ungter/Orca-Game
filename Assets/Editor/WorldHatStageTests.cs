@@ -147,13 +147,8 @@ public class WorldHatStageTests
         game.StartWorldPlayback();
         Assert.AreEqual("[ESC] END", game.Controls);
         for (int i = 0; i < 2000 && !game.AcceptsGuess; i++) Call("Tick", 0.05f);
-        ControlMode before = ControlSettings.Mode;
-        try
         {
-            ControlSettings.Set(ControlMode.KeyboardOnly, false);
-            Assert.AreEqual("[E] CHOOSE A HAT    [ESC] END", game.Controls);
-            ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
-            Assert.AreEqual("[E] OR [CLICK] CHOOSE A HAT    [ESC] END", game.Controls, "With the mouse a click chooses too.");
+            Assert.AreEqual("[E] OR [CLICK] CHOOSE A HAT    [ESC] END", game.Controls, "A click chooses too.");
             Call("UpdateVisuals");
             string shown = root.GetComponent<WorldHatStage>().Hud.Find("Controls").GetComponent<PixelText>().text;
             Assert.AreEqual(game.Controls, shown);
@@ -161,7 +156,6 @@ public class WorldHatStageTests
             StringAssert.DoesNotContain("J/L", shown);
             StringAssert.DoesNotContain("WALK AWAY", shown);
         }
-        finally { ControlSettings.Set(before, false); }
     }
 
     // With the mouse controls a hat can be pointed at from anywhere: the pointer finds the hat drawn

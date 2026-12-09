@@ -2,9 +2,8 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // The follow camera: it orbits the player at the offset's distance, looking at their head, and
-// pulls in when a wall is in the way. J and L turn it round the player (times the settings' TURN
-// SPEED); with the mouse controls (ControlSettings.IsLooking) moving the mouse turns it too (times
-// MOUSE SENSITIVITY), left/right round the player and up/down within limits: never steeply down on
+// pulls in when a wall is in the way. While the player roams free (ControlSettings.IsLooking)
+// moving the mouse turns it (times the settings' MOUSE SENSITIVITY), left/right round the player and up/down within limits: never steeply down on
 // the player (MaxPitch), where the sprites would look flat, and only somewhat up (MinPitch). Below
 // CameraFloor the camera itself stays put, just over the player's head height, and the view tilts
 // up from there instead, so looking up never drags the camera through the ground.
@@ -21,7 +20,6 @@ public class CameraFollow : MonoBehaviour
     [SerializeField] private Transform target;
     [SerializeField] private Vector3 offset = new Vector3(0f, 4f, -6f);
     [SerializeField] private Vector3 lookAtHeight = new Vector3(0f, 1f, 0f);
-    [SerializeField] private float rotationSpeed = 90f;
     [SerializeField] private float collisionRadius = 0.2f;
     [SerializeField] private float wallPadding = 0.1f;
     [SerializeField] private float zoomOutSpeed = 8f;
@@ -110,15 +108,6 @@ public class CameraFollow : MonoBehaviour
             return;
         }
 
-        // J rotates the camera clockwise around the player, L counter-clockwise.
-        // Viewed from above, decreasing the angle moves clockwise.
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && !TitleScreen.IsOpen && !CachudCallout.IsOpen)
-        {
-            float turn = rotationSpeed * ControlSettings.TurnSpeed * Time.deltaTime;
-            if (keyboard.jKey.isPressed) cameraAngle -= turn;
-            if (keyboard.lKey.isPressed) cameraAngle += turn;
-        }
         Mouse mouse = ControlSettings.Mouse;
         if (mouse != null && !hasTrick && ControlSettings.IsLooking) Look(mouse.delta.ReadValue());
 

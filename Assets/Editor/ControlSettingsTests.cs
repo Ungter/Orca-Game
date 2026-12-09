@@ -4,34 +4,28 @@ using UnityEngine;
 
 public class ControlSettingsTests
 {
-    private ControlMode before;
-    private float sensitivity, turnSpeed;
+    private float sensitivity;
     private int frameStop;
     private float brightness;
-    private readonly string[] keys = { ControlSettings.PrefsKey, ControlSettings.SensitivityKey, ControlSettings.TurnSpeedKey, FrameRateSetting.PrefsKey, BrightnessSetting.PrefsKey };
+    private readonly string[] keys = { ControlSettings.SensitivityKey, FrameRateSetting.PrefsKey, FrameRateSetting.VSyncKey, BrightnessSetting.PrefsKey };
     private readonly System.Collections.Generic.Dictionary<string, string> saved = new System.Collections.Generic.Dictionary<string, string>();
 
     [SetUp]
     public void SetUp()
     {
-        before = ControlSettings.Mode;
         sensitivity = ControlSettings.Sensitivity;
-        turnSpeed = ControlSettings.TurnSpeed;
         frameStop = FrameRateSetting.Stop;
         brightness = BrightnessSetting.Value;
         saved.Clear();
         foreach (string key in keys)
             if (PlayerPrefs.HasKey(key)) saved[key] = PlayerPrefs.GetInt(key, int.MinValue) != int.MinValue ? "i" + PlayerPrefs.GetInt(key) : "f" + PlayerPrefs.GetFloat(key);
         ControlSettings.SetSensitivity(1f, false);
-        ControlSettings.SetTurnSpeed(1f, false);
     }
 
     [TearDown]
     public void TearDown()
     {
-        ControlSettings.Set(before, false);
         ControlSettings.SetSensitivity(sensitivity, false);
-        ControlSettings.SetTurnSpeed(turnSpeed, false);
         FrameRateSetting.SetStop(frameStop);
         BrightnessSetting.Set(brightness);
         foreach (string key in keys)
@@ -42,34 +36,11 @@ public class ControlSettingsTests
         }
     }
 
+    // The game plays with the mouse and keys only: every handler gets the mouse there is.
     [Test]
-    public void TheChoiceIsSavedAndKeyboardOnlyHidesTheMouseFromEveryone()
+    public void EveryHandlerGetsTheMouse()
     {
-        ControlSettings.Set(ControlMode.KeyboardOnly);
-        Assert.IsFalse(ControlSettings.UsesMouse);
-        Assert.IsNull(ControlSettings.Mouse, "Mouse handlers get no mouse.");
-        Assert.IsFalse(ControlSettings.WantsLook(), "No mouse look.");
-        Assert.IsFalse(ControlSettings.IsLooking);
-        Assert.AreEqual(ControlSettings.KeyboardLabel, ControlSettings.Label(ControlSettings.Mode));
-        ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
-        ControlSettings.Load();
-        Assert.AreEqual(ControlMode.KeyboardOnly, ControlSettings.Mode, "Kept in PlayerPrefs.");
-        ControlSettings.Toggle();
-        Assert.IsTrue(ControlSettings.UsesMouse);
-        ControlSettings.Load();
-        Assert.AreEqual(ControlMode.MouseAndKeyboard, ControlSettings.Mode);
-        Assert.AreEqual(ControlSettings.MouseLabel, ControlSettings.Label(ControlSettings.Mode));
-    }
-
-    [Test]
-    public void UnknownSavedValuesFallBackToMouseAndKeys()
-    {
-        PlayerPrefs.SetInt(ControlSettings.PrefsKey, 42);
-        ControlSettings.Load();
-        Assert.AreEqual(ControlMode.MouseAndKeyboard, ControlSettings.Mode);
-        PlayerPrefs.DeleteKey(ControlSettings.PrefsKey);
-        ControlSettings.Load();
-        Assert.AreEqual(ControlSettings.Default, ControlSettings.Mode);
+        Assert.AreSame(UnityEngine.InputSystem.Mouse.current, ControlSettings.Mouse);
     }
 
     // Moving the mouse right turns the follow view right, up tilts it up (the camera drops), and the
@@ -127,86 +98,142 @@ public class ControlSettingsTests
         }
     }
 
-    // The shared settings page: keys pick a row and change it, CONTROLS is a pair of buttons (not a
-    // slider), the mouse drags sliders and clicks buttons, and BACK says so.
+    // The shared settings page: GRAPHICS, SOUND, MOUSE SENSITIVITY and BACK; GRAPHICS and SOUND open
+    // pages of their own that BACK (or Esc) leaves; the mouse drags sliders and clicks buttons, the
+    // keys work too, and BACK on the main page says so. No controls choice, no turn speed, no help line.
     [Test]
     public void TheSettingsPageChangesEverySettingWithKeysOrTheMouse()
     {
-        ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
-        var panel = new SettingsPanel();
-        panel.Open();
-        Assert.AreEqual((int)SettingsPanel.Row.MaxFps, panel.Focus);
-        FrameRateSetting.SetStop(0);
-        panel.HandleKeys(0, 1, false);
-        Assert.AreEqual(1, FrameRateSetting.Stop, "D raises MAX FPS a stop.");
-
-        panel.HandleKeys(1, 0, false);
-        panel.HandleKeys(1, 0, false);
-        Assert.AreEqual((int)SettingsPanel.Row.Controls, panel.Focus);
-        panel.HandleKeys(0, -1, false);
-        Assert.AreEqual(ControlMode.KeyboardOnly, ControlSettings.Mode, "A picks KEYBOARD.");
-        panel.HandleKeys(0, 0, true);
-        Assert.AreEqual(ControlMode.MouseAndKeyboard, ControlSettings.Mode, "Enter flips it.");
-        Assert.AreEqual(2, SettingsPanel.StopCount(SettingsPanel.Row.Controls), "Two buttons.");
-
-        panel.HandleKeys(1, 0, false);
-        panel.HandleKeys(0, 1, false);
-        Assert.AreEqual(1.25f, ControlSettings.Sensitivity, 1e-4f, "MOUSE SENSITIVITY up a stop.");
-        panel.HandleKeys(1, 0, false);
-        panel.HandleKeys(0, -1, false);
-        Assert.AreEqual(0.75f, ControlSettings.TurnSpeed, 1e-4f, "TURN SPEED down a stop.");
-        float music = MusicSetting.Volume;
+        bool vsync = FrameRateSetting.VSync;
+        float music = MusicSetting.Volume, sfx = SfxSetting.Volume, ambience = AmbienceSetting.Volume;
         try
         {
-            MusicSetting.Set(0.5f, false);
-            panel.HandleKeys(1, 0, false);
-            Assert.AreEqual((int)SettingsPanel.Row.Music, panel.Focus);
+            CollectionAssert.AreEqual(new[] { SettingsPanel.Row.Graphics, SettingsPanel.Row.Sound, SettingsPanel.Row.Sensitivity, SettingsPanel.Row.Back },
+                SettingsPanel.RowsOf(SettingsPanel.Page.Main));
+            CollectionAssert.AreEqual(new[] { SettingsPanel.Row.MaxFps, SettingsPanel.Row.VSync, SettingsPanel.Row.Brightness, SettingsPanel.Row.Back },
+                SettingsPanel.RowsOf(SettingsPanel.Page.Graphics));
+            CollectionAssert.AreEqual(new[] { SettingsPanel.Row.Sfx, SettingsPanel.Row.Ambience, SettingsPanel.Row.Music, SettingsPanel.Row.Back },
+                SettingsPanel.RowsOf(SettingsPanel.Page.Sound));
+
+            var panel = new SettingsPanel();
+            panel.Open();
+            Assert.AreEqual(SettingsPanel.Page.Main, panel.CurrentPage);
+            Assert.AreEqual(SettingsPanel.Row.Graphics, panel.Focused);
+            Assert.IsFalse(panel.HandleKeys(0, 0, true));
+            Assert.AreEqual(SettingsPanel.Page.Graphics, panel.CurrentPage, "Enter on GRAPHICS opens it.");
+            Assert.AreEqual(SettingsPanel.Row.MaxFps, panel.Focused);
+            FrameRateSetting.SetVSync(false);
+            FrameRateSetting.SetStop(0);
             panel.HandleKeys(0, 1, false);
-            Assert.AreEqual(0.6f, MusicSetting.Volume, 1e-4f, "MUSIC up a stop.");
+            Assert.AreEqual(1, FrameRateSetting.Stop, "D raises MAX FPS a stop.");
+            panel.HandleKeys(1, 1, false);
+            Assert.AreEqual(SettingsPanel.Row.VSync, panel.Focused);
+            Assert.IsTrue(FrameRateSetting.VSync, "D picks ON.");
+            Assert.AreEqual(1, QualitySettings.vSyncCount);
+            Assert.AreEqual("VSYNC", SettingsPanel.ValueText(SettingsPanel.Row.MaxFps), "The cap waits while vsync is on.");
+            panel.HandleKeys(0, 0, true);
+            Assert.IsFalse(FrameRateSetting.VSync, "Enter flips it.");
+            Assert.AreEqual(0, QualitySettings.vSyncCount);
+            Assert.AreEqual(FrameRateSetting.Value, Application.targetFrameRate, "The cap holds again.");
+            BrightnessSetting.Set(BrightnessSetting.StopValue(1));
+            panel.HandleKeys(1, 1, false);
+            Assert.AreEqual(SettingsPanel.Row.Brightness, panel.Focused, "BRIGHTNESS is a graphics setting now.");
+            Assert.AreEqual(2, BrightnessSetting.NearestStop(BrightnessSetting.Value));
+            Assert.IsFalse(panel.HandleKeys(5, 0, true), "BACK on a page...");
+            Assert.AreEqual(SettingsPanel.Page.Main, panel.CurrentPage, "...goes back to the main page...");
+            Assert.AreEqual(SettingsPanel.Row.Graphics, panel.Focused, "...on the button that led there.");
+
+            panel.HandleKeys(1, 0, false);
+            Assert.AreEqual(SettingsPanel.Row.Sound, panel.Focused);
+            panel.HandleKeys(0, 1, false);
+            Assert.AreEqual(SettingsPanel.Page.Sound, panel.CurrentPage, "D opens SOUND too.");
+            SfxSetting.Set(0.5f, false);
+            AmbienceSetting.Set(0.5f, false);
+            MusicSetting.Set(0.5f, false);
+            panel.HandleKeys(0, 1, false);
+            Assert.AreEqual(0.6f, SfxSetting.Volume, 1e-4f, "SFX up a stop.");
+            panel.HandleKeys(1, -1, false);
+            Assert.AreEqual(0.4f, AmbienceSetting.Volume, 1e-4f, "AMBIENCE down a stop.");
+            panel.HandleKeys(1, 1, false);
+            Assert.AreEqual(0.6f, MusicSetting.Volume, 1e-4f, "MUSIC up a stop, each on its own.");
             Assert.AreEqual("60%", SettingsPanel.ValueText(SettingsPanel.Row.Music));
+            Assert.AreEqual("40%", SettingsPanel.ValueText(SettingsPanel.Row.Ambience));
+            Assert.IsTrue(panel.Escape(), "Esc on a page goes back to the main page.");
+            Assert.AreEqual(SettingsPanel.Row.Sound, panel.Focused);
+            Assert.IsFalse(panel.Escape(), "On the main page Esc is the owner's.");
+
+            panel.HandleKeys(1, 1, false);
+            Assert.AreEqual(1.25f, ControlSettings.Sensitivity, 1e-4f, "MOUSE SENSITIVITY up a stop.");
+            Assert.IsFalse(panel.HandleKeys(1, 0, false));
+            Assert.AreEqual(SettingsPanel.Row.Back, panel.Focused);
+            Assert.IsFalse(panel.HandleKeys(5, 0, false), "Past the end stays on BACK.");
+            Assert.IsTrue(panel.HandleKeys(0, 0, true), "Enter on BACK goes back.");
+
+            int p = 2;
+            Rect sensitivity = SettingsPanel.SliderRect(SettingsPanel.Row.Sensitivity, p);
+            panel.HandlePointer(new Vector2(sensitivity.xMin + 1f, sensitivity.center.y), p, true, true, true, false);
+            Assert.AreEqual(ControlSettings.SensitivityStops[0], ControlSettings.Sensitivity, 1e-4f, "Clicking the track's start: the lowest stop.");
+            panel.HandlePointer(new Vector2(sensitivity.xMax - 1f, sensitivity.center.y), p, true, false, true, false);
+            Assert.AreEqual(ControlSettings.SensitivityStops[ControlSettings.SensitivityStops.Length - 1], ControlSettings.Sensitivity, 1e-4f,
+                "Dragged to the end: the highest.");
+            panel.HandlePointer(new Vector2(sensitivity.xMax - 1f, sensitivity.center.y), p, false, false, false, true);
+
+            Rect graphics = SettingsPanel.LinkRect(SettingsPanel.Row.Graphics, p);
+            panel.HandlePointer(graphics.center, p, true, true, true, false);
+            Assert.AreEqual(SettingsPanel.Page.Main, panel.CurrentPage, "A page button opens on release...");
+            panel.HandlePointer(graphics.center, p, false, false, false, true);
+            Assert.AreEqual(SettingsPanel.Page.Graphics, panel.CurrentPage, "...like any button.");
+            Rect on = SettingsPanel.PairRect(SettingsPanel.Row.VSync, 1, p);
+            panel.HandlePointer(on.center, p, true, true, true, false);
+            panel.HandlePointer(on.center, p, false, false, false, true);
+            Assert.IsTrue(FrameRateSetting.VSync, "A click on ON turns vsync on.");
+            Rect track = SettingsPanel.SliderRect(SettingsPanel.Row.Brightness, p);
+            panel.HandlePointer(new Vector2(track.xMax - 1f, track.center.y), p, true, true, true, false);
+            panel.HandlePointer(new Vector2(track.xMax - 1f, track.center.y), p, false, false, false, true);
+            Assert.AreEqual(BrightnessSetting.Max, BrightnessSetting.Value, 1e-4f, "BRIGHTNESS takes the mouse on its page.");
+
+            Rect back = SettingsPanel.BackRect(p);
+            panel.HandlePointer(back.center, p, true, true, true, false);
+            Assert.IsFalse(panel.HandlePointer(back.center, p, false, false, false, true), "BACK on a page...");
+            Assert.AreEqual(SettingsPanel.Page.Main, panel.CurrentPage, "...goes back to the main page.");
+            Assert.IsFalse(panel.HandlePointer(back.center, p, true, true, true, false), "BACK goes on release...");
+            Assert.IsTrue(panel.HandlePointer(back.center, p, false, false, false, true), "...when the press began on it.");
         }
         finally
         {
+            FrameRateSetting.SetVSync(vsync);
             MusicSetting.Set(music);
+            SfxSetting.Set(sfx);
+            AmbienceSetting.Set(ambience);
         }
-        Assert.IsFalse(panel.HandleKeys(1, 0, false));
-        Assert.IsFalse(panel.HandleKeys(5, 0, false), "Past the end stays on BACK.");
-        Assert.IsTrue(panel.HandleKeys(0, 0, true), "Enter on BACK goes back.");
+    }
 
-        int p = 2;
-        Rect keyboardButton = SettingsPanel.ToggleRect(0, p);
-        panel.HandlePointer(keyboardButton.center, p, true, true, true, false);
-        panel.HandlePointer(keyboardButton.center, p, false, false, false, true);
-        Assert.AreEqual(ControlMode.KeyboardOnly, ControlSettings.Mode, "A click on KEYBOARD picks it.");
-        Rect mouseButton = SettingsPanel.ToggleRect(1, p);
-        panel.HandlePointer(mouseButton.center, p, true, true, true, false);
-        panel.HandlePointer(mouseButton.center, p, false, false, false, true);
-        Assert.AreEqual(ControlMode.MouseAndKeyboard, ControlSettings.Mode);
-
-        Rect track = SettingsPanel.SliderRect(SettingsPanel.Row.Brightness, p);
-        panel.HandlePointer(new Vector2(track.xMin + 1f, track.center.y), p, true, true, true, false);
-        Assert.AreEqual(BrightnessSetting.Min, BrightnessSetting.Value, 1e-4f, "Clicking the track's start: the lowest stop.");
-        panel.HandlePointer(new Vector2(track.xMax - 1f, track.center.y), p, true, false, true, false);
-        Assert.AreEqual(BrightnessSetting.Max, BrightnessSetting.Value, 1e-4f, "Dragged to the end: the highest.");
-        panel.HandlePointer(new Vector2(track.xMax - 1f, track.center.y), p, false, false, false, true);
-
+    // Every page's rows fit above BACK, which sits at the same place on each board.
+    [Test]
+    public void EveryPageFitsAboveBack()
+    {
+        const int p = 1;
         Rect back = SettingsPanel.BackRect(p);
-        Assert.IsFalse(panel.HandlePointer(back.center, p, true, true, true, false), "BACK goes on release...");
-        Assert.IsTrue(panel.HandlePointer(back.center, p, false, false, false, true), "...when the press began on it.");
+        foreach (SettingsPanel.Page page in System.Enum.GetValues(typeof(SettingsPanel.Page)))
+        {
+            var rows = SettingsPanel.RowsOf(page);
+            Assert.AreEqual(SettingsPanel.Row.Back, rows[rows.Count - 1], page + " ends on BACK.");
+            SettingsPanel.Row last = rows[rows.Count - 2];
+            Rect control = last == SettingsPanel.Row.VSync ? SettingsPanel.PairRect(last, 1, p) :
+                last == SettingsPanel.Row.Graphics || last == SettingsPanel.Row.Sound ? SettingsPanel.LinkRect(last, p) : SettingsPanel.SliderRect(last, p);
+            Assert.LessOrEqual(control.yMax, back.yMin, page + "'s last row clears BACK.");
+        }
+        Assert.LessOrEqual(back.yMax, SettingsPanel.Origin(p).y + SettingsPanel.Height, "BACK is on the board.");
     }
 
     [Test]
-    public void SpeedsAreSavedAndSnapToTheirStops()
+    public void SensitivityIsSavedAndSnapsToItsStops()
     {
         ControlSettings.SetSensitivity(1.4f);
         Assert.AreEqual(1.5f, ControlSettings.Sensitivity, 1e-4f);
-        ControlSettings.SetTurnSpeed(9f);
-        Assert.AreEqual(2f, ControlSettings.TurnSpeed, 1e-4f);
         ControlSettings.SetSensitivity(1f, false);
-        ControlSettings.SetTurnSpeed(1f, false);
         ControlSettings.Load();
         Assert.AreEqual(1.5f, ControlSettings.Sensitivity, 1e-4f, "Kept in PlayerPrefs.");
-        Assert.AreEqual(2f, ControlSettings.TurnSpeed, 1e-4f);
     }
 
     private static void Invoke(CameraFollow follow, string method) =>

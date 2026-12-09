@@ -161,9 +161,6 @@ public sealed class MouseTrapScore
     private Part shownPart;
     private double shownPosition = -1.0, shownBlock;
 
-    // Set from the main thread: while it holds, Render is silent and the music keeps its place.
-    public volatile bool Paused;
-
     public MouseTrapScore(Track island, Track sea)
     {
         this.island = island ?? throw new ArgumentNullException(nameof(island));
@@ -230,11 +227,6 @@ public sealed class MouseTrapScore
         if (channels < 1 || outputRate < 1) return;
         rate = outputRate;
         int frames = data.Length / channels;
-        if (Paused)
-        {
-            Publish(frames);
-            return;
-        }
         bool start, toSea, toEnding;
         double dropIn, lead;
         lock (gate)
@@ -516,15 +508,16 @@ public sealed class MouseTrapScore
 // the game's scene. The clips (Resources/Music, imported by Editor/MusicImport) load in the
 // background when the game begins and are copied out as soon as they have, then Unity's own copy is
 // let go. The source plays a silent carrier clip only so that OnAudioFilterRead runs; the score
-// writes over it. It pauses with the pause menu (AudioListener.pause) and goes with the scene.
+// writes over it. It plays on while the game is paused (following the MUSIC volume as it changes)
+// and goes with the scene.
 [DisallowMultipleComponent]
 [RequireComponent(typeof(AudioSource))]
 public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
 {
     public const string IslandClipPath = "Music/pt1MouseGame";
     public const string SeaClipPath = "Music/pt2MouseGame";
-    // With no block played (and no pause) for this long the audio has gone quiet (no device, say),
-    // and nothing waits on it.
+    // With no block played for this long the audio has gone quiet (no device, say), and nothing waits
+    // on it.
     private const double SilentAfter = 0.5;
 
     private volatile MouseTrapScore score;
@@ -533,7 +526,6 @@ public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
     private int rate;
     private double latency;
     private bool failed;
-    private long lastPaused;
     private bool wantPlay, wantSea, wantEnding;
     // The player's MUSIC volume, handed to the audio thread.
     private volatile float volume = 1f;
@@ -574,10 +566,6 @@ public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
     {
         volume = MusicSetting.Volume;
         if (score == null && !failed) Prepare();
-        MouseTrapScore s = score;
-        bool paused = AudioListener.pause;
-        if (paused) lastPaused = Stopwatch.GetTimestamp();
-        if (s != null) s.Paused = paused;
     }
 
     // Once both clips have loaded: copies them out, lets Unity's copies go and starts the source.
@@ -659,7 +647,7 @@ public sealed class MouseTrapMusic : MonoBehaviour, IMouseTrapMusic
             if (s == null || !s.DropAhead(out double seconds, out double block, out long ticks)) return float.NaN;
             long now = Stopwatch.GetTimestamp();
             // Gone quiet: it can't say.
-            if (!s.Paused && (now - Math.Max(ticks, lastPaused)) / (double)Stopwatch.Frequency > SilentAfter) return float.NaN;
+            if ((now - ticks) / (double)Stopwatch.Frequency > SilentAfter) return float.NaN;
             // The last block went out a little while ago (never counting more than a block).
             double since = ticks != 0 ? Math.Min(Math.Max(0.0, (now - ticks) / (double)Stopwatch.Frequency), block) : 0.0;
             return (float)(seconds + latency - since);
