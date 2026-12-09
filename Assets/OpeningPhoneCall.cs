@@ -2,10 +2,11 @@ using UnityEngine;
 
 // Ollie's phone call at the very start of the opening, before the boat sets off. The screen fades
 // into a dark room (Resources/Story/dark_room) where the phone rings on the lit spot of the floor,
-// flipping between its one-arc and two-arc pictures in bursts, over an "[E] ANSWER" prompt
-// ("[E] OR [CLICK] ANSWER" with the mouse on; Enter answers too).
-// Answering plays StoryScript.PhoneCall in the shared dialogue box, Ollie speaking with the phone
-// as his portrait. Esc hangs up at any point, ringing or talking. While the call is on the boat is
+// flipping between its one-arc and two-arc pictures in bursts, over an "[E] OR [CLICK] ANSWER"
+// prompt (Enter answers too).
+// Answering plays StoryScript.PhoneCall in the shared dialogue box with Ollie's own portrait, while
+// the phone rises to the middle of the room, clear of the box, its arcs flipping as he talks. Esc
+// hangs up at any point, ringing or talking. While the call is on the boat is
 // held where it set off (OpeningVoyage.Held); it lets go the moment the call ends, and the room
 // fades off onto the boat already under way. TitleScreen ticks it and draws it from OnGUI.
 public sealed class OpeningPhoneCall
@@ -22,9 +23,11 @@ public sealed class OpeningPhoneCall
     // Where the phone stands in the room (its foot, as shares of the picture across and down: the
     // lit spot on the floor) and its height as a share of the room's.
     private static readonly Vector2 FloorSpot = new Vector2(0.5f, 0.8f);
+    // Answered, the phone rises over RiseSeconds to stand in the middle of the room, clear of the
+    // dialogue box.
+    public const float RiseSeconds = 0.35f;
     private const float PhoneRoomShare = 0.32f;
-    public const string KeyboardKeys = "[E]";
-    public const string MouseKeys = "[E] OR [CLICK]";
+    public const string Keys = "[E] OR [CLICK]";
     public const string Action = " ANSWER";
     public const string HangUpHint = "[ESC] HANG UP";
     // The phone texture is two frames stacked; its art is drawn in blocks of this many texels.
@@ -51,6 +54,7 @@ public sealed class OpeningPhoneCall
     private readonly DialogueRunner runner = new DialogueRunner();
     private readonly OpeningVoyage voyage;
     private float time;
+    private float answeredAt;
     // Seconds since the call ended (-1 while it is on), and how dark the room was then.
     private float overTime = -1f;
     private float endAlpha = 1f;
@@ -66,8 +70,6 @@ public sealed class OpeningPhoneCall
         : endAlpha * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((overTime - RoomHold) / RoomFadeOut)));
     // The dialogue box the call plays in.
     public DialogueRunner Runner => runner;
-    // What the prompt under the ringing phone says, by the control mode.
-    public static string Keys => ControlSettings.UsesMouse ? MouseKeys : KeyboardKeys;
 
     // The ringing phone (Resources/Story/Phone), with crisp point filtering; null if it is missing.
     public static Texture2D PhoneTexture
@@ -97,8 +99,10 @@ public sealed class OpeningPhoneCall
         }
     }
 
-    // The phone as Ollie's portrait in the dialogue box, its arcs flipping while he talks.
-    public static Portrait PhonePortrait() => DialoguePortraits.Stacked(PhoneTexture, PhoneFrames, TalkFramesPerSecond);
+    // Which picture the phone shows while Ollie is on it: flipping TalkFramesPerSecond while his
+    // words are still coming, else 0 (one arc).
+    public int TalkFrame => CurrentPhase == Phase.Talking && runner.IsTyping && runner.CurrentSpeaker == Speaker.Ollie
+        ? Mathf.FloorToInt(time * TalkFramesPerSecond) % PhoneFrames : 0;
 
     // Which picture the ringing phone shows time seconds after it starts: 1 (two arcs) every
     // other flip through each burst, else 0 (one arc).
@@ -122,7 +126,8 @@ public sealed class OpeningPhoneCall
     {
         if (CurrentPhase != Phase.Ringing) return false;
         CurrentPhase = Phase.Talking;
-        runner.Play(Speaker.Ollie, PhonePortrait(), StoryScript.PhoneCall, End);
+        answeredAt = time;
+        runner.Play(Speaker.Ollie, StoryScript.PhoneCall, End);
         return true;
     }
 
@@ -173,16 +178,24 @@ public sealed class OpeningPhoneCall
         if (repaint) DrawRoom(room);
         if (CurrentPhase == Phase.Talking)
         {
+            // The phone rises to the middle of the room, flipping its arcs while he talks.
+            if (repaint) DrawPhone(room, TalkFrame, RoomAlpha, false, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((time - answeredAt) / RiseSeconds)));
             runner.Draw();
             return;
         }
         if (CurrentPhase != Phase.Ringing || !repaint) return;
+        DrawPhone(room, RingFrame(time), Mathf.Min(RoomAlpha, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(time / FadeSeconds))), true, 0f);
+    }
 
+    // The phone on the lit spot of the room's floor (in the lower right without the room), or risen
+    // that share of the way to the room's middle, showing frame; prompt adds the answer prompt under
+    // it, and the louder ring buzzes it sideways.
+    private void DrawPhone(Rect room, int frame, float fade, bool prompt, float risen)
+    {
         Matrix4x4 previousMatrix = GUI.matrix;
         Color previousColor = GUI.color;
         GUI.matrix = Matrix4x4.identity;
         float uiScale = InteractPrompt.UIScale();
-        float fade = Mathf.Min(RoomAlpha, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(time / FadeSeconds)));
         int p = Mathf.Max(1, Mathf.RoundToInt(PromptScale * uiScale));
         Texture2D texture = PhoneTexture;
         float artSize = texture != null ? texture.width / (float)TexelsPerArtPixel : 64f;
@@ -205,22 +218,25 @@ public sealed class OpeningPhoneCall
             phoneBottom = promptTop - 2 * k;
         }
 
-        string keys = Keys;
-        float keysWidth = (PixelFont.Measure(keys) + PixelFont.Spacing) * p;
-        float width = keysWidth + PixelFont.Measure(Action) * p;
-        float left = Mathf.Round(centreX - width * 0.5f);
-        Color shadow = Fade(ShadowColor, fade);
-        PixelFont.Draw(new Vector2(left, promptTop), keys, p, Fade(KeyColor, fade), shadow);
-        PixelFont.Draw(new Vector2(left + keysWidth, promptTop), Action, p, Fade(TextColor, fade), shadow);
+        if (prompt)
+        {
+            string keys = Keys;
+            float keysWidth = (PixelFont.Measure(keys) + PixelFont.Spacing) * p;
+            float width = keysWidth + PixelFont.Measure(Action) * p;
+            float left = Mathf.Round(centreX - width * 0.5f);
+            Color shadow = Fade(ShadowColor, fade);
+            PixelFont.Draw(new Vector2(left, promptTop), keys, p, Fade(KeyColor, fade), shadow);
+            PixelFont.Draw(new Vector2(left + keysWidth, promptTop), Action, p, Fade(TextColor, fade), shadow);
+        }
 
         if (texture != null)
         {
             // Whole screen pixels per art pixel, so every block of the art stays square and sharp.
             float size = artSize * k;
-            int frame = RingFrame(time);
             // It buzzes one art pixel sideways with the louder ring.
-            float x = Mathf.Round(centreX - size * 0.5f) + (frame == 1 ? k : 0);
+            float x = Mathf.Round(centreX - size * 0.5f) + (prompt && frame == 1 ? k : 0);
             float y = phoneBottom - size;
+            if (inRoom && risen > 0f) y = Mathf.Round(Mathf.Lerp(y, room.y + (room.height - size) * 0.5f, risen));
             float step = 1f / PhoneFrames;
             GUI.color = new Color(1f, 1f, 1f, fade);
             GUI.DrawTextureWithTexCoords(new Rect(x, y, size, size), texture, new Rect(0f, 1f - (frame + 1) * step, 1f, step));

@@ -10,8 +10,7 @@ public sealed class RiddleCard
     public const float FadeIn = 0.3f;
     public const float MinShow = 0.4f;
     public const string Header = "A SAILOR'S NIGHT GUIDE";
-    public const string MousePrompt = "[E] / [CLICK] CONTINUE";
-    public const string KeyPrompt = "[E] CONTINUE";
+    public const string Prompt = "[E] / [CLICK] CONTINUE";
 
     private static readonly Color Frame = new Color32(26, 15, 10, 255);
     private static readonly Color Wood = new Color32(92, 58, 33, 255);
@@ -93,7 +92,7 @@ public sealed class RiddleCard
         DrawCentred(x, width, pen, Hint, small, Faint, alpha);
 
         // The prompt under the card, in the world prompts' gold, once the card can be put away.
-        string prompt = ControlSettings.UsesMouse ? MousePrompt : KeyPrompt;
+        const string prompt = Prompt;
         int promptX = x + (width - PixelFont.Measure(prompt) * small) / 2;
         int promptY = y + height + 6 * unit;
         float shown = Time < MinShow ? 0f : alpha;

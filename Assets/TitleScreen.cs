@@ -387,7 +387,8 @@ public class TitleScreen : MonoBehaviour
         Keyboard keyboard = Keyboard.current;
         if (SettingsOpen)
         {
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame ||
+            // Esc on GRAPHICS or SOUND goes back to the settings' main page; there it closes them.
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && !settings.Escape() ||
                 settings.Update(keyboard, ControlSettings.Mouse, SettingsPanel.PixelScale(ComputeLayout().Pixel)))
                 CloseSettings();
             return;

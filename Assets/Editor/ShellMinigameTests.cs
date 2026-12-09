@@ -215,14 +215,10 @@ public class ShellMinigameTests
         Assert.AreEqual("RoundWon", Phase);
     }
 
-    // With the mouse controls the pointer picks the hat under it, a click lifts it, and a click on
-    // the round button goes on; with the keyboard only the controls say nothing of the mouse.
+    // The pointer picks the hat under it, a click lifts it, and a click on the round button goes on.
     [Test]
     public void TheMousePointsAtAHatClicksItAndClicksTheRoundButton()
     {
-        ControlMode before = ControlSettings.Mode;
-        ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
-        try
         {
             FinishShuffle();
             StringAssert.Contains("[A/D]", game.Controls, "The keys still work with the mouse.");
@@ -244,14 +240,9 @@ public class ShellMinigameTests
             Assert.IsFalse(game.HandlePointer(new Vector2(-5000f, -5000f), false, true), "Only the button goes on.");
             Assert.IsTrue(game.HandlePointer(game.RoundButtonScreenPoint, false, true));
             Assert.AreEqual(3, game.HatCount, "On to round 2.");
-
-            ControlSettings.Set(ControlMode.KeyboardOnly, false);
             FinishShuffle();
-            StringAssert.Contains("[A/D]", game.Controls);
-            StringAssert.DoesNotContain("[CLICK]", game.Controls);
-            StringAssert.DoesNotContain("Click", game.Instructions);
+            StringAssert.Contains("Click", game.Instructions);
         }
-        finally { ControlSettings.Set(before, false); }
     }
 
     [Test]

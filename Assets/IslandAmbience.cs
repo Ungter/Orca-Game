@@ -3,21 +3,27 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Procedural nocturnal maritime soundscape for Moore Isle (zero external audio files required):
+// Nocturnal maritime soundscape for Moore Isle, procedural but for the wind:
 // - Soft stereo ocean surf that swells gently near the shoreline, dock, and ferry crossings;
-// - Warm low-pass island breeze that rises in volume & pitch during IslandWind gusts;
+// - The island breeze: the two recorded wind takes (Resources/Sfx, GameSfx.Load) one after the
+//   other, each coming in WindOverlap seconds before the last one ends so its rise covers the
+//   last one's fall, louder and a little higher in IslandWind's gusts;
 // - Velvet night rain patter that crossfades smoothly with IslandWeather.RainIntensity;
 // - Distant low rolling thunder triggered after a realistic speed-of-sound delay following
 //   IslandWeather sheet lightning flashes.
 //
-// Tastefully mixed well underneath GameMusic, scales with MusicSetting.Volume, pauses cleanly
-// with PauseMenu (AudioListener.pause), and ducks softly during the opening phone call and credits.
+// Tastefully mixed well underneath GameMusic, scales with the AMBIENCE volume (AmbienceSetting), plays
+// on (and follows the volume) while the game is paused, and ducks softly during the opening phone call and credits.
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(510)]
 public sealed class IslandAmbience : MonoBehaviour
 {
     public const int SampleRate = 22050;
     private const float MasterGain = 0.24f;
+    // The breeze's takes (Resources/Sfx), how long before one ends the next comes in, and their gain.
+    public static readonly string[] WindClips = { "AsherBraydenMooreIsleWind1", "AsherBraydenMooreIsleWind2" };
+    public const float WindOverlap = 1.8f;
+    private const float WindGain = 0.85f;
 
     public static IslandAmbience Instance { get; private set; }
 
@@ -36,18 +42,20 @@ public sealed class IslandAmbience : MonoBehaviour
     private readonly List<ThunderCue> pendingThunder = new List<ThunderCue>();
 
     private AudioSource surfSource;
-    private AudioSource windSource;
+    private AudioSource windA, windB;
     private AudioSource rainSource;
     private AudioSource thunderSource;
 
     private AudioClip surfClip;
-    private AudioClip windClip;
     private AudioClip rainClip;
     private AudioClip thunderClip;
 
     private Transform player;
     private float coastFactor = 0.5f;
     private float nextCoastCheck;
+    // Which wind source has the newest take, and whether they are paused while silent.
+    private bool windOnB;
+    private bool windPaused;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics() => Instance = null;
@@ -98,7 +106,6 @@ public sealed class IslandAmbience : MonoBehaviour
         IslandWeather.OnThunderCue -= QueueThunder;
         if (Instance == this) Instance = null;
         Discard(surfClip);
-        Discard(windClip);
         Discard(rainClip);
         Discard(thunderClip);
     }
@@ -112,15 +119,14 @@ public sealed class IslandAmbience : MonoBehaviour
         });
     }
 
-    private void Update()
-    {
-        if (PauseMenu.IsPaused) return;
-        Step(Time.deltaTime);
-    }
+    // Paused, the game's time stands still (dt 0): the levels and the thunder's delays hold, but the
+    // loops play on and every volume follows the AMBIENCE setting.
+    private void Update() => Step(Time.deltaTime);
 
     public void Step(float dt)
     {
-        if (dt <= 0f || surfSource == null) return;
+        if (surfSource == null) return;
+        dt = Mathf.Max(0f, dt);
         if (player == null) player = Interactables.FindPlayer();
 
         if (Time.unscaledTime >= nextCoastCheck)
@@ -148,11 +154,17 @@ public sealed class IslandAmbience : MonoBehaviour
         WindLevel = Mathf.Lerp(WindLevel, targetWind, ease);
         RainLevel = Mathf.Lerp(RainLevel, targetRain, ease);
 
-        float master = Muted ? 0f : MasterGain * MusicSetting.Volume * sceneDuck;
+        float master = Muted ? 0f : MasterGain * AmbienceSetting.Volume * sceneDuck;
 
         ApplyLoop(surfSource, SurfLevel * master, 0.96f + coastFactor * 0.06f);
-        ApplyLoop(windSource, WindLevel * master, 0.88f + windStrength * 0.28f);
+        StepWind(WindLevel * master * WindGain, 0.92f + windStrength * 0.2f);
         ApplyLoop(rainSource, RainLevel * master, 0.95f + rainIntensity * 0.12f);
+        // A rumble already under way follows the volume too.
+        if (thunderSource != null)
+        {
+            thunderSource.mute = Muted;
+            thunderSource.volume = Mathf.Clamp01(master * 1.9f);
+        }
 
         // Process delayed distant thunder cues.
         for (int i = pendingThunder.Count - 1; i >= 0; i--)
@@ -165,7 +177,7 @@ public sealed class IslandAmbience : MonoBehaviour
                 if (!Muted && thunderSource != null && thunderClip != null && master > 0.001f)
                 {
                     thunderSource.pitch = UnityEngine.Random.Range(0.82f, 1.08f);
-                    thunderSource.PlayOneShot(thunderClip, Mathf.Clamp01(cue.Strength * master * 1.9f));
+                    thunderSource.PlayOneShot(thunderClip, Mathf.Clamp01(cue.Strength));
                 }
             }
             else
@@ -191,6 +203,37 @@ public sealed class IslandAmbience : MonoBehaviour
         }
     }
 
+    // The wind's takes, one after the other: the next starts on the other source once the newest is
+    // into its last WindOverlap seconds (or has ended). Silent, both pause where they are.
+    private void StepWind(float volume, float pitch)
+    {
+        if (windA == null || windB == null) return;
+        SetWind(windA, volume, pitch);
+        SetWind(windB, volume, pitch);
+        bool silent = volume <= 0.001f;
+        if (silent != windPaused)
+        {
+            windPaused = silent;
+            if (silent) { windA.Pause(); windB.Pause(); }
+            else { windA.UnPause(); windB.UnPause(); }
+        }
+        if (windPaused || !Application.isPlaying) return;
+        AudioSource newest = windOnB ? windB : windA;
+        AudioSource next = windOnB ? windA : windB;
+        if (next.clip == null) return;
+        if (newest.clip != null && newest.isPlaying && newest.time < newest.clip.length - WindOverlap) return;
+        next.time = 0f;
+        next.Play();
+        windOnB = !windOnB;
+    }
+
+    private void SetWind(AudioSource src, float volume, float pitch)
+    {
+        src.mute = Muted;
+        src.volume = Mathf.Clamp01(volume);
+        src.pitch = pitch;
+    }
+
     // Estimates how close the viewer/player is to open water (0 = inland/sheltered, 1 = dock/sea).
     private float EstimateCoastProximity()
     {
@@ -206,7 +249,11 @@ public sealed class IslandAmbience : MonoBehaviour
     private void BuildSources()
     {
         surfSource = CreateSource("Surf", surfClip, true);
-        windSource = CreateSource("Wind", windClip, true);
+        // Either take stands in for the other when it is missing.
+        AudioClip windClipA = GameSfx.Load(WindClips[0]);
+        AudioClip windClipB = GameSfx.Load(WindClips[1]);
+        windA = CreateSource("Wind", windClipA != null ? windClipA : windClipB, false);
+        windB = CreateSource("Wind", windClipB != null ? windClipB : windClipA, false);
         rainSource = CreateSource("Rain", rainClip, true);
         thunderSource = CreateSource("Thunder", null, false);
     }
@@ -228,7 +275,6 @@ public sealed class IslandAmbience : MonoBehaviour
     private void BuildClips()
     {
         surfClip = MakeClip("AmbientSurf", SynthesizeSurf(SampleRate * 8, SampleRate), SampleRate);
-        windClip = MakeClip("AmbientWind", SynthesizeWind(SampleRate * 6, SampleRate), SampleRate);
         rainClip = MakeClip("AmbientRain", SynthesizeRain(SampleRate * 5, SampleRate), SampleRate);
         thunderClip = MakeClip("DistantThunder", SynthesizeThunder((int)(SampleRate * 4.5f), SampleRate), SampleRate);
     }
@@ -270,38 +316,6 @@ public sealed class IslandAmbience : MonoBehaviour
 
             raw[i * 2] = Mathf.Clamp(lpL * (0.45f + 0.55f * swellL) * 0.85f, -0.95f, 0.95f);
             raw[i * 2 + 1] = Mathf.Clamp(lpR * (0.45f + 0.55f * swellR) * 0.85f, -0.95f, 0.95f);
-        }
-        CrossfadeLoop(raw, Mathf.Min(frames / 8, rate / 2));
-        return raw;
-    }
-
-    // Soft airy pine-canopy breeze (warm low-mid band-shaped pink noise).
-    public static float[] SynthesizeWind(int frames, int rate)
-    {
-        var rng = new System.Random(224737);
-        var raw = new float[frames * 2];
-        float lp1L = 0f, lp2L = 0f, hpL = 0f;
-        float lp1R = 0f, lp2R = 0f, hpR = 0f;
-
-        for (int i = 0; i < frames; i++)
-        {
-            float t = i / (float)frames;
-            float mod = 0.72f + 0.28f * Mathf.Sin(t * Mathf.PI * 2f) * Mathf.Cos(t * Mathf.PI * 4f + 0.5f);
-            float wL = (float)(rng.NextDouble() * 2.0 - 1.0);
-            float wR = (float)(rng.NextDouble() * 2.0 - 1.0);
-
-            // Cascaded 2-pole low-pass minus DC high-pass gives warm, velvety air movement.
-            float cut = 0.055f + mod * 0.035f;
-            lp1L += (wL - lp1L) * cut;
-            lp2L += (lp1L - lp2L) * cut;
-            hpL += (lp2L - hpL) * 0.004f;
-
-            lp1R += (wR - lp1R) * cut;
-            lp2R += (lp1R - lp2R) * cut;
-            hpR += (lp2R - hpR) * 0.004f;
-
-            raw[i * 2] = Mathf.Clamp((lp2L - hpL) * 2.6f * mod, -0.95f, 0.95f);
-            raw[i * 2 + 1] = Mathf.Clamp((lp2R - hpR) * 2.6f * mod, -0.95f, 0.95f);
         }
         CrossfadeLoop(raw, Mathf.Min(frames / 8, rate / 2));
         return raw;

@@ -103,7 +103,8 @@ public readonly struct HexGrid
 // The second stage adds some rules, all off until used, so a board without them plays as before:
 //  - Turn counts his turns this go. With StrikeLife above 0 a strike fades: made on turn T it blocks
 //    his turns T+1 to T+StrikeLife and is raised again at the end of the last of them (a lasting
-//    strike never fades). Faded lists what was raised at the end of his last turn.
+//    strike never fades), unless that turn shut him in: then every strike stays. Faded lists what
+//    was raised at the end of his last turn.
 //  - Sticky hexes (Splash, Spill): stepping onto one stops him, and his next turn is lost (a Stuck
 //    step), even from the shore. A spill grows one ring wider at the end of each of its turns.
 //  - A guarded shore (Guard): an orca patrols some shore hexes for some turns. He escapes only from
@@ -708,10 +709,11 @@ public sealed class MouseTrapBoard
     }
 
     // The end of his turn: strikes whose time is up are raised, each spill grows a ring, and guards
-    // whose time is up leave.
+    // whose time is up leave. Shut in this turn, he is caught by the walls standing round him, so
+    // none is raised: they stay on the board.
     private void EndTurn()
     {
-        if (expiry.Count > 0)
+        if (expiry.Count > 0 && State != Outcome.Trapped)
         {
             scratch.Clear();
             foreach (var pair in expiry)

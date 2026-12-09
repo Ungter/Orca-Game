@@ -15,14 +15,40 @@ public class EndCreditsTests
         Assert.AreEqual("THANK YOU FOR PLAYING", EndCredits.Thanks, "And ends with the thank-you.");
         CollectionAssert.AreEqual(new[]
         {
-            ("Programmers:", "Ted, Eshan"),
-            ("3D Artist:", "Xander"),
-            ("Artists:", "Alex, Max"),
-            ("Special Guest Artist:", "Reece"),
+            ("Programmers:", "Ted Sha\nEshan Agarwal"),
+            ("3D Artist:", "Xander Kucsak"),
+            ("Artists:", "Alex Wilkins\nMaxwell Hite"),
+            ("Special Guest Artist:", "Reece Parrish"),
+            ("Music & SFX:", "Brayden Asher\nNathan Tamassia\nWyatt Leeth"),
         }, EndCredits.Credits);
-        foreach (var (role, names) in EndCredits.Credits)
-            foreach (char c in role + " " + names + EndCredits.Thanks)
+        for (int i = 0; i < EndCredits.Credits.Length; i++)
+        {
+            var (role, names) = EndCredits.Credits[i];
+            foreach (char c in role + " " + names.Replace("\n", "") + EndCredits.Thanks)
                 Assert.IsTrue(PixelFont.HasGlyph(c), "The pixel font can write '" + c + "'.");
+            Assert.IsFalse(names.Contains(","), "One name a line, not a list.");
+            // Clear of the stickers down the edges (they reach about a fifth of the way in).
+            Assert.LessOrEqual(EndCredits.CreditWidth(i), 200, role + " fits between the stickers.");
+            Assert.AreEqual(PixelFont.CapHeight + (names.Split('\n').Length - 1) * PixelFont.LineHeight, EndCredits.CreditHeight(i),
+                "A line for each name.");
+        }
+    }
+
+    // Settled, each sticker rocks the other way every 0.75 s, neighbours in opposite step.
+    [Test]
+    public void TheStickersRockLeftAndRightEveryThreeQuartersOfASecond()
+    {
+        Assert.AreEqual(0.75f, EndCredits.StickerRock);
+        float slant = EndCredits.StickerAngle(0, 0, -1f);
+        Assert.AreEqual(slant, EndCredits.StickerAngle(0, 0, 0f), 1e-4f, "Still as it lands.");
+        float first = EndCredits.StickerAngle(0, 0, EndCredits.StickerRock * 0.5f);
+        float second = EndCredits.StickerAngle(0, 0, EndCredits.StickerRock * 1.5f);
+        float third = EndCredits.StickerAngle(0, 0, EndCredits.StickerRock * 2.5f);
+        Assert.AreEqual(slant + EndCredits.RockAngle, first, 1e-3f);
+        Assert.AreEqual(slant - EndCredits.RockAngle, second, 1e-3f, "Then the other way...");
+        Assert.AreEqual(first, third, 1e-3f, "...and back.");
+        float neighbour = EndCredits.StickerAngle(1, 1, EndCredits.StickerRock * 0.5f) - EndCredits.StickerAngle(1, 1, -1f);
+        Assert.AreEqual(-EndCredits.RockAngle, neighbour, 1e-3f, "Its neighbour tips the other way.");
     }
 
     // Every one of the folk gets a die-cut sticker: the art on white paper cut round its shape, so its

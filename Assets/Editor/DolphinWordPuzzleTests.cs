@@ -318,23 +318,12 @@ public class DolphinWordPuzzleTests
     }
 
     [Test]
-    public void KeyboardOnlyShowsTheCursorAndNoMouse()
+    public void TheKeyCursorShowsOnlyOnceAKeyIsUsed()
     {
-        ControlMode before = ControlSettings.Mode;
-        try
-        {
-            ControlSettings.Set(ControlMode.KeyboardOnly, false);
-            Assert.IsNull(ControlSettings.Mouse, "Keyboard only: no mouse for anyone.");
-            puzzle.Begin();
-            Assert.IsTrue(puzzle.ShowsKeyCursor);
-            ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
-            puzzle.Close();
-            puzzle.Begin();
-            Assert.IsFalse(puzzle.ShowsKeyCursor, "With the mouse, only once a key is used.");
-            puzzle.MoveCursor(1, 0);
-            Assert.IsTrue(puzzle.ShowsKeyCursor);
-        }
-        finally { ControlSettings.Set(before, false); }
+        puzzle.Begin();
+        Assert.IsFalse(puzzle.ShowsKeyCursor, "The mouse drags; the cursor waits for a key.");
+        puzzle.MoveCursor(1, 0);
+        Assert.IsTrue(puzzle.ShowsKeyCursor);
     }
 
     private void RevealAll() => inventory.RevealClueWords("Loss, Air, Thing, Adegui");

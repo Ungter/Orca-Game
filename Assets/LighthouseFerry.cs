@@ -24,6 +24,7 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
     public float CrossingDuration { get; private set; }
     public BoatFit Fit { get; private set; }
     private LighthouseIsland lighthouse;
+    private BoatSail sail;
     private PlayerController player;
     private CharacterController controller;
     private BoxCollider hull;
@@ -65,6 +66,11 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
         MainLanding = mainLanding;
         hull = GetComponent<BoxCollider>();
         Fit = BoatFit.Fit(gameObject, player);
+        sail = BoatSail.Of(gameObject);
+        sail.SetFurl(1f);
+        BoatWake wake = GetComponent<BoatWake>();
+        if (wake == null) wake = gameObject.AddComponent<BoatWake>();
+        wake.Configure(Fit.Length, Fit.Beam);
         mainBoatPosition = transform.position;
         mainBoatRotation = transform.rotation;
         islandBoatPosition = lighthouse.Berth + Vector3.left * (Fit.Length * 0.5f + 0.6f) +
@@ -171,6 +177,8 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
         if (active != this || PauseMenu.IsPaused) return;
         if (player == null || lighthouse == null) { Cancel(); return; }
         phaseTime += Mathf.Max(0f, deltaTime);
+        // Waves from boarding until the boat is in at the other dock.
+        if (CurrentPhase != Phase.Landing) GameSfx.Sail();
         if (CurrentPhase == Phase.Boarding)
         {
             Ride(departureBoatPosition, departureBoatRotation);
@@ -183,6 +191,10 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
         {
             float t = Mathf.Clamp01(phaseTime / CrossingDuration);
             float eased = t * t * (3f - 2f * t);
+            // The sail comes down as it sets off and is rolled up again before it comes in, so
+            // neither hop goes through it.
+            float under = Mathf.Min(phaseTime, CrossingDuration - phaseTime);
+            sail.SetFurl(1f - Mathf.Clamp01(under / BoatSail.RollSeconds));
             float progress = destinationIsLighthouse ? eased : 1f - eased;
             Vector3 position = PointOnRoute(progress);
             float ahead = destinationIsLighthouse ? Mathf.Min(1f, progress + 0.01f) : Mathf.Max(0f, progress - 0.01f);
@@ -196,6 +208,7 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
             if (t >= 1f)
             {
                 Ride(RestPosition(destinationIsLighthouse), RestRotation(destinationIsLighthouse));
+                sail.SetFurl(1f);
                 jumpFrom = transform.TransformPoint(Fit.RidePoint);
                 CurrentPhase = Phase.Landing;
                 phaseTime = 0f;
@@ -264,6 +277,7 @@ public sealed class LighthouseFerry : MonoBehaviour, IInteractable
 
     private void Release(Vector3 landing, bool cancelled)
     {
+        if (sail != null) sail.SetFurl(1f);
         if (player != null)
         {
             player.PlaceOnGround(landing);

@@ -8,8 +8,9 @@ using UnityEngine.SceneManagement;
 // - Gentle organic gaslight flicker on streetlamps and candle breathing on lit windows;
 // - Pixel moths fluttering around streetlamp heads near the player (sheltering in heavy rain);
 // - Spectral rim accents and spirit motes on key island landmarks (Orca statue, Panther's
-//   gravestone, town fountain, harbor dock);
-// - Warm flame halo and trailing golden embers when the player holds their lantern;
+//   gravestone, town fountain);
+// - Warm flame halo (hidden while the player's back hides the lantern) and trailing golden embers
+//   when the player holds their lantern;
 // - Ethereal cyan spirit sparkles trailing behind Orca's spirit.
 [DisallowMultipleComponent]
 public sealed class IslandAtmosphere : MonoBehaviour
@@ -75,7 +76,6 @@ public sealed class IslandAtmosphere : MonoBehaviour
 
     private Material haloMaterial;
     private Material coneMaterial;
-    private Material dockHaloMaterial;
     private Material lanternHaloMaterial;
     private Material mothMaterial;
     private Material sparkleMaterial;
@@ -162,7 +162,6 @@ public sealed class IslandAtmosphere : MonoBehaviour
 
         Discard(haloMaterial);
         Discard(coneMaterial);
-        Discard(dockHaloMaterial);
         Discard(lanternHaloMaterial);
         Discard(mothMaterial);
         Discard(sparkleMaterial);
@@ -240,7 +239,8 @@ public sealed class IslandAtmosphere : MonoBehaviour
         bool holding = lantern != null && lantern.Equipped && lantern.Glow != null && lantern.Glow.enabled && !LighthouseMouseTrap.IsOpen;
         if (lanternHaloObj != null)
         {
-            lanternHaloObj.SetActive(holding);
+            // From behind the body hides the lantern, so its glow goes (its light stays).
+            lanternHaloObj.SetActive(holding && !lantern.FacingAway);
             if (holding)
             {
                 lanternHaloObj.transform.position = lantern.Glow.transform.position;
@@ -481,22 +481,6 @@ public sealed class IslandAtmosphere : MonoBehaviour
                 new Color(0.46f, 0.74f, 0.98f), 14f, 14f, 3.2f, 0.16f,
                 pos + Vector3.down * 5.5f, new Color(0.72f, 0.90f, 1f, 0.55f), false);
         }
-
-        // 4. Harbor Dock: warm amber dockside lantern beacon welcoming returning boats.
-        GameObject dock = FindByName("IslandDemo:Dock");
-        if (dock != null && dock.TryGetComponent(out Renderer dockRend))
-        {
-            Bounds b = dockRend.bounds;
-            Vector3 pierBeacon = new Vector3(b.max.x - 2.5f, b.max.y + 3.4f, b.center.z);
-            AddLandmarkLight("Dock Harbor Beacon", pierBeacon, new Color(1f, 0.68f, 0.30f), 18f, 16f, 1.4f, 0.10f,
-                pierBeacon, Color.clear, false);
-            var haloGo = new GameObject("Dock Beacon Halo");
-            haloGo.transform.SetParent(transform, false);
-            haloGo.transform.position = pierBeacon;
-            haloGo.transform.localScale = Vector3.one * 4.2f;
-            AttachMesh(haloGo, quadMesh, dockHaloMaterial);
-            ownedObjects.Add(haloGo);
-        }
     }
 
     private void AddLandmarkLight(string objName, Vector3 pos, Color color, float intensity, float range,
@@ -601,14 +585,6 @@ public sealed class IslandAtmosphere : MonoBehaviour
         haloMaterial.SetFloat("_SoftDepth", 1.1f);
         haloMaterial.SetFloat("_NearFade", 2.0f);
         haloMaterial.SetFloat("_WeatherBoost", 0.9f);
-
-        dockHaloMaterial = new Material(haloShader) { name = "Dock Beacon Halo Mat", hideFlags = HideFlags.DontSave };
-        dockHaloMaterial.SetColor("_Color", new Color(1.0f, 0.68f, 0.28f, 1f));
-        dockHaloMaterial.SetFloat("_Intensity", 0.55f);
-        dockHaloMaterial.SetFloat("_Falloff", 3.1f);
-        dockHaloMaterial.SetFloat("_SoftDepth", 1.0f);
-        dockHaloMaterial.SetFloat("_NearFade", 1.5f);
-        dockHaloMaterial.SetFloat("_WeatherBoost", 0.8f);
 
         lanternHaloMaterial = new Material(haloShader) { name = "Player Lantern Halo Mat", hideFlags = HideFlags.DontSave };
         lanternHaloMaterial.SetColor("_Color", new Color(1.0f, 0.72f, 0.32f, 1f));

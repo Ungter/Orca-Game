@@ -7,14 +7,14 @@ using UnityEngine.InputSystem;
 // can't be moved again, nor anything swapped onto it). Closing the solved statue brings up the
 // riddle's card and then reads it (StoryDirector.BeginRiddle).
 //
-// Two ways to move tiles, both always on (the mouse only with the mouse controls, ControlSettings):
+// Two ways to move tiles, both always on:
 // - Mouse: drag a tile and drop it on another place (they swap).
 // - Keyboard: a gold cursor sits on a tile. The arrows move it (up and down between the answer and
 //   the bank), Enter or Space picks the tile up and puts it down where the cursor is (they swap; Esc
 //   puts it back). Typing a letter takes a tile with that letter from the bank (or a loose one from
 //   the answer) to the cursor's answer slot and steps on; Backspace sends the slot's letter (or the
 //   one before) back to the bank and Delete the slot's own. WASD would type letters here, so only
-//   the arrows move. The cursor shows with the keyboard controls, or once a key is used.
+//   the arrows move. The cursor shows once a key is used.
 [DefaultExecutionOrder(-50)]
 public class DolphinWordPuzzle : MonoBehaviour, IInteractable
 {
@@ -88,7 +88,7 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
     public bool CursorOnSlot => cursorSlot;
     public int CursorIndex => cursorIndex;
     public bool IsHoldingWithKeys => IsDragging && keyHold;
-    public bool ShowsKeyCursor => keyCursor || !ControlSettings.UsesMouse;
+    public bool ShowsKeyCursor => keyCursor;
     public string Note => noteTime > 0f ? note : null;
 
     private void Awake()
@@ -576,8 +576,7 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
             words += (i > 0 ? "    " : "") + (revealed[i] ? ClueLabels[i] : "????");
         DrawCentred(47, words, Paper);
         DrawCentred(66, IsSolved ? "YOU WIN" : AvailableLetterCount == 0 ?
-            "FIND CLUES TO UNLOCK TILES" : ControlSettings.UsesMouse ? "DRAG OR TYPE LETTERS INTO THE ANSWER" :
-            "TYPE OR MOVE LETTERS INTO THE ANSWER", IsSolved ? Gold : Paper);
+            "FIND CLUES TO UNLOCK TILES" : "DRAG OR TYPE LETTERS INTO THE ANSWER", IsSolved ? Gold : Paper);
         DrawCentred(114, "LETTER BANK", Gold);
 
         bool hovering = TileAt(pointer, out bool hoverSlot, out int hoverIndex);
@@ -604,8 +603,7 @@ public class DolphinWordPuzzle : MonoBehaviour, IInteractable
         if (IsSolved) DrawCentred(177, "A SAILOR'S NIGHT GUIDE", Paper);
         else
         {
-            DrawCentred(170, ControlSettings.UsesMouse ? "[DRAG] OR [ARROWS] + [ENTER] MOVE TILES    [A-Z] TYPE" :
-                "[ARROWS] MOVE    [ENTER] PICK UP / PUT DOWN    [A-Z] TYPE", Paper);
+            DrawCentred(170, "[DRAG] OR [ARROWS] + [ENTER] MOVE TILES    [A-Z] TYPE", Paper);
             DrawCentred(181, "[BACKSPACE] TAKE BACK    [ESC] CLOSE", Paper);
         }
         if (IsDragging)

@@ -158,7 +158,6 @@ public class ImmersionPolishTests
         float[][] buffers =
         {
             IslandAmbience.SynthesizeSurf(4410, 22050),
-            IslandAmbience.SynthesizeWind(4410, 22050),
             IslandAmbience.SynthesizeRain(4410, 22050),
             IslandAmbience.SynthesizeThunder(4410, 22050),
         };

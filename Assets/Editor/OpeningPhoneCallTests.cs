@@ -8,7 +8,7 @@ public class OpeningPhoneCallTests
     private static DialogueInput Escape => new DialogueInput { Choose = -1, Escape = true };
 
     [Test]
-    public void ThePhoneRingsUntilAnsweredThenOlliePlaysThePhoneCallWithThePhoneAsHisPortrait()
+    public void ThePhoneRingsUntilAnsweredThenOllieTalksWithHisOwnPortraitOverThePhoneInTheRoom()
     {
         var call = new OpeningPhoneCall(null);
         Assert.IsTrue(call.IsRinging);
@@ -25,16 +25,20 @@ public class OpeningPhoneCallTests
         Assert.AreEqual("OLLIE", DialoguePortraits.DisplayName(runner.CurrentSpeaker));
         Assert.AreEqual(StoryScript.PhoneCall.Length, runner.LineCount);
 
-        Texture2D phone = Resources.Load<Texture2D>(OpeningPhoneCall.PhoneResource);
-        Assert.IsNotNull(phone);
-        Portrait portrait = runner.NpcPortrait;
-        Assert.AreSame(phone, portrait.Texture, "Ollie's portrait is the phone.");
-        Assert.AreEqual(FilterMode.Point, phone.filterMode);
-        Assert.AreEqual(2, portrait.Frames);
-        Assert.AreEqual(0.5f, portrait.FrameUV(0).yMin - portrait.FrameUV(1).yMin, 1e-5f, "The second frame sits one frame lower.");
-        Assert.GreaterOrEqual(portrait.FrameUV(1).yMin, 0f);
-        Assert.LessOrEqual(portrait.FrameUV(0).yMax, 1f);
-        Assert.GreaterOrEqual(portrait.FrameUV(0).yMin, 0.5f, "The first frame is the top one.");
+        Assert.IsFalse(runner.NpcPortrait.IsValid, "Ollie talks with his own portrait, not the phone.");
+        Assert.IsNotNull(OpeningPhoneCall.PhoneTexture);
+        Assert.AreEqual(FilterMode.Point, OpeningPhoneCall.PhoneTexture.filterMode);
+        // The phone in the room flips its arcs while his words come, as the portrait used to.
+        var frames = new System.Collections.Generic.HashSet<int>();
+        for (int i = 0; i < 6 && runner.IsTyping; i++)
+        {
+            frames.Add(call.TalkFrame);
+            call.Tick(0.5f / OpeningPhoneCall.TalkFramesPerSecond + 0.01f, false, DialogueInput.None);
+        }
+        CollectionAssert.IsSubsetOf(new[] { 0, 1 }, frames, "Both pictures while he talks.");
+        call.Tick(0f, false, DialogueInput.Continue);
+        Assert.IsTrue(runner.IsWaiting);
+        Assert.AreEqual(0, call.TalkFrame, "Still once his line is out.");
 
         int seen = 0;
         for (int i = 0; i < 100 && !call.IsOver; i++)
@@ -120,20 +124,9 @@ public class OpeningPhoneCallTests
     }
 
     [Test]
-    public void TheAnswerPromptFollowsTheControlMode()
+    public void TheAnswerPromptOffersTheKeyAndTheClick()
     {
-        ControlMode before = ControlSettings.Mode;
-        try
-        {
-            ControlSettings.Set(ControlMode.KeyboardOnly, false);
-            Assert.AreEqual("[E]", OpeningPhoneCall.Keys);
-            ControlSettings.Set(ControlMode.MouseAndKeyboard, false);
-            Assert.AreEqual("[E] OR [CLICK]", OpeningPhoneCall.Keys);
-        }
-        finally
-        {
-            ControlSettings.Set(before, false);
-        }
+        Assert.AreEqual("[E] OR [CLICK]", OpeningPhoneCall.Keys);
     }
 
     [Test]
@@ -141,11 +134,12 @@ public class OpeningPhoneCallTests
     {
         var runner = new DialogueRunner();
         Assert.AreEqual("[ESC] LEAVE", runner.EscapeHint);
-        runner.Play(Speaker.Ollie, OpeningPhoneCall.PhonePortrait(), StoryScript.PhoneCall);
+        Portrait phone = DialoguePortraits.Stacked(OpeningPhoneCall.PhoneTexture, OpeningPhoneCall.PhoneFrames, OpeningPhoneCall.TalkFramesPerSecond);
+        runner.Play(Speaker.Ollie, phone, StoryScript.PhoneCall);
         Assert.IsTrue(runner.NpcPortrait.IsValid);
         runner.Play(Speaker.Ollie, StoryScript.PhoneCall);
         Assert.IsFalse(runner.NpcPortrait.IsValid, "A conversation without the override shows the speaker's own portrait.");
-        runner.Play(Speaker.Ollie, OpeningPhoneCall.PhonePortrait(), StoryScript.PhoneCall);
+        runner.Play(Speaker.Ollie, phone, StoryScript.PhoneCall);
         runner.Stop();
         Assert.IsFalse(runner.NpcPortrait.IsValid);
     }

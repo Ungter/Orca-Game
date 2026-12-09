@@ -317,6 +317,8 @@ public class DigSite : MonoBehaviour, IInteractable
 
     private void Succeed()
     {
+        // Each good check digs, cutting short the last dig's sound; the last one is heard out.
+        GameSfx.Play(GameSfx.Cue.Dig, 1f, 0f, true);
         if (Round + 1 < RoundCount)
         {
             SetPhase(Phase.Hit);

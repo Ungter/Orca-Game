@@ -37,9 +37,8 @@ public class ControlsHint : MonoBehaviour
     private const string HideHint = "[H] HIDE";
     private const string ReminderText = "PRESS H TO SHOW CONTROLS AGAIN";
 
-    // Key on the left, what it does on the right; the same bindings as PauseMenu's KEYBINDS, for the
-    // controls chosen (ControlSettings).
-    private static readonly string[,] MouseControls =
+    // Key on the left, what it does on the right; the same bindings as PauseMenu's KEYBINDS.
+    private static readonly string[,] Controls =
     {
         { "[WASD]", "MOVE" },
         { "[MOUSE]", "LOOK AROUND" },
@@ -51,20 +50,6 @@ public class ControlsHint : MonoBehaviour
         { "[CLICK]", "CHOOSE / DRAG" },
         { "[ESC]", "PAUSE / KEYBINDS" },
     };
-
-    private static readonly string[,] KeyboardControls =
-    {
-        { "[WASD]", "MOVE" },
-        { "[SPACE]", "JUMP" },
-        { "[E]", "INTERACT / TALK" },
-        { "[ENTER]", "CONTINUE TALKING" },
-        { "[J] [L]", "TURN CAMERA" },
-        { "[I]", "INVENTORY" },
-        { "[1-5]", "OPEN ITEM" },
-        { "[ESC]", "PAUSE / KEYBINDS" },
-    };
-
-    private static string[,] Controls => ControlSettings.UsesMouse ? MouseControls : KeyboardControls;
 
     private static readonly Color Ink = new Color32(59, 36, 22, 255);
     private static readonly Color InkShadow = new Color32(200, 168, 114, 140);
@@ -257,8 +242,7 @@ public class ControlsHint : MonoBehaviour
                 keyboard.leftArrowKey.wasPressedThisFrame || keyboard.rightArrowKey.wasPressedThisFrame)
                 moved = true;
             if (keyboard.spaceKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame ||
-                keyboard.iKey.wasPressedThisFrame || keyboard.jKey.wasPressedThisFrame ||
-                keyboard.lKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
+                keyboard.iKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
                 keyboard.digit1Key.wasPressedThisFrame || keyboard.digit2Key.wasPressedThisFrame ||
                 keyboard.digit3Key.wasPressedThisFrame || keyboard.digit4Key.wasPressedThisFrame ||
                 keyboard.digit5Key.wasPressedThisFrame)
