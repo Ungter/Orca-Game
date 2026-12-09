@@ -17,7 +17,7 @@ public sealed class SpriteLightingBootstrap : MonoBehaviour
     private static Material pickupMaterial;
     private static Material spiritMaterial;
 
-    private readonly HashSet<int> upgraded = new HashSet<int>();
+    private readonly HashSet<SpriteRenderer> upgraded = new HashSet<SpriteRenderer>();
     private float nextScan;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -155,8 +155,7 @@ public sealed class SpriteLightingBootstrap : MonoBehaviour
         foreach (SpriteRenderer sr in FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include))
         {
             if (sr == null) continue;
-            int id = sr.GetInstanceID();
-            if (upgraded.Contains(id)) continue;
+            if (upgraded.Contains(sr)) continue;
 
             if (sr.GetComponentInParent<Canvas>() != null) continue;
             if (!IsDefaultSpriteMaterial(sr.sharedMaterial)) continue;
@@ -171,7 +170,7 @@ public sealed class SpriteLightingBootstrap : MonoBehaviour
                 sr.gameObject.AddComponent<SpriteLightTint>();
             }
 
-            upgraded.Add(id);
+            upgraded.Add(sr);
             applied++;
         }
         return applied;

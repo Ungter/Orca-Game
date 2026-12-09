@@ -97,7 +97,7 @@ public class SpriteLightTint : MonoBehaviour
         {
             nextLightRefresh = Time.time + LightRefreshInterval;
             lights.Clear();
-            lights.AddRange(FindObjectsByType<Light>(FindObjectsSortMode.None));
+            lights.AddRange(FindObjectsByType<Light>());
         }
 
         UpdateSamples();
