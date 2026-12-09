@@ -10,7 +10,10 @@ using UnityEngine;
 //    a touch of pitch jitter where asked: footsteps (Footstep: grass on the island's ground and the
 //    lighthouse's hills, cobbles on anything else), the dig, the potion hunt (its light walls
 //    switching on and every border crossed, a potion picked up, the alchemist's house lit up on the
-//    map), the die picked up and thrown, the hat trick's shuffles.
+//    map), the die picked up and thrown, the hat trick's shuffles, and the final game's powers
+//    (hand-crafted, Tools/Sfx/craft_boss_sfx.py): the lightning charging up (its take lasts the
+//    charge, LighthouseMouseTrap.ChargeTime) and striking, the panther's crumbling rocks, the
+//    iguana's potion thrown (its take lasts the flight, StrikeDelay) and breaking, the orca's wind.
 //  - Hold: a loop that sounds for as long as its owner asks for it every frame and fades out a frame
 //    after it stops (the dialogue voices while a line types out, Talk; the die rolling in 21), so
 //    no owner has to stop it on every way out.
@@ -24,6 +27,7 @@ public sealed class GameSfx : MonoBehaviour
     {
         CobbleStep, GrassStep, Dig, HuntWalls, PotionPickup, HouseFound, DicePickup, DiceThrow,
         DiceRolling, OpponentDiceRolling, HatShuffle, Voice1, Voice2, WavesIn, Waves, WavesOut,
+        LightningCharge, LightningStrike, RockCrumble, PotionThrow, PotionBreak, OrcaWind,
     }
 
     public const string Folder = "Sfx/";
@@ -47,9 +51,16 @@ public sealed class GameSfx : MonoBehaviour
         new[] { "AsherBraydenMooreIsleBoatWavesFadeIn" },
         new[] { "AsherBraydenMooreIsleBoatWavesRepeatable" },
         new[] { "AsherBraydenMooreIsleBoatWavesFadeOut" },
+        new[] { "MouseTrapLightningCharge" },
+        new[] { "MouseTrapLightningStrike" },
+        new[] { "MouseTrapRockCrumble1", "MouseTrapRockCrumble2", "MouseTrapRockCrumble3" },
+        new[] { "MouseTrapPotionThrow" },
+        new[] { "MouseTrapPotionBreak" },
+        new[] { "MouseTrapOrcaWind1", "MouseTrapOrcaWind2" },
     };
     public static readonly float[] Gains =
-        { 0.2f, 0.3f, 0.6f, 0.55f, 0.45f, 0.7f, 0.6f, 0.4f, 0.5f, 0.6f, 0.3f, 0.35f, 0.35f, 0.35f, 0.35f, 0.35f };
+        { 0.2f, 0.3f, 0.6f, 0.55f, 0.45f, 0.7f, 0.6f, 0.4f, 0.5f, 0.6f, 0.3f, 0.35f, 0.35f, 0.35f, 0.35f, 0.35f,
+          0.25f, 0.28f, 0.2f, 0.28f, 0.28f, 0.22f };
 
     // Each speaker's voice (by Speaker): which take, at what pitch. Narration (None) is silent.
     private static readonly Cue[] VoiceTakes =

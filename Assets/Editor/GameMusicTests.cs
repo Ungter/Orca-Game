@@ -102,6 +102,50 @@ public class GameMusicTests
         Assert.AreEqual(GameMusic.Track.None, music.PlayingOn(1));
     }
 
+    // The credits' music goes with their fade to black, and nothing plays on the way home after them
+    // until the title starts coming in from black.
+    [Test]
+    public void TheCreditsMusicFadesWithThePictureAndNothingPlaysOnTheWayHome()
+    {
+        EndCredits credits = EndCredits.Show(() => { });
+        try
+        {
+            Assert.AreEqual(GameMusic.Track.Credits, GameMusic.Wanted());
+            EndCredits.Skip();
+            credits.Tick(0.1f);
+            Assert.AreEqual(GameMusic.Track.None, GameMusic.Wanted(), "Fading to black, the credits' music fades out.");
+        }
+        finally
+        {
+            EndCredits.Cancel();
+        }
+
+        TitleScreen.ComeHome();
+        try
+        {
+            Assert.IsTrue(TitleScreen.OnTheWayHome);
+            Assert.AreEqual(1f, TitleScreen.Darkness, "Black on the way home.");
+            Assert.AreEqual(GameMusic.Track.None, GameMusic.Wanted(), "Silent until the title comes in.");
+        }
+        finally
+        {
+            typeof(TitleScreen).GetMethod("ResetStatics", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+        }
+        Assert.IsFalse(TitleScreen.OnTheWayHome);
+        Assert.AreEqual(0f, TitleScreen.Darkness);
+    }
+
+    // The title music can rise slower, with the title's fade from black (home after the credits).
+    [Test]
+    public void TheTitleMusicCanRiseWithASlowerFade()
+    {
+        music.Tick(0.5f, GameMusic.Track.Menu, TitleScreen.HomecomingFade);
+        int menu = music.PlayingOn(0) == GameMusic.Track.Menu ? 0 : 1;
+        Assert.AreEqual(0.5f / TitleScreen.HomecomingFade, music.LevelOf(menu), 1e-3f);
+        music.Tick(TitleScreen.HomecomingFade, GameMusic.Track.Menu, TitleScreen.HomecomingFade);
+        Assert.AreEqual(1f, music.LevelOf(menu), 1e-4f);
+    }
+
     [Test]
     public void TheMusicVolumeIsSavedInTenths()
     {

@@ -36,6 +36,18 @@ public class GameSfxTests
             Assert.Greater(GameSfx.Load(take).length, IslandAmbience.WindOverlap * 2f, take + " outlasts the overlap at both ends.");
     }
 
+    // The final game's hand-crafted takes keep time with it: the lightning's charge sounds for the
+    // spirits' charge, so its strike take comes in as the bolt lands, and the potion's throw lasts
+    // its flight, so its break comes in as it lands.
+    [Test]
+    public void TheBoltsChargeAndThePotionsFlightLastAsLongAsTheGameWaits()
+    {
+        AudioClip charge = GameSfx.Load(GameSfx.Clips[(int)GameSfx.Cue.LightningCharge][0]);
+        Assert.That(charge.length, Is.InRange(LighthouseMouseTrap.ChargeTime, LighthouseMouseTrap.ChargeTime + 0.06f));
+        AudioClip potion = GameSfx.Load(GameSfx.Clips[(int)GameSfx.Cue.PotionThrow][0]);
+        Assert.That(potion.length, Is.InRange(LighthouseMouseTrap.StrikeDelay - 0.04f, LighthouseMouseTrap.StrikeDelay + 0.04f));
+    }
+
     [Test]
     public void FootstepsAreGrassOnTheGroundAndTheHillsAndCobblesElsewhere()
     {

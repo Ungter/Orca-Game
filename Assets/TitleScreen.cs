@@ -11,7 +11,9 @@ using UnityEngine.SceneManagement;
 // the phone rings, E answers, Esc hangs up) while the boat waits at sea; once the call ends the room
 // fades off onto the boat already under way, and it rides with the boat
 // in to the dock (OpeningVoyage); SPACE jumps onto the dock, then the camera eases into gameplay and, with control handed back, the CONTROLS panel
-// is armed (ControlsHint). SETTINGS swaps the scroll and buttons for the settings page shared with
+// is armed (ControlsHint). It fades in from black (eased); home after the end credits (ComeHome) it
+// holds black a moment and fades in slower, the title music and the ambience rising with it.
+// SETTINGS swaps the scroll and buttons for the settings page shared with
 // the pause menu (SettingsPanel); Esc or BACK goes back. EXIT quits the game. It opens on every load of a
 // gameplay scene, including the pause menu's HOME.
 // Runs after CameraFollow so LateUpdate can blend from the title view into the follow view.
@@ -25,6 +27,18 @@ public class TitleScreen : MonoBehaviour
     public static OpeningPhoneCall ActiveCall =>
         current != null && current.call != null && !current.call.IsOver ? current.call : null;
     private static TitleScreen current;
+    // Asked for by ComeHome, taken by the next title screen to open.
+    private static bool homecoming;
+
+    // The game is going home after the end credits: the scene is about to reload, and the title that
+    // opens on it comes in slowly from black.
+    public static void ComeHome() => homecoming = true;
+    // From ComeHome until that title starts fading in from black: the music waits for the picture.
+    public static bool OnTheWayHome => homecoming || current != null && current.hold > 0f;
+    // How black the screen is under a title coming in (1 on the way home, 0 once it is in), so the
+    // ambience rises with the picture, and how long the title's fade takes, so the music does too.
+    public static float Darkness => homecoming ? 1f : current != null ? current.Shade : 0f;
+    public static float FadeInTime => current != null ? current.fadeIn : FadeInDuration;
 
     // Screen pixels per art pixel at 1280x720; rounded to a whole number at any resolution.
     [SerializeField]
@@ -51,6 +65,13 @@ public class TitleScreen : MonoBehaviour
     private const string MapName = "IslanddemoV3";
 
     private const float FadeInDuration = 1.2f;
+    // Home after the end credits the title comes in slowly: black for HomecomingHold while the fresh
+    // scene settles, then the fade from black over HomecomingFade, the title music and the island's
+    // ambience rising with it (GameMusic, IslandAmbience).
+    public const float HomecomingHold = 0.6f;
+    public const float HomecomingFade = 2.5f;
+    // A fade steps at most this far a frame, so the long first frame after a scene load can't skip it.
+    public const float MaxFadeStep = 1f / 30f;
     private const float UIFadeDuration = 0.4f;
     private const float HandoffDuration = 1.2f;
     private const string JumpKey = "SPACE";
@@ -98,6 +119,10 @@ public class TitleScreen : MonoBehaviour
 
     private float uiOpacity;
     private float veil = 1f;
+    // The fade from black: how long it takes and how long it waits first (both longer coming home).
+    private float fadeIn = FadeInDuration;
+    private float hold;
+    private float Shade => Mathf.SmoothStep(0f, 1f, veil);
     // PlayButton, SettingsButton or ExitButton. Moved by A/D (arrows) or the mouse; Enter presses it.
     private int selectedButton;
     private readonly SettingsPanel settings = new SettingsPanel();
@@ -131,6 +156,7 @@ public class TitleScreen : MonoBehaviour
     {
         IsOpen = false;
         current = null;
+        homecoming = false;
     }
 
     // Gameplay scenes (the ones with a follow camera) open on the title screen, on the first load
@@ -147,6 +173,8 @@ public class TitleScreen : MonoBehaviour
         if (mode == LoadSceneMode.Single)
         {
             Bootstrap();
+            // Taken by the title that opened, or else dropped: a scene without one mustn't stay dark.
+            homecoming = false;
         }
     }
 
@@ -180,6 +208,12 @@ public class TitleScreen : MonoBehaviour
 
         IsOpen = true;
         current = this;
+        if (homecoming)
+        {
+            fadeIn = HomecomingFade;
+            hold = HomecomingHold;
+            homecoming = false;
+        }
         Freeze<CameraFollow>(cameraRigs);
         Freeze<PlayerController>(frozen);
         Freeze<InventoryHUD>(frozen);
@@ -333,8 +367,10 @@ public class TitleScreen : MonoBehaviour
             return;
         }
         float dt = Time.unscaledDeltaTime;
-        veil = Mathf.MoveTowards(veil, 0f, dt / FadeInDuration);
-        uiOpacity = Mathf.MoveTowards(uiOpacity, starting ? 0f : 1f, dt / UIFadeDuration);
+        float step = Mathf.Min(dt, MaxFadeStep);
+        if (hold > 0f) hold = Mathf.Max(0f, hold - step);
+        else veil = Mathf.MoveTowards(veil, 0f, step / fadeIn);
+        uiOpacity = Mathf.MoveTowards(uiOpacity, starting ? 0f : 1f, step / UIFadeDuration);
 
         if (starting)
         {
@@ -687,7 +723,7 @@ public class TitleScreen : MonoBehaviour
         if (veil > 0f)
         {
             GUI.matrix = previousMatrix;
-            GUI.color = new Color(0f, 0f, 0f, veil);
+            GUI.color = new Color(0f, 0f, 0f, Shade);
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
         }
 

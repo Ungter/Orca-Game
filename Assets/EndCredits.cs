@@ -12,8 +12,10 @@ using UnityEngine.SceneManagement;
 // borders, a soft shadow, each at its own slant), slapped on one after another as the roll starts,
 // then rocking left and right every StickerRock seconds. The roll stops with the thank-you in the
 // middle of the screen, holds it a moment, then fades to black and holds black; then the caller's
-// done runs (the game goes home to the title screen, which fades in from black), or else the scene
-// reloads onto it. Any key or click skips straight to the fade.
+// done runs (the game goes home to the title screen, which holds black a moment and fades in slowly
+// from black: TitleScreen.ComeHome), or else the scene reloads onto it the same way. The credits'
+// music fades out with the picture, and nothing sounds until the title comes in (GameMusic,
+// IslandAmbience). Any key or click skips straight to the fade.
 //
 // It is drawn over everything but the pause and debug menus (GUI.depth, set before any early
 // return: Unity sorts the GUI scripts by the depth they set on every event, not only on repaint).
@@ -86,6 +88,9 @@ public sealed class EndCredits : MonoBehaviour
 
     private static EndCredits current;
     public static bool IsShowing => current != null;
+    // Up and fading to black at the end (or black), and how black (0 to 1): the sound goes with it.
+    public static bool IsFadingOut => current != null && current.AtEnd;
+    public static float Darkness => current != null ? current.Blackness : 0f;
 
     private readonly List<Texture2D> stickers = new List<Texture2D>();
     private readonly List<int> stickerSlots = new List<int>();
@@ -195,7 +200,11 @@ public sealed class EndCredits : MonoBehaviour
         if (Application.isPlaying) Destroy(gameObject);
         else DestroyImmediate(gameObject);
         if (then != null) then();
-        else if (Application.isPlaying) SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        else if (Application.isPlaying)
+        {
+            TitleScreen.ComeHome();
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
     }
 
     private static void DestroyNow(UnityEngine.Object o)

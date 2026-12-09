@@ -3,15 +3,19 @@ using UnityEngine;
 // The game's music, everywhere but the final game (which has its own, MouseTrapMusic): one looping
 // track at a time from Resources/GameMusic (streamed, imported by Editor/MusicImport), picked by
 // what the player is doing, most important first (Choose):
-//  - the end credits: Credits;
-//  - the final game: nothing here (MouseTrapMusic plays);
+//  - the end credits: Credits, until they fade to black;
+//  - the final game (MouseTrapMusic plays), the credits' fade to black and the way home after them
+//    (TitleScreen.OnTheWayHome): nothing;
 //  - the title screen, and the opening's boat ride: MainMenu;
 //  - the magician's hat trick (in his window or out in front of his house): HatGame;
 //  - the game of 21 at Antelope's table: TwentyOne;
 //  - the potion hunt, while it is being played: PotionHunt;
 //  - anything else: Overworld.
 // A change fades the old track out (FadeOut) on one AudioSource while the new one fades in (FadeIn)
-// on the other, from its start; the overworld picks up where it left off. Each track has its own
+// on the other, from its start; the overworld picks up where it left off. The title music rises with
+// the title's fade from black (TitleScreen.FadeInTime, when that is longer: home after the credits),
+// and a level steps at most MaxStep a frame, so the long first frame after a scene load can't skip a
+// fade. Each track has its own
 // gain (Gains) so they play about as loud as each other, all scaled by the player's MUSIC volume
 // (MusicSetting). It plays on while the game is paused (the volume following the setting as it
 // changes), lives for the whole game
@@ -29,6 +33,7 @@ public sealed class GameMusic : MonoBehaviour
     public static readonly float[] Gains = { 0f, 1f, 0.68f, 0.59f, 0.59f, 0.71f, 0.52f };
     public const float FadeOut = 1.2f;
     public const float FadeIn = 1.5f;
+    public const float MaxStep = 1f / 30f;
 
     public static GameMusic Instance { get; private set; }
 
@@ -80,11 +85,12 @@ public sealed class GameMusic : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
-    // The track for what the player is doing, most important first.
-    public static Track Choose(bool credits, bool finalGame, bool title, bool hats, bool twentyOne, bool potion)
+    // The track for what the player is doing, most important first (silent: the final game, which has
+    // its own music, or the credits fading to black and the way home after them).
+    public static Track Choose(bool credits, bool silent, bool title, bool hats, bool twentyOne, bool potion)
     {
         if (credits) return Track.Credits;
-        if (finalGame) return Track.None;
+        if (silent) return Track.None;
         if (title) return Track.Menu;
         if (hats) return Track.Hats;
         if (twentyOne) return Track.TwentyOne;
@@ -92,21 +98,24 @@ public sealed class GameMusic : MonoBehaviour
         return Track.Overworld;
     }
 
-    public static Track Wanted() => Choose(EndCredits.IsShowing, LighthouseMouseTrap.IsOpen, TitleScreen.IsOpen,
+    public static Track Wanted() => Choose(EndCredits.IsShowing && !EndCredits.IsFadingOut,
+        LighthouseMouseTrap.IsOpen || EndCredits.IsShowing || TitleScreen.OnTheWayHome, TitleScreen.IsOpen,
         MagicianEncounter.TrickUnderway, TwentyOneGame.IsOpen, ClueMinigame.HuntPlaying);
 
-    private void Update() => Tick(Time.unscaledDeltaTime, Wanted());
+    private void Update() => Tick(Mathf.Min(Time.unscaledDeltaTime, MaxStep), Wanted(),
+        TitleScreen.IsOpen ? Mathf.Max(FadeIn, TitleScreen.FadeInTime) : FadeIn);
 
-    // A frame: on a change of track the old one starts fading out and the new one in (on the other
-    // source, or back on the one still fading out of it); levels move; volumes follow.
-    public void Tick(float deltaTime, Track want)
+    // A frame: on a change of track the old one starts fading out and the new one in (over fadeIn) on
+    // the other source, or back on the one still fading out of it; levels move; volumes follow.
+    public void Tick(float deltaTime, Track want, float fadeIn = FadeIn)
     {
         if (want != Current) Switch(want);
         deltaTime = Mathf.Max(0f, deltaTime);
+        fadeIn = Mathf.Max(0.01f, fadeIn);
         for (int i = 0; i < sources.Length; i++)
         {
             bool on = i == active && playing[i] == Current && Current != Track.None;
-            levels[i] = Mathf.MoveTowards(levels[i], on ? 1f : 0f, deltaTime / (on ? FadeIn : FadeOut));
+            levels[i] = Mathf.MoveTowards(levels[i], on ? 1f : 0f, deltaTime / (on ? fadeIn : FadeOut));
             AudioSource source = sources[i];
             if (source == null) continue;
             if (!on && levels[i] <= 0f && playing[i] != Track.None)

@@ -1806,6 +1806,16 @@ marks), `Assets/MouseTrapField.cs` (`IHexField`, what both stages' ground offers
   black overlay fades in over 1.6 s, holds black 0.6 s, and the caller's done runs: the final game
   goes home, the scene reloads and the title screen fades in from black. Any key or click (after the
   first 0.4 s) jumps straight to the fade.
+- **Coming home** (it used to pop straight back in): the credits' music fades out with the fade to black
+  (`GameMusic` wants silence once `EndCredits.IsFadingOut`) and the ambience goes with it
+  (`EndCredits.Darkness`). Going home, the final game keeps the screen black (its `Phase.Home` draws
+  black at depth -950, covering the frame between the credits coming down and the reload) and calls
+  `TitleScreen.ComeHome`: until the next title starts fading in (`OnTheWayHome`) no music plays and the
+  ambience is silent. That title holds black 0.6 s (`HomecomingHold`, the fresh scene settling), then
+  fades in over 2.5 s (`HomecomingFade`, eased), the title music rising over the same 2.5 s and the
+  ambience with the picture (`TitleScreen.Darkness`). The real culprit was the reload's long first
+  frame: its unscaled delta time (seconds of loading) finished the title's fade and the music's in one
+  step. The title's fade and the music's levels now step at most 1/30 s a frame.
 - **Drawn on top:** `GUI.depth` -950, set before the repaint-only early return. Unity sorts the GUI
   scripts by the depth each sets on every event, so a depth set only on repaint was ignored and the
   final game's own black fade (-60, set the same way) covered the credits: a black screen until it
@@ -2020,8 +2030,9 @@ the player), `Assets/Editor/MusicImport.cs`, `Assets/Resources/Music/pt1MouseGam
 `Assets/Resources/GameMusic/` (MainMenu, Overworld, PotionHunt, HatGame, TwentyOne, Credits), `Assets/SettingsPanel.cs`
 (the MUSIC row), `Assets/MouseTrapMusic.cs` (its volume)
 
-- **What plays when** (`GameMusic.Choose`, most important first): the end credits, Credits; the final
-  game, nothing (it has its own score, section 29); the title screen and the opening's boat ride,
+- **What plays when** (`GameMusic.Choose`, most important first): the end credits, Credits, until they
+  fade to black; the final game, the credits' fade to black and the way home after them, nothing (the
+  final game has its own score, section 29; home after the credits, see section 26); the title screen and the opening's boat ride,
   MainMenu; the magician's hat trick (`MagicianEncounter.TrickUnderway`: from leaving his room for the
   trick until it closes, windowed or out front), HatGame; the game of 21 (`TwentyOneGame.IsOpen`),
   TwentyOne; the potion hunt while it is being played (`ClueMinigame.HuntPlaying`), PotionHunt;
@@ -2148,6 +2159,20 @@ load), and the callers below
   - *21* (`TwentyOneGame`): the die picked up at the start of every turn (and the hidden Dice picked up
     on the island, `PickupItem`), one of three throws when it is thrown.
   - *The hat trick* (`ShellMinigame.ScheduleSwap`): one of three shuffle swishes on every move.
+  - *The final game's powers* (`LighthouseMouseTrap`; hand-crafted, see below): the lightning charging
+    from the lock-in (`TryStrike`, the light's bolt and the panther's) and cracking down as it lands
+    (`Impact`; the panther's 60% as loud), the panther's crumbling rocks on every stage (the hex
+    sinking, the reef rising; three takes), the iguana's potion tumbling through the air (`Impact`)
+    and smashing as it lands (`Resolve`, StrikeDelay later), the orca's gust of wind (patrol and
+    breach; two takes).
+- **Hand-crafted effects** (`Tools/Sfx/craft_boss_sfx.py`, `Resources/Sfx/MouseTrap*.wav`): synthesised
+  from scratch with numpy/scipy (oscillators, noise, moving state-variable filters, struck modes,
+  a little synthetic reverb), seeded so a run writes the same files, mono 24-bit 48 kHz like the
+  delivered WAVs. The charge lasts exactly the spirits' charge (0.9 s + a 35 ms tail) and the throw
+  the potion's 0.8 s flight, so the strike and the break land in step (`GameSfxTests` checks both
+  lengths). Their gains were set by loudest-300 ms loudness against the delivered effects (dig,
+  dice throw, potion pickup at about -25 dB after gain), the strike a little louder. Run the script
+  (`--plot DIR` draws each clip's waveform and spectrogram) to change one.
 - **Held loops** (`Hold`): sound while the owner asks every frame, fade in and out over 0.08 s, and
   stop a frame after it stops asking (a paused game stops asking, so they fade out on pause), so no
   way out of a scene can leave one running. The die rolling while its face cycles (two different takes for the player and for Antelope),

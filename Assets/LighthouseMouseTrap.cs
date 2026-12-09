@@ -83,6 +83,9 @@ using UnityEngine.SceneManagement;
 // shut in), and the view pulls out over the sea on the drop; the
 // strike that catches him in the fog crossfades it into the bar its final chord follows in, on the
 // next bar line, as it lands. Nothing is cued before the strike lands, so aiming gives nothing away.
+// The powers are heard too (GameSfx): a bolt charges up from the lock-in and cracks down as it lands,
+// the panther's rocks crumble (the hex sinking, the reef rising), the iguana's potion tumbles through
+// the air and smashes as it lands, and the orca comes in on a gust of wind.
 [DefaultExecutionOrder(-40)]
 public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 {
@@ -102,6 +105,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     private const float FadeOutTime = 0.6f;
     private const float FadeInTime = 1f;
     private const float EndFadeTime = 3.5f;
+    // Gone home, its black goes over everything but the pause and debug menus, as the credits' did.
+    private const int HomeDepth = -950;
     private const float TextFadeTime = 1.2f;
     private const float TextHoldTime = 4.5f;
     public const string TryAgainText = "TRY AGAIN";
@@ -131,6 +136,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
     // and drops for StrikeDelay before the villain moves.
     public const float ChargeTime = 0.9f;
     public const float StrikeDelay = 0.8f;
+    // The panther's bolt cracks this much softer than the light's, under its crumbling rocks.
+    private const float PantherCrack = 0.6f;
     private const float HopTime = 0.55f;
     public const float EscapeHopTime = 1.1f;
     private const float ResultHoldTime = 2.6f;
@@ -1125,6 +1132,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         impacted = false;
         impactTime = 0f;
         Enter(Phase.Striking);
+        // A bolt (the light's, the panther's) is heard charging up until it lands.
+        if (power == -1 || power == PantherSpirit) GameSfx.Play(GameSfx.Cue.LightningCharge, 1f, 0f, true);
         return true;
     }
 
@@ -1213,6 +1222,7 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         {
             case -1:
                 lightning?.Strike(Field.Top(struck), radius);
+                GameSfx.Play(GameSfx.Cue.LightningStrike, 1f, 0.04f);
                 if (Hunting)
                 {
                     // A flare: it hangs over the hex and lights the fog round it for good.
@@ -1231,14 +1241,19 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 break;
             case PantherSpirit:
                 lightning?.Strike(Field.Top(struck), radius, MouseTrapMarks.PantherBlue);
+                GameSfx.Play(GameSfx.Cue.LightningStrike, PantherCrack, 0.04f);
+                // The rocks crumble on every stage: the hex sinking, or the reef rising.
+                if (sea || Island.CanSink(struck)) GameSfx.Play(GameSfx.Cue.RockCrumble, 1f, 0.06f);
                 if (sea) Marks?.AddReef(struck);
                 else if (Island.CanSink(struck)) Island.Sink(struck);
                 else walls?.Raise(struck);
                 break;
             case IguanaSpirit:
                 Marks?.Throw(LanternPosition, struck, StrikeDelay);
+                GameSfx.Play(GameSfx.Cue.PotionThrow, 1f, 0.03f);
                 break;
             case OrcaSpirit:
+                GameSfx.Play(GameSfx.Cue.OrcaWind, 1f, 0.05f);
                 if (!sea)
                 {
                     Marks?.SetGuarded(Board.Guarded);
@@ -1288,6 +1303,8 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
                 else Enter(Phase.Aiming);
                 break;
             case IguanaSpirit:
+                // The potion lands now (it flew for StrikeDelay) and breaks.
+                GameSfx.Play(GameSfx.Cue.PotionBreak, 1f, 0.05f);
                 Marks?.SetSticky(Board.Sticky);
                 MouseTurn();
                 break;
@@ -2044,8 +2061,10 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
         if (CurrentPhase == Phase.Home) return;
         Enter(Phase.Home);
         if (!Application.isPlaying) return;
-        // Like the pause menu's HOME: a fresh scene opens on the title screen.
+        // Like the pause menu's HOME: a fresh scene opens on the title screen, which (unlike HOME)
+        // holds black a moment and comes in slowly, the title music rising with it.
         active = null;
+        TitleScreen.ComeHome();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
@@ -3212,9 +3231,19 @@ public sealed class LighthouseMouseTrap : MonoBehaviour, IInteractable
 
     private void OnGUI()
     {
-        // Set on every event, not only on repaint: Unity sorts the GUI scripts by it.
-        GUI.depth = -60;
+        // Set on every event, not only on repaint: Unity sorts the GUI scripts by it. Gone home, it
+        // keeps the screen black over everything, as the credits left it, until the scene reloads (the
+        // credits are taken down the frame before).
+        GUI.depth = CurrentPhase == Phase.Home ? HomeDepth : -60;
         if (Event.current.type != EventType.Repaint) return;
+        if (CurrentPhase == Phase.Home)
+        {
+            Color shown = GUI.color;
+            GUI.color = Color.black;
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = shown;
+            return;
+        }
         if (active != this)
         {
             if (active == null && entrance != null && IsUnlocked)

@@ -13,7 +13,8 @@ using UnityEngine.SceneManagement;
 //   IslandWeather sheet lightning flashes.
 //
 // Tastefully mixed well underneath GameMusic, scales with the AMBIENCE volume (AmbienceSetting), plays
-// on (and follows the volume) while the game is paused, and ducks softly during the opening phone call and credits.
+// on (and follows the volume) while the game is paused, and ducks softly during the opening phone call and credits
+// (silent as they fade to black and on the way home, rising with the title's fade from black).
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(510)]
 public sealed class IslandAmbience : MonoBehaviour
@@ -135,12 +136,14 @@ public sealed class IslandAmbience : MonoBehaviour
             coastFactor = EstimateCoastProximity();
         }
 
-        // Duck quietly during credits, phone call, or the final hex board game.
+        // Duck quietly during credits (silent as they fade to black), phone call, or the final hex
+        // board game; silent on the way home after the credits, rising with the title's fade from black.
         float sceneDuck = 1f;
-        if (EndCredits.IsShowing) sceneDuck = 0.08f;
+        if (EndCredits.IsShowing) sceneDuck = 0.08f * (1f - EndCredits.Darkness);
         else if (TitleScreen.ActiveCall != null) sceneDuck = 0.18f;
         else if (LighthouseMouseTrap.IsOpen) sceneDuck = 0.35f;
         else if (TitleScreen.IsOpen) sceneDuck = 0.65f;
+        sceneDuck *= 1f - TitleScreen.Darkness;
 
         float windStrength = IslandWind.Current != null ? IslandWind.Current.Strength : 0.14f;
         float rainIntensity = IslandWeather.Current != null ? IslandWeather.Current.RainIntensity : 0f;
